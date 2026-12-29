@@ -264,12 +264,18 @@ export default function AiProvidersPanel({
     }
   }
 
+  const usableModels = providers
+    .filter((provider) => provider.enabled && provider.hasApiKey)
+    .reduce(
+      (total, provider) => total + provider.models.filter((model) => model.enabled).length,
+      0,
+    );
+
   return (
     <div className="ai-panel-content">
       <div className="ai-panel-toolbar">
-        <p>
-          API Key 不在这里填写，也不会写入 D1。请先在 Worker Secrets 或本地{' '}
-          <code>.dev.vars</code> 配置密钥；这里只保存 Provider 元数据和密钥变量名。
+        <p className="ai-panel-summary">
+          可用模型 {usableModels} · Provider {providers.length}
         </p>
         <div className="ai-panel-toolbar-actions">
           {isAdmin && !formOpen && (
@@ -373,7 +379,7 @@ export default function AiProvidersPanel({
                 value={form.secretName}
               />
               <small className="ai-provider-hint" id="ai-provider-secret-hint">
-                只填变量名，例如 DEEPSEEK_API_KEY。不要粘贴 sk-… 密钥；密钥请在 Worker Secrets 或 .dev.vars 中配置。
+                只填变量名，不填密钥。
               </small>
             </label>
             <label className="ai-provider-wide">

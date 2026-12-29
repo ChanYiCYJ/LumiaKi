@@ -73,12 +73,15 @@ describe('public site config from existing site_settings', () => {
     expect(config.socialLinks.find((link) => link.label === 'RSS')?.href).toBe('/rss.xml');
   });
 
-  it('exposes profile and home media settings with empty defaults', () => {
+  it('exposes profile and home media settings with logo fallbacks', () => {
     const empty = buildPublicSiteConfig({});
-    expect(empty.authorAvatar).toBe('');
+    expect(empty.authorAvatar).toBe(site.logoUrl);
     expect(empty.homeHeroImage).toBe('');
     expect(empty.homeBackgroundImage).toBe('');
     expect(empty.shareImage).toBe('');
+    const logoOnly = buildPublicSiteConfig({ logoUrl: '/api/media/logo/content' });
+    expect(logoOnly.faviconUrl).toBe('/api/media/logo/content');
+    expect(logoOnly.authorAvatar).toBe('/api/media/logo/content');
     const config = buildPublicSiteConfig({
       authorAvatar: '/api/media/avatar/content',
       homeHeroImage: '/api/media/hero/content',

@@ -214,8 +214,12 @@ export function buildPublicSiteConfig(
           : site.footerNote
         : defaults.footerNote),
     logoUrl: text(stored.logoUrl) ?? site.logoUrl,
-    faviconUrl: text(stored.faviconUrl) ?? site.faviconUrl,
-    authorAvatar: text(stored.authorAvatar) ?? '',
+    // Logo and favicon are one control in Settings: the favicon follows the logo,
+    // falling back to a previously stored favicon and then the built-in icon.
+    faviconUrl: text(stored.logoUrl) ?? text(stored.faviconUrl) ?? site.faviconUrl,
+    // An empty author avatar reuses the site logo (which itself falls back to the
+    // built-in Lumiaki mark) instead of showing a placeholder.
+    authorAvatar: text(stored.authorAvatar) ?? text(stored.logoUrl) ?? site.logoUrl,
     homeHeroImage: text(stored.homeHeroImage) ?? '',
     homeBackgroundImage: text(stored.homeBackgroundImage) ?? '',
     shareImage: text(stored.shareImage) ?? '',

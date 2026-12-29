@@ -10,17 +10,17 @@ const auth = Astro.locals.auth!;
 const env = getEnv();
 const result = await new AdminSiteSettingsService(new SiteSettingsRepository(env.DB), env).get();
 const canEdit = auth.user.role === 'admin';
+const tabParam = Astro.url.searchParams.get('tab');
+const initialSection = tabParam === 'ai' ? 'ai' : 'general';
 ---
 
 <AdminLayout description="管理 Lumiaki 的站点设置" title="设置">
-  <AdminPageHeader
-    description="管理站点信息、导航、写作偏好与评论集成。"
-    title="设置"
-  />
+  <AdminPageHeader description="站点信息、导航、AI 与扩展入口。" title="设置" />
   <SettingsPanel
     canEdit={canEdit}
     client:load
     csrfToken={auth.csrfToken}
+    initialSection={initialSection}
     initialSettings={result.settings}
     initialSiteNameSource={result.siteNameSource}
   />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_LOCALE, LOCALE_META, LOCALES, type Locale } from '@/i18n/config';
+import { DEFAULT_LOCALE, type Locale } from '@/i18n/config';
 import { ApiClientError } from '@/lib/sse-client';
 import { createPostDraft } from '@/modules/editor/services/editor-document-service';
 import { AdminIcon } from './AdminIcon';
@@ -25,8 +25,6 @@ export default function NewPostButton({
   size = 'md',
   defaultLocale = DEFAULT_LOCALE,
 }: NewPostButtonProps) {
-  const [locale, setLocale] = useState<Locale>(defaultLocale);
-  const localeRef = useRef<Locale>(defaultLocale);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
@@ -39,7 +37,7 @@ export default function NewPostButton({
     setError(null);
     try {
       const post = await createPostDraft(
-        { title: DEFAULT_TITLE, slug: 'untitled', locale: localeRef.current },
+        { title: DEFAULT_TITLE, slug: 'untitled', locale: defaultLocale },
         csrfToken,
       );
       window.location.assign(`/admin/posts/${encodeURIComponent(post.id)}/edit`);
@@ -48,7 +46,7 @@ export default function NewPostButton({
       setBusy(false);
       setError(caught instanceof ApiClientError ? caught.message : '创建文章草稿失败');
     }
-  }, [canWrite, csrfToken]);
+  }, [canWrite, csrfToken, defaultLocale]);
 
   useEffect(() => {
     if (!autoStart || !canWrite) return;
@@ -70,23 +68,6 @@ export default function NewPostButton({
 
   return (
     <span className="admin-new-post">
-      <select
-        aria-label="新文章语言"
-        className="admin-input admin-select admin-new-post-locale"
-        disabled={busy}
-        onChange={(event) => {
-          const next = event.target.value as Locale;
-          localeRef.current = next;
-          setLocale(next);
-        }}
-        value={locale}
-      >
-        {LOCALES.map((item) => (
-          <option key={item} value={item}>
-            {LOCALE_META[item].label}
-          </option>
-        ))}
-      </select>
       <button
         className={`admin-btn admin-btn--primary${size === 'sm' ? ' admin-btn--sm' : ''}`}
         disabled={busy}

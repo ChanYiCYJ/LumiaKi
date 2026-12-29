@@ -11,6 +11,9 @@ import AdminThemeToggle from '@/components/admin/AdminThemeToggle';
 import { adminThemeCss, adminThemeInitialState } from '@/lib/admin-theme';
 import { APP_VERSION_LABEL, RELEASE_URL } from '@/config/version';
 import { hasAccountPermission } from '@/config/account-permissions';
+import { getEnv } from '@/server/env';
+import { ProviderRepository } from '@/server/db/provider-repository';
+import { ProviderService } from '@/server/services/provider-service';
 
 interface Props {
   title: string;
@@ -37,6 +40,19 @@ const user = auth?.user;
 
 const isAdmin = user?.role === 'admin';
 const canConfigureAgent = user ? hasAccountPermission(user, 'agent:configure') : false;
+const env = getEnv();
+// A missing model blocks every AI surface, so the sidebar surfaces it once
+// instead of repeating hints in each panel. A broken Provider config must not
+// break navigation, so failures simply show the reminder.
+let modelMissing = false;
+if (user && (isAdmin || canConfigureAgent)) {
+  try {
+    modelMissing =
+      (await new ProviderService(env, new ProviderRepository(env.DB)).listModels()).length === 0;
+  } catch {
+    modelMissing = true;
+  }
+}
 const overviewLink: NavLink = {
   href: '/admin',
   label: '总览',
@@ -207,6 +223,15 @@ const adminTheme = adminThemeInitialState(Astro.cookies.get('lumia-theme')?.valu
             </div>
 
             <div class="admin-sidebar-scroll">
+              {modelMissing && !pathname.startsWith('/admin/settings') && (
+                <a class="admin-nav-alert" href="/admin/settings?tab=ai">
+                  <span class="admin-nav-alert-copy">
+                    <span class="admin-nav-alert-title">模型未配置</span>
+                    <span class="admin-nav-alert-meta">前往设置</span>
+                  </span>
+                  <AdminIcon name="arrow-up-right" size={13} />
+                </a>
+              )}
               <nav aria-label="后台主导航">
                 {groups.map((group) => (
                   <div class="admin-nav-group">

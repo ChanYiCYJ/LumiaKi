@@ -14,13 +14,15 @@ import type {
 import { LOCALE_META } from '@/i18n/config';
 import { LOCALIZED_SITE_DEFAULTS } from '@/i18n/site-defaults';
 import { AdminIcon } from './AdminIcon';
+import AiProvidersPanel from './ai/AiProvidersPanel';
 
-type SettingsSection = 'general' | 'locales' | 'navigation' | 'writing' | 'gitalk';
+type SettingsSection = 'general' | 'locales' | 'navigation' | 'writing' | 'gitalk' | 'ai';
 type SiteNameSource = 'database' | 'environment' | 'default';
 
 interface SettingsPanelProps {
   initialSettings: AdminSiteSettings;
   initialSiteNameSource: SiteNameSource;
+  initialSection?: SettingsSection;
   csrfToken: string;
   canEdit: boolean;
 }
@@ -31,6 +33,7 @@ const sections: Array<{ id: SettingsSection; label: string }> = [
   { id: 'navigation', label: '导航与社交' },
   { id: 'writing', label: '写作与语言' },
   { id: 'gitalk', label: '评论' },
+  { id: 'ai', label: 'AI' },
 ];
 
 const editableKeys = [
@@ -174,8 +177,9 @@ export default function SettingsPanel({
   initialSiteNameSource,
   csrfToken,
   canEdit,
+  initialSection = 'general',
 }: SettingsPanelProps) {
-  const [active, setActive] = useState<SettingsSection>('general');
+  const [active, setActive] = useState<SettingsSection>(initialSection);
   const [saved, setSaved] = useState(initialSettings);
   const [draft, setDraft] = useState(initialSettings);
   const [siteNameSource, setSiteNameSource] = useState<SiteNameSource>(initialSiteNameSource);
@@ -475,6 +479,10 @@ export default function SettingsPanel({
 
   return (
     <div className="admin-settings-layout">
+      <p className="admin-settings-guide">
+        也可以直接在 <a href="/admin/studio">Studio</a> 编辑前台，或用{' '}
+        <a href="/admin/skill">Skill 令牌</a> 让 Agent 代为修改。
+      </p>
       <nav aria-label="设置分区" className="admin-settings-nav">
         <div
           aria-label="设置分区"
@@ -585,37 +593,19 @@ export default function SettingsPanel({
                   </div>
                   <div className="admin-form-row">
                     <div className="admin-field">
-                      <span className="admin-field-label">Logo 地址</span>
+                      <span className="admin-field-label">Logo 与图标</span>
                       <MediaField
                         accept={['image']}
-                        ariaLabel="Logo 地址"
+                        ariaLabel="Logo 与网站图标"
                         canWrite={canEdit}
                         csrfToken={csrfToken}
                         disabled={!canEdit}
-                        hint="留空使用 Lumiaki 默认标记；可从媒体库选择或上传。"
                         onChange={(value) => update('logoUrl', value)}
-                        placeholder="留空使用 Lumiaki 默认标记"
-                        pickerTitle="选择站点 Logo"
+                        placeholder="留空使用默认标记"
+                        pickerTitle="选择 Logo"
                         value={draft.logoUrl}
                       />
                     </div>
-                    <div className="admin-field">
-                      <span className="admin-field-label">网站图标地址</span>
-                      <MediaField
-                        accept={['image']}
-                        ariaLabel="网站图标地址"
-                        canWrite={canEdit}
-                        csrfToken={csrfToken}
-                        disabled={!canEdit}
-                        hint="推荐 SVG/PNG 方形图标；可从媒体库选择或上传。"
-                        onChange={(value) => update('faviconUrl', value)}
-                        placeholder="/favicon.svg"
-                        pickerTitle="选择网站图标"
-                        value={draft.faviconUrl}
-                      />
-                    </div>
-                  </div>
-                  <div className="admin-form-row">
                     <div className="admin-field">
                       <span className="admin-field-label">作者头像</span>
                       <MediaField
@@ -624,13 +614,14 @@ export default function SettingsPanel({
                         canWrite={canEdit}
                         csrfToken={csrfToken}
                         disabled={!canEdit}
-                        hint="显示在首页个人资料中；可从媒体库选择或上传。"
                         onChange={(value) => update('authorAvatar', value)}
-                        placeholder="留空或从媒体库选择"
+                        placeholder="留空使用 Logo"
                         pickerTitle="选择作者头像"
                         value={draft.authorAvatar}
                       />
                     </div>
+                  </div>
+                  <div className="admin-form-row">
                     <div className="admin-field">
                       <span className="admin-field-label">首页主视觉</span>
                       <MediaField
@@ -639,15 +630,12 @@ export default function SettingsPanel({
                         canWrite={canEdit}
                         csrfToken={csrfToken}
                         disabled={!canEdit}
-                        hint="首页个人资料右侧的封面图片；留空保持纯文字排版。"
                         onChange={(value) => update('homeHeroImage', value)}
-                        placeholder="留空或从媒体库选择"
+                        placeholder="留空则纯文字排版"
                         pickerTitle="选择首页主视觉"
                         value={draft.homeHeroImage}
                       />
                     </div>
-                  </div>
-                  <div className="admin-form-row">
                     <div className="admin-field">
                       <span className="admin-field-label">首页背景图</span>
                       <MediaField
@@ -656,13 +644,14 @@ export default function SettingsPanel({
                         canWrite={canEdit}
                         csrfToken={csrfToken}
                         disabled={!canEdit}
-                        hint="首页顶部的低透明度装饰背景；留空使用纯色背景。"
                         onChange={(value) => update('homeBackgroundImage', value)}
-                        placeholder="留空或从媒体库选择"
+                        placeholder="留空使用纯色背景"
                         pickerTitle="选择首页背景图"
                         value={draft.homeBackgroundImage}
                       />
                     </div>
+                  </div>
+                  <div className="admin-form-row">
                     <div className="admin-field">
                       <span className="admin-field-label">默认分享图</span>
                       <MediaField
@@ -671,9 +660,8 @@ export default function SettingsPanel({
                         canWrite={canEdit}
                         csrfToken={csrfToken}
                         disabled={!canEdit}
-                        hint="Open Graph / Twitter 默认分享图；文章或页面自身有图时优先使用自身图片。"
                         onChange={(value) => update('shareImage', value)}
-                        placeholder="留空或从媒体库选择"
+                        placeholder="留空回退到 Logo"
                         pickerTitle="选择默认分享图"
                         value={draft.shareImage}
                       />
@@ -799,9 +787,7 @@ export default function SettingsPanel({
                         </button>
                       ))}
                     </div>
-                    <p className="admin-field-hint">
-                      可选择跟随系统、浅色或深色；读取站点配置的界面会使用这个偏好。
-                    </p>
+                    <p className="admin-field-hint">公开页面跟随该偏好。</p>
                   </div>
                   <div className="admin-field">
                     <label className="admin-field-label" htmlFor={`${uid}-background-tint`}>
@@ -1174,7 +1160,7 @@ export default function SettingsPanel({
                       </div>
                     </>
                   )}
-                  <p className="admin-field-hint">图标可在 Studio 中选择；Logo 优先于内置图标。</p>
+                  <p className="admin-field-hint">Logo 优先于图标。</p>
                 </div>
               </div>
             </div>
@@ -1258,7 +1244,7 @@ export default function SettingsPanel({
                     </button>
                   </div>
                   <p className="admin-field-hint">
-                    链接可填 / 站内路径、# 锚点、http(s):// 或 mailto:；Studio 中点击导航栏会编辑同一组数据。
+                    链接可填 / 路径、# 锚点、http(s):// 或 mailto:。
                   </p>
                 </div>
               </div>
@@ -1586,17 +1572,48 @@ export default function SettingsPanel({
               <p className="admin-form-note">
                 {draft.gitalk.enabled
                   ? gitalkDraftComplete
-                    ? '保存后文章页将显示 Gitalk 评论区。'
-                    : '启用前请补全 Client ID、Client Secret、仓库 Owner 与仓库名称。'
-                  : '当前未启用；文章页不会显示评论区。'}
-                {' '}未填写的字段会使用环境变量兜底；Client Secret 不会在后台回显，留空保存表示保持不变。
-                Gitalk 设计上会把 OAuth 凭据下发到浏览器，请使用专用 OAuth App，不要填写 GitHub PAT。
+                    ? '保存后文章页将显示评论区。'
+                    : '启用前请补全 Client ID、Secret 与仓库信息。'
+                  : '未启用，文章页不显示评论区。'}
               </p>
             </div>
           </section>
         )}
 
-        {canEdit && (
+        {active === 'ai' && (
+          <section
+            aria-labelledby="settings-tab-ai"
+            className="admin-settings-section"
+            id="settings-panel-ai"
+            role="tabpanel"
+          >
+            <div className="admin-settings-head">
+              <h2 className="admin-settings-title">AI</h2>
+              <p className="admin-settings-description">
+                模型与 Provider。密钥只配置在 Worker Secrets，页面只保存变量名。
+              </p>
+            </div>
+            <AiProvidersPanel csrfToken={csrfToken} isAdmin={canEdit} />
+            <div className="admin-settings-links">
+              <a className="admin-link-row" href="/admin/skill">
+                <span>
+                  <span className="admin-link-row-title">Skill 令牌</span>
+                  <span className="admin-link-row-meta">给外部 Agent 的访问凭据与作用域</span>
+                </span>
+                <AdminIcon name="arrow-up-right" size={14} />
+              </a>
+              <a className="admin-link-row" href="/admin?panel=plugins">
+                <span>
+                  <span className="admin-link-row-title">插件与工具</span>
+                  <span className="admin-link-row-meta">启用或停用 Agent 可调用的能力</span>
+                </span>
+                <AdminIcon name="arrow-up-right" size={14} />
+              </a>
+            </div>
+          </section>
+        )}
+
+        {canEdit && active !== 'ai' && (
           <div className="admin-settings-actions">
             {errorText && (
               <p className="admin-form-error admin-settings-validation" role="alert">
