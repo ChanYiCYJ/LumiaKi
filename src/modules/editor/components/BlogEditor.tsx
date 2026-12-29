@@ -53,6 +53,7 @@ import {
   encodeEditorModelRef,
 } from '../services/editor-ai-service';
 import {
+  convertPostToPageDraft,
   publishPostDraft,
   savePostDraft,
 } from '../services/editor-document-service';
@@ -61,6 +62,7 @@ import type {
   EditorMetadataForm,
   EditorPostData,
   EditorAiContextValue,
+  EditorRailTab,
   EditorSelectedModel,
 } from '../types';
 import {
@@ -90,11 +92,25 @@ interface BlogEditorProps {
   backHref?: string;
   backLabel?: string;
   searchAvailability?: WebSearchAvailability;
+  /** True when the site-level Gitalk configuration is complete and enabled. */
+  commentsAvailable?: boolean;
+  /** False when multilingual output is disabled in admin Settings. */
+  multilingualEnabled?: boolean;
+  /** Conversion creates a Studio page draft, so only Studio-capable admins get it. */
+  canConvertToPage?: boolean;
+  /** Lets the Studio overlay open the new page without a full reload. */
+  onConvertedToPage?: (pageId: string) => void | Promise<void>;
 }
 
 type AgentLoop = ReturnType<typeof useAgentLoop>;
 
 const EDITOR_RAIL_STORAGE_KEY = 'lumia-editor-rail';
+const EDITOR_RAIL_TAB_STORAGE_KEY = 'lumia-editor-rail-tab';
+const EDITOR_RAIL_TABS: ReadonlyArray<{ id: EditorRailTab; label: string }> = [
+  { id: 'article', label: '文章' },
+  { id: 'translation', label: '翻译' },
+  { id: 'pilot', label: 'Pilot' },
+];
 
 function initialRailOpen(): boolean {
   if (typeof window === 'undefined') return true;
@@ -108,6 +124,27 @@ function initialRailOpen(): boolean {
   return !window.matchMedia('(max-width: 900px)').matches;
 }
 
+function initialRailTab(): EditorRailTab {
+  if (typeof window === 'undefined') return 'article';
+  try {
+    const stored = window.sessionStorage.getItem(EDITOR_RAIL_TAB_STORAGE_KEY);
+    if (stored === 'article' || stored === 'translation' || stored === 'pilot') {
+      return stored;
+    }
+  } catch {
+    // Session storage is optional; fall back to the article settings tab.
+  }
+  return 'article';
+}
+
+function rememberRailOpen(open: boolean): void {
+  try {
+    window.localStorage.setItem(EDITOR_RAIL_STORAGE_KEY, open ? 'expanded' : 'collapsed');
+  } catch {
+    // The toggle still works for this session without persistence.
+  }
+}
+
 function initialMetadata(post: EditorPostData): EditorMetadataForm {
   const metadata = post.metadata ?? {};
   return {
@@ -117,6 +154,8 @@ function initialMetadata(post: EditorPostData): EditorMetadataForm {
     coverImage: typeof metadata.coverImage === 'string' ? metadata.coverImage : '',
     coverAlt: typeof metadata.coverAlt === 'string' ? metadata.coverAlt : '',
     featured: metadata.featured === true,
+    // Legacy posts keep showing comments once Gitalk is configured.
+    commentsEnabled: metadata.commentsEnabled !== false,
   };
 }
 
@@ -134,6 +173,7 @@ function metadataPayload(metadata: EditorMetadataForm): Record<string, unknown> 
     coverImage: metadata.coverImage.trim(),
     coverAlt: metadata.coverAlt.trim(),
     featured: metadata.featured,
+    commentsEnabled: metadata.commentsEnabled,
     category: metadata.category.trim() || null,
     tags,
   };
@@ -211,6 +251,10 @@ export default function BlogEditor({
   backHref = '/admin/posts',
   backLabel = '文章列表',
   searchAvailability,
+  commentsAvailable = false,
+  multilingualEnabled = true,
+  canConvertToPage = false,
+  onConvertedToPage,
 }: BlogEditorProps) {
   const initialValue = useMemo<SerializedEditorState>(
     () => (isSerializedEditorState(post.lexicalState) ? post.lexicalState : createEmptyEditorState()),
@@ -229,14 +273,23 @@ export default function BlogEditor({
   const [savedVersion, setSavedVersion] = useState(post.version);
   const [hasUnpublishedChanges, setHasUnpublishedChanges] = useState(post.hasUnpublishedChanges);
   const [manualBusy, setManualBusy] = useState(false);
+  const [converting, setConverting] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [agentStatus, setAgentStatus] = useState(() => store.getState().status);
   const [dirty, setDirty] = useState(false);
   const [contextRevision, setContextRevision] = useState(0);
-  const [aiOpen, setAiOpen] = useState(false);
   const [railOpen, setRailOpen] = useState<boolean>(initialRailOpen);
+  const [railTab, setRailTab] = useState<EditorRailTab>(() => {
+    const initial = initialRailTab();
+    return !multilingualEnabled && initial === 'translation' ? 'article' : initial;
+  });
+  const railTabs = multilingualEnabled
+    ? EDITOR_RAIL_TABS
+    : EDITOR_RAIL_TABS.filter((tab) => tab.id !== 'translation');
+  const aiOpen = railOpen && railTab === 'pilot';
 
   const editorRef = useRef<LexicalEditor | null>(null);
+  const railSettingsRef = useRef<HTMLDivElement | null>(null);
   const latestRawStateRef = useRef<SerializedEditorState>(initialValue);
   const lastSavedSignatureRef = useRef(JSON.stringify(factualState(initialValue)));
   const initialContentBaselineRef = useRef(false);
@@ -262,6 +315,27 @@ export default function BlogEditor({
   useEffect(() => {
     aiOpenRef.current = aiOpen;
   }, [aiOpen]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(EDITOR_RAIL_TAB_STORAGE_KEY, railTab);
+    } catch {
+      // Session storage is optional; the active tab still works in this session.
+    }
+  }, [railTab]);
+
+  const selectRailTab = useCallback((tab: EditorRailTab) => {
+    setRailTab(tab);
+    if (tab !== 'pilot') {
+      railSettingsRef.current?.scrollTo({ top: 0 });
+    }
+  }, []);
+
+  const openPilot = useCallback(() => {
+    setRailOpen(true);
+    rememberRailOpen(true);
+    selectRailTab('pilot');
+  }, [selectRailTab]);
 
   useEffect(() => {
     liveArticleUiRef.current = {
@@ -424,6 +498,24 @@ export default function BlogEditor({
     }
   }, [csrfToken, persistDraft, post.id]);
 
+  const handleConvertToPage = useCallback(async () => {
+    if (!canConvertToPage || converting) return;
+    setConverting(true);
+    setSaveError(null);
+    try {
+      // The conversion endpoint reads the saved revision, so persist first.
+      await persistDraft(latestRawStateRef.current);
+      const result = await convertPostToPageDraft(post.id, csrfToken);
+      if (!mountedRef.current) return;
+      if (onConvertedToPage) await onConvertedToPage(result.page.id);
+      else window.location.assign(result.studioPath);
+    } catch (error) {
+      if (mountedRef.current) setSaveError(errorMessageOf(error));
+    } finally {
+      if (mountedRef.current) setConverting(false);
+    }
+  }, [canConvertToPage, converting, csrfToken, onConvertedToPage, persistDraft, post.id]);
+
   const handleEditorChange = useCallback((value: SerializedEditorState) => {
     latestRawStateRef.current = value;
     const signature = JSON.stringify(factualState(value));
@@ -475,7 +567,7 @@ export default function BlogEditor({
       const snapshot = store.getState();
       if (snapshot.status !== 'idle' && snapshot.status !== 'done') return;
       const selection = snapshot.pinnedSelection ?? snapshot.liveSelection ?? null;
-      setAiOpen(true);
+      openPilot();
       store.getState().addBubble({
         type: 'user',
         content,
@@ -483,7 +575,7 @@ export default function BlogEditor({
       });
       await runAgent(content);
     },
-    [provider, runAgent, store],
+    [openPilot, provider, runAgent, store],
   );
 
   const runQuickPrompt = useCallback(
@@ -499,13 +591,13 @@ export default function BlogEditor({
       if (!provider) return;
       const status = store.getState().status;
       if (status !== 'idle' && status !== 'done') return;
-      setAiOpen(true);
+      openPilot();
       if (starter.requiresSelection) {
         editorRef.current?.dispatchCommand(AGENT_PIN_SELECTION_COMMAND, undefined);
       }
       void handleSend(starter.prompt);
     },
-    [handleSend, provider, store],
+    [handleSend, openPilot, provider, store],
   );
 
   const handleAbort = useCallback(() => {
@@ -519,12 +611,12 @@ export default function BlogEditor({
     const bubbles = store.getState().bubbles;
     const lastUser = [...bubbles].reverse().find((bubble) => bubble.type === 'user');
     if (!lastUser || lastUser.type !== 'user') return;
-    setAiOpen(true);
+    openPilot();
     if (lastUser.selection) {
       store.getState().pinSelection(lastUser.selection);
     }
     void runAgent(lastUser.content);
-  }, [runAgent, store]);
+  }, [openPilot, runAgent, store]);
 
   const handleNewConversation = useCallback(() => {
     const state = store.getState();
@@ -562,19 +654,13 @@ export default function BlogEditor({
     [persistDraft],
   );
 
-  const toggleAiPanel = useCallback(() => {
-    setAiOpen((open) => !open);
-  }, []);
-
   const aiContextValue = useMemo<EditorAiContextValue>(
     () => ({
       providerAvailable: Boolean(provider),
       isRunning,
-      aiPanelOpen: aiOpen,
-      toggleAiPanel,
       runQuickPrompt,
     }),
-    [aiOpen, isRunning, provider, runQuickPrompt, toggleAiPanel],
+    [isRunning, provider, runQuickPrompt],
   );
 
   const uploadMedia = useCallback(
@@ -615,11 +701,7 @@ export default function BlogEditor({
   const toggleRail = useCallback(() => {
     setRailOpen((open) => {
       const next = !open;
-      try {
-        window.localStorage.setItem(EDITOR_RAIL_STORAGE_KEY, next ? 'expanded' : 'collapsed');
-      } catch {
-        // The toggle still works for this session without persistence.
-      }
+      rememberRailOpen(next);
       return next;
     });
   }, []);
@@ -628,23 +710,25 @@ export default function BlogEditor({
   const toolbarActions: ReactNode = provider ? (
     <>
       <ToolbarAiRewriteButton />
-      <AgentAskAIAction onPin={() => setAiOpen(true)} />
+      <AgentAskAIAction onPin={openPilot} />
     </>
   ) : undefined;
-  const saveState: 'saved' | 'dirty' | 'saving' | 'error' = manualBusy
+  const saveState: 'saved' | 'dirty' | 'saving' | 'error' = manualBusy || converting
     ? 'saving'
     : saveError
       ? 'error'
       : dirty
         ? 'dirty'
         : 'saved';
-  const saveStateLabel = manualBusy
-    ? '保存中…'
-    : saveError
-      ? '保存失败'
-      : dirty
-        ? '未保存更改'
-        : '已保存';
+  const saveStateLabel = converting
+    ? '转换中…'
+    : manualBusy
+      ? '保存中…'
+      : saveError
+        ? '保存失败'
+        : dirty
+          ? '未保存更改'
+          : '已保存';
 
   return (
     <EditorAiContext.Provider value={aiContextValue}>
@@ -731,7 +815,7 @@ export default function BlogEditor({
             <button
               aria-label="保存草稿"
               className={`editor-topbar-btn${dirty ? ' is-dirty' : ''}`}
-              disabled={manualBusy || !dirty}
+              disabled={manualBusy || converting || !dirty}
               onClick={() => void handleSave()}
               title="保存草稿"
               type="button"
@@ -741,7 +825,7 @@ export default function BlogEditor({
             {canPublish && (
               <button
                 className="editor-topbar-btn editor-topbar-btn--primary"
-                disabled={manualBusy}
+                disabled={manualBusy || converting}
                 onClick={() => void handlePublish()}
                 type="button"
               >
@@ -827,52 +911,92 @@ export default function BlogEditor({
           )}
 
           <aside
-            aria-label="文章设置"
+            aria-label="文章侧边栏"
             className="editor-rail"
             hidden={!railOpen}
             id="editor-rail"
           >
             <div className="editor-rail-body">
-              <div className="editor-rail-panel">
-                <EditorSettingsPanel
-                  canWrite={canWrite}
-                  csrfToken={csrfToken}
-                  dirty={dirty}
-                  locale={postLocale}
-                  metadata={metadata}
-                  models={models}
-                  onChange={updateMetadata}
-                  postId={post.id}
-                  searchAvailability={searchAvailability}
-                  translations={post.translations ?? []}
-                />
+              <div
+                aria-label="文章侧边栏分组"
+                className="editor-rail-tabs"
+                role="tablist"
+              >
+                {railTabs.map((tab) => (
+                  <button
+                    aria-controls="editor-rail-panel"
+                    aria-selected={railTab === tab.id}
+                    className={`editor-rail-tab${railTab === tab.id ? ' is-active' : ''}`}
+                    id={`editor-rail-tab-${tab.id}`}
+                    key={tab.id}
+                    onClick={() => selectRailTab(tab.id)}
+                    role="tab"
+                    type="button"
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
-              <div className="editor-rail-foot">
-                <span>保存生成新版本，不会自动发布。</span>
+              <div
+                aria-labelledby={`editor-rail-tab-${railTab}`}
+                className="editor-rail-panel"
+                id="editor-rail-panel"
+                role="tabpanel"
+              >
+                <div className="editor-rail-settings" hidden={railTab === 'pilot'} ref={railSettingsRef}>
+                  <EditorSettingsPanel
+                    canWrite={canWrite}
+                    commentsAvailable={commentsAvailable}
+                    csrfToken={csrfToken}
+                    dirty={dirty}
+                    locale={postLocale}
+                    metadata={metadata}
+                    models={models}
+                    onChange={updateMetadata}
+                    panel={railTab === 'translation' ? 'translation' : 'article'}
+                    postId={post.id}
+                    searchAvailability={searchAvailability}
+                    translationGroupId={post.translationGroupId}
+                    translations={post.translations ?? []}
+                  />
+                  <div className="editor-rail-foot">
+                    <span>保存生成新版本，不会自动发布。</span>
+                    {canConvertToPage && (
+                      <button
+                        className="editor-rail-foot-action"
+                        disabled={manualBusy || converting}
+                        onClick={() => void handleConvertToPage()}
+                        title="将当前文章内容复制为 Studio 页面草稿，原文章不受影响"
+                        type="button"
+                      >
+                        {converting ? '转换中…' : '转为页面'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="editor-rail-pilot" hidden={railTab !== 'pilot'}>
+                  <EditorAiDock
+                    context={articleContext}
+                    isRunning={isRunning}
+                    models={models}
+                    onAbort={handleAbort}
+                    onAcceptBatch={handleAcceptBatch}
+                    onNewConversation={handleNewConversation}
+                    onRejectBatch={handleRejectBatch}
+                    onRetry={handleRetry}
+                    onSelectModel={handleSelectModel}
+                    onSend={(message) => void handleSend(message)}
+                    onStartStarter={handleStarterPrompt}
+                    providerReady={Boolean(provider)}
+                    selectedModel={selectedModel}
+                    store={store}
+                    visible={aiOpen}
+                  />
+                </div>
               </div>
             </div>
           </aside>
         </div>
-
-        <EditorAiDock
-          context={articleContext}
-          isRunning={isRunning}
-          models={models}
-          onAbort={handleAbort}
-          onAcceptBatch={handleAcceptBatch}
-          onNewConversation={handleNewConversation}
-          onOpenChange={setAiOpen}
-          onRejectBatch={handleRejectBatch}
-          onRetry={handleRetry}
-          onSelectModel={handleSelectModel}
-          onSend={(message) => void handleSend(message)}
-          onStartStarter={handleStarterPrompt}
-          open={aiOpen}
-          providerReady={Boolean(provider)}
-          railOpen={railOpen}
-          selectedModel={selectedModel}
-          store={store}
-        />
       </div>
     </EditorAiContext.Provider>
   );

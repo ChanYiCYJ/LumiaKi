@@ -51,6 +51,23 @@ describe('conversation workspace repository', () => {
     expect((await repo.listByUser(first.id, 50, '_')).map((item) => item.id)).toEqual([]);
     expect((await repo.listByUser(second.id)).map((item) => item.id)).toEqual([otherConversation.id]);
 
+    const studioConversation = await repo.create({
+      userId: first.id,
+      title: 'Studio current page',
+      scopePageId: 'page-1',
+    });
+    expect(studioConversation.scopePageId).toBe('page-1');
+    expect((await repo.getById(studioConversation.id))?.scopePageId).toBe('page-1');
+    expect((await repo.listByUser(first.id)).map((item) => item.id)).not.toContain(
+      studioConversation.id,
+    );
+    expect(
+      (await repo.listByUser(first.id, 50, undefined, 'page-1')).map((item) => item.id),
+    ).toEqual([studioConversation.id]);
+    expect(
+      await repo.listByUser(second.id, 50, undefined, 'page-1'),
+    ).toEqual([]);
+
     await repo.addMessage({
       conversationId: firstConversation.id,
       role: 'user',

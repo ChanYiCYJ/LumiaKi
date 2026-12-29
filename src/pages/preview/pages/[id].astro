@@ -6,7 +6,13 @@ import { PageRepository } from '@/server/db/page-repository';
 import { pageSchemaToRenderModel } from '@/server/services/page-render';
 import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
 import { getPublicSiteConfig } from '@/server/services/public-site-config';
-import { DEFAULT_LOCALE } from '@/i18n/config';
+import {
+  resolveCommentsSiteUrl,
+  resolvePublicCommentsConfig,
+} from '@/server/services/public-comments';
+import type { GitalkConfig } from '@/config/gitalk';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { initialThemeStateFromCookie } from '@/lib/theme-preference';
 
 const auth = Astro.locals.auth;
 if (!auth) return Astro.redirect('/login');
@@ -20,6 +26,24 @@ const locale = page.locale ?? DEFAULT_LOCALE;
 Astro.locals.locale = locale;
 Astro.locals.siteConfig = await getPublicSiteConfig(env, locale);
 const studioMode = Astro.url.searchParams.get('studio') === '1' && auth.user.role === 'admin';
+const site = Astro.locals.siteConfig;
+const initialTheme = initialThemeStateFromCookie(
+  Astro.cookies.get('lumia-theme')?.value,
+  site.defaultTheme,
+).resolved;
+let commentsConfig: GitalkConfig | null = null;
+if (model.sections.some((section) => section.type === 'comments' && section.visible !== false)) {
+  commentsConfig = await resolvePublicCommentsConfig(env, {
+    // Use the public URL as the issue identity so preview and the published
+    // page share one discussion, never the /preview route.
+    path: localizePath(`/pages/${page.slug}`, locale),
+    title: page.title,
+    description: model.description,
+    locale,
+    siteName: site.name,
+    siteUrl: resolveCommentsSiteUrl(env, Astro.url.origin),
+  });
+}
 ---
 
 <PublicLayout
@@ -44,7 +68,14 @@ const studioMode = Astro.url.searchParams.get('studio') === '1' && auth.user.rol
       </div>
     )
   }
-  <PageSchemaRenderer client:load locale={locale} model={model} />
+  <PageSchemaRenderer
+    client:load
+    commentsConfig={commentsConfig}
+    initialTheme={initialTheme}
+    locale={locale}
+    model={model}
+    studio={studioMode}
+  />
 </PublicLayout>
 
 <style>

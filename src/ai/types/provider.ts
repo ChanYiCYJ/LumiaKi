@@ -80,6 +80,10 @@ export interface ProviderInfo {
   enabled: boolean;
   builtin: boolean;
   hasApiKey: boolean;
+  /** Where the effective key came from. Never contains key material. */
+  credentialSource?: 'environment' | 'database' | 'none';
+  /** Status of an optional key encrypted in the application database. */
+  storedCredentialStatus?: 'none' | 'active' | 'locked' | 'stale';
   models: ModelConfig[];
   unavailableReason?: string;
 }

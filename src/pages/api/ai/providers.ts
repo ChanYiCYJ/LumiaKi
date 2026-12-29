@@ -16,7 +16,13 @@ export const GET: APIRoute = withApi(
     requireAdmin(rawAuth);
     const env = getEnv();
     const service = new ProviderService(env, new ProviderRepository(env.DB));
-    return jsonResponse({ providers: await service.listProviderInfos() }, context);
+    return jsonResponse(
+      {
+        providers: await service.listProviderInfos(),
+        keyStorage: service.credentialStorageStatus(),
+      },
+      context,
+    );
   },
   { auth: 'required', csrf: false },
 );

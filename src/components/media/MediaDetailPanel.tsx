@@ -32,12 +32,10 @@ interface MediaDetailPanelProps {
   csrfToken: string;
   canWrite: boolean;
   categoryOptions: CategoryOption[];
-  compact?: boolean;
   detailError?: string | null;
   onUpdated: (asset: MediaAsset, options?: { replaced?: boolean }) => void;
   onDeleted: (id: string) => void;
   onNotify?: (message: string, tone?: 'success' | 'error') => void;
-  onCloseMobile?: () => void;
 }
 
 interface DeleteDialogState {
@@ -56,12 +54,10 @@ export default function MediaDetailPanel({
   csrfToken,
   canWrite,
   categoryOptions,
-  compact = false,
   detailError = null,
   onUpdated,
   onDeleted,
   onNotify,
-  onCloseMobile,
 }: MediaDetailPanelProps) {
   const [filename, setFilename] = useState(asset.filename);
   const [altText, setAltText] = useState(asset.altText ?? '');
@@ -374,26 +370,13 @@ export default function MediaDetailPanel({
   return (
     <div className="media-detail">
       <header className="media-detail__head">
-        <div className="media-detail__head-copy">
-          <h2 className="media-detail__title" title={asset.filename}>
-            {asset.filename}
-          </h2>
-          <p className="media-detail__subtitle">
-            {kindLabel(asset)} · {mediaFormatLabel(asset.mimeType, asset.filename)} ·{' '}
-            {formatMediaSize(asset.size)}
-            {dimensions ? ` · ${dimensions}` : ''}
-          </p>
-        </div>
-        {onCloseMobile ? (
-          <button
-            aria-label="关闭详情"
-            className="admin-icon-btn media-detail__close"
-            onClick={onCloseMobile}
-            type="button"
-          >
-            <AdminIcon name="x" size={16} />
-          </button>
-        ) : null}
+        <h2 className="media-detail__title" title={asset.filename}>
+          {asset.filename}
+        </h2>
+        <p className="media-detail__subtitle">
+          {kindLabel(asset)} · {mediaFormatLabel(asset.mimeType, asset.filename)} ·{' '}
+          {formatMediaSize(asset.size)}
+        </p>
       </header>
 
       <div className="media-detail__preview">
@@ -461,21 +444,9 @@ export default function MediaDetailPanel({
           {replaceError}
         </p>
       ) : null}
-      {canWrite ? (
-        <p className="admin-field-hint media-detail__replace-hint">
-          替换会保留素材 ID 与 URL，原文件从存储中移除。
-        </p>
-      ) : null}
-
       <section className="media-detail__section">
         <h3 className="media-detail__section-title">文件信息</h3>
         <dl className="media-detail__meta">
-          <dt>类型</dt>
-          <dd>
-            {MEDIA_KIND_LABELS[asset.kind]} · {asset.mimeType}
-          </dd>
-          <dt>大小</dt>
-          <dd>{formatMediaSize(asset.size)}</dd>
           {dimensions ? (
             <>
               <dt>尺寸</dt>
@@ -514,17 +485,10 @@ export default function MediaDetailPanel({
       </section>
 
       {canWrite ? (
-        compact ? (
-          <details className="media-detail__edit">
-            <summary className="media-detail__edit-summary">编辑信息</summary>
-            {editForm}
-          </details>
-        ) : (
-          <section className="media-detail__section">
-            <h3 className="media-detail__section-title">编辑信息</h3>
-            {editForm}
-          </section>
-        )
+        <section className="media-detail__section">
+          <h3 className="media-detail__section-title">编辑信息</h3>
+          {editForm}
+        </section>
       ) : null}
 
       <AdminModal

@@ -1,23 +1,27 @@
 ---
-import ArticleList from '@/components/blog/ArticleList.astro';
-import BlogProfile from '@/components/blog/BlogProfile.astro';
-import CategoryList from '@/components/blog/CategoryList.astro';
-import FeaturedArticle from '@/components/blog/FeaturedArticle.astro';
-import TagList from '@/components/blog/TagList.astro';
-import FadeIn from '@/components/motion/FadeIn.astro';
-import StaggerContainer from '@/components/motion/StaggerContainer.astro';
+import HomeDefaultBlock from '@/components/home/HomeDefaultBlock.astro';
 import HomeModules from '@/components/home/HomeModules.astro';
+import { MediaLightboxHost } from '@/components/media/ImageLightbox';
 import PublicLayout from '@/layouts/PublicLayout.astro';
 import { getEnv } from '@/server/env';
 import { getHomeModules } from '@/server/blog/home-modules';
 import { getHomePageData } from '@/server/blog/service';
 import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
-import { getT } from '@/i18n';
 import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
+import {
+  resolveCommentsSiteUrl,
+  resolvePublicCommentsConfig,
+} from '@/server/services/public-comments';
+import {
+  isHomeDefaultModuleId,
+  normalizeHomeModuleOrder,
+  orderHomeComponents,
+  type HomeDefaultModuleId,
+} from '@/config/home-modules';
+import { initialThemeStateFromCookie } from '@/lib/theme-preference';
 
 const env = getEnv();
 const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
-const t = getT(locale);
 const siteConfig = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
 const homeBackgroundStyle = siteConfig.homeBackgroundImage
   ? `--home-bg-image:url(${JSON.stringify(siteConfig.homeBackgroundImage)})`
@@ -28,13 +32,50 @@ const [{ featured, latest, categories, tags }, homeModules] = await Promise.all(
   getHomePageData(locale),
   getHomeModules(env, { studioDraft, locale }),
 ]);
-const topTags = tags.slice(0, 12);
 // Fixed home blocks can be hidden in Studio; schema modules have their own `visible` flag.
-const hiddenHomeModules = new Set<string>(siteConfig.homeHiddenModules ?? []);
-const showProfile = !hiddenHomeModules.has('profile');
-const showFeatured = !hiddenHomeModules.has('featured');
-const showLatest = !hiddenHomeModules.has('latest');
-const showTaxonomy = !hiddenHomeModules.has('taxonomy');
+// A home page can persist a per-language slot order (`homeOrder`) so default blocks and
+// schema modules render in one interleaved sequence; older revisions fall back to the
+// site-wide before/after layout.
+const hiddenHomeModules = new Set<HomeDefaultModuleId>(
+  (homeModules?.homeHidden ?? siteConfig.homeHiddenModules ?? []).filter(isHomeDefaultModuleId),
+);
+const homeSections = homeModules?.sections ?? [];
+const initialTheme = initialThemeStateFromCookie(
+  Astro.cookies.get('lumia-theme')?.value,
+  siteConfig.defaultTheme,
+).resolved;
+const homeOrder = normalizeHomeModuleOrder(
+  homeModules?.homeOrder,
+  homeSections.length,
+  siteConfig.homeModuleLayout,
+);
+const homeBlocks: Array<
+  { kind: 'default'; id: HomeDefaultModuleId } | { kind: 'sections'; indices: number[] }
+> = [];
+for (const entry of orderHomeComponents(homeSections.length, homeOrder, [...hiddenHomeModules])) {
+  if (entry.kind === 'default') {
+    homeBlocks.push({ kind: 'default', id: entry.id });
+    continue;
+  }
+  const previous = homeBlocks[homeBlocks.length - 1];
+  if (previous?.kind === 'sections') previous.indices.push(entry.index);
+  else homeBlocks.push({ kind: 'sections', indices: [entry.index] });
+}
+const hasRichText = homeSections.some(
+  (section) => section.type === 'richText' && section.visible !== false,
+);
+let homeCommentsConfig = null;
+if (
+  homeSections.some((section) => section.type === 'comments' && section.visible !== false)
+) {
+  homeCommentsConfig = await resolvePublicCommentsConfig(env, {
+    path: localizePath('/', locale),
+    title: siteConfig.name,
+    description: siteConfig.description,
+    locale,
+    siteUrl: resolveCommentsSiteUrl(env, Astro.url.origin),
+  });
+}
 ---
 
 <PublicLayout canonicalPath="/">
@@ -42,73 +83,29 @@ const showTaxonomy = !hiddenHomeModules.has('taxonomy');
     class:list={['page-shell', 'home', { 'home--with-bg': Boolean(siteConfig.homeBackgroundImage) }]}
     style={homeBackgroundStyle}
   >
-    {showProfile && <BlogProfile />}
-    <HomeModules locale={locale} model={homeModules} studio={studioDraft} />
-
     {
-      showFeatured && featured && (
-        <StaggerContainer
-          as="section"
-          aria-labelledby="featured-heading"
-          class="home-section home-featured"
-          group="home-featured"
-          stagger={70}
-        >
-          <FadeIn as="header" class="section-heading" order={0}>
-            <h2 class="section-title" id="featured-heading">
-              {t('home.featured')}
-            </h2>
-            <a class="section-link" href={localizePath(`/posts/${featured.slug}`, locale)}>
-              {t('home.readMore')}
-              <span aria-hidden="true">→</span>
-            </a>
-          </FadeIn>
-          <FeaturedArticle order={1} post={featured} />
-        </StaggerContainer>
+      homeBlocks.map((block) =>
+        block.kind === 'default' ? (
+          <HomeDefaultBlock
+            categories={categories}
+            featured={featured}
+            id={block.id}
+            latest={latest}
+            locale={locale}
+            tags={tags}
+          />
+        ) : (
+          <HomeModules
+            commentsConfig={homeCommentsConfig}
+            initialTheme={initialTheme}
+            locale={locale}
+            model={homeModules}
+            sectionIndices={block.indices}
+            studio={studioDraft}
+          />
+        ),
       )
     }
-
-    {showLatest && (
-      <StaggerContainer as="section" aria-labelledby="latest-heading" class="home-section" group="home-latest" stagger={65}>
-        <FadeIn as="header" class="section-heading" order={0}>
-          <h2 class="section-title" id="latest-heading">
-            {t('home.latest')}
-          </h2>
-          <a class="section-link" href={localizePath('/articles', locale)}>
-            {t('home.allArticles')}
-            <span aria-hidden="true">→</span>
-          </a>
-        </FadeIn>
-        <ArticleList
-          emptyDescription={t('home.emptyDescription')}
-          emptyTitle={t('home.emptyTitle')}
-          headingLevel="h3"
-          posts={latest}
-        />
-      </StaggerContainer>
-    )}
-
-    {
-      showTaxonomy && (categories.length > 0 || topTags.length > 0) && (
-        <StaggerContainer as="section" aria-labelledby="browse-heading" class="home-section" group="home-browse">
-          <FadeIn as="header" class="section-heading" order={0}>
-            <h2 class="section-title" id="browse-heading">
-              {t('home.browse')}
-            </h2>
-            <span class="section-note">{t('home.browseNote')}</span>
-          </FadeIn>
-          <StaggerContainer as="div" class="taxonomy-grid" group="home-taxonomy" stagger={80}>
-            <FadeIn order={0}>
-              <h3 class="taxonomy-subtitle">{t('home.categories')}</h3>
-              <CategoryList categories={categories.slice(0, 6)} />
-            </FadeIn>
-            <FadeIn order={1}>
-              <h3 class="taxonomy-subtitle">{t('home.tags')}</h3>
-              <TagList tags={topTags} />
-            </FadeIn>
-          </StaggerContainer>
-        </StaggerContainer>
-      )
-    }
+    {hasRichText && <MediaLightboxHost client:load locale={locale} />}
   </div>
 </PublicLayout>

@@ -20,7 +20,7 @@ const iconFor = (link: { label: string; icon?: string }): IconName => {
 ---
 
 <footer class="site-footer" data-studio-footer>
-  <div class="footer-inner" data-motion-group="footer" data-motion-reveal style="--motion-rise: 10px">
+  <div class="footer-inner" data-motion-group="footer" data-motion-reveal>
     <div class="footer-brand-block">
       <a aria-label={t('common.homeAria', { name: site.name })} class="site-brand footer-brand" data-studio-field="siteName" href={localizePath('/', locale)}>
         {site.logoUrl ? (

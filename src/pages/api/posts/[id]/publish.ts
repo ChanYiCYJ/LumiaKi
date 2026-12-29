@@ -6,6 +6,9 @@ import { PostRepository } from '@/server/db/post-repository';
 import { AuditRepository } from '@/server/db/audit-repository';
 import { ContentService, postToDocument } from '@/server/services/content-service';
 import { recordAudit } from '@/server/services/audit-helper';
+import {
+  scheduleAutoPostTranslations,
+} from '@/server/services/translation-job-service';
 
 export const POST: APIRoute = withApi(
   async (context, rawAuth) => {
@@ -21,6 +24,26 @@ export const POST: APIRoute = withApi(
     }
     const post = await service.publishPostRow(id);
     if (!post) throw new NotFoundError('文章不存在');
+    // Automatic translation runs in the background and never blocks publish.
+    // Without an AI model configured no jobs are enqueued; the public site
+    // continues to fall back to this original.
+    let translationJobs: Array<{ id: string; targetLocale: string; status: string }> = [];
+    try {
+      const cf = (context.locals as { cfContext?: { waitUntil(promise: Promise<unknown>): void } })
+        .cfContext;
+      const queued = await scheduleAutoPostTranslations(env, id, auth.user.id, cf);
+      translationJobs = queued.map((job) => ({
+        id: job.id,
+        targetLocale: job.targetLocale,
+        status: job.status,
+      }));
+    } catch (error) {
+      // Translation is best-effort; a failure must never fail the publish.
+      console.error('[posts/publish] could not enqueue translations', {
+        postId: id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
     await recordAudit(new AuditRepository(env.DB), {
       requestId: context.locals.requestId,
       actorId: auth.user.id,
@@ -38,6 +61,7 @@ export const POST: APIRoute = withApi(
           publishedRevisionId: post.publishedRevisionId,
           publishedAt: post.publishedAt,
         },
+        translationJobs,
       },
       context,
     );

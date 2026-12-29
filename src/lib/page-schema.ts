@@ -1,6 +1,7 @@
 import type { SerializedEditorState } from 'lexical';
 import type { z } from 'zod';
 import type { pageSchemaDocumentSchema } from '@/ai/generators/schema-generator';
+import type { HomeDefaultModuleId, HomeModuleOrderItem } from '@/config/home-modules';
 
 export type PageSchema = z.infer<typeof pageSchemaDocumentSchema>;
 export type PageSchemaSection = PageSchema['sections'][number];
@@ -26,6 +27,8 @@ export interface PageRenderModel {
   title: string;
   description?: string;
   sections: PageRenderSection[];
+  homeOrder?: HomeModuleOrderItem[];
+  homeHidden?: HomeDefaultModuleId[];
 }
 
 /**

@@ -9,6 +9,7 @@ import { recordAudit } from '@/server/services/audit-helper';
 import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
 import { documentFromInput } from '@/server/services/document-input';
 import { postCreateSchema } from '@/server/validation/content';
+import { assertLocaleWriteAllowed } from '@/server/services/multilingual';
 
 function requireEditor(auth: Awaited<ReturnType<typeof requireAuth>>): void {
   if (auth.user.role === 'viewer') {
@@ -47,6 +48,7 @@ export const POST: APIRoute = withApi(
     requireEditor(auth);
     const env = getEnv();
     const input = await parseJsonBody(context.request, postCreateSchema);
+    await assertLocaleWriteAllowed(env, input.locale);
     const service = new ContentService(new PostRepository(env.DB));
     const document = await documentFromInput(
       getDocumentCodec(),

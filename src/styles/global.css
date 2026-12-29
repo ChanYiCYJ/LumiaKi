@@ -2854,6 +2854,18 @@ html[data-theme='dark'] .profile-title-dot {
   cursor: zoom-in;
 }
 
+/* The static Haklex code renderer emits highlight.js with an inline light
+   background and light-theme token colors. Rebind both to the host theme so
+   code blocks follow dark mode while keeping the generated syntax colors. */
+.rich-content pre.highlights {
+  background-color: var(--rc-code-bg) !important;
+}
+
+.rich-content[data-theme='dark'] pre.highlights.highlights-themes,
+.rich-content[data-theme='dark'] pre.highlights.highlights-themes span {
+  color: var(--hls-dark) !important;
+}
+
 .lumia-whiteboard-placeholder {
   display: flex;
   align-items: center;
@@ -2955,19 +2967,6 @@ html[data-theme='dark'] .profile-title-dot {
   display: none;
 }
 
-.article-toc-mobile summary::after {
-  content: '+';
-  margin-left: 10px;
-  font-family: var(--rc-font-mono);
-  font-size: 14px;
-  font-weight: 400;
-  color: var(--rc-text-tertiary);
-}
-
-.article-toc-mobile[open] summary::after {
-  content: '−';
-}
-
 .article-toc-mobile[open] summary {
   color: var(--rc-text);
 }
@@ -2978,6 +2977,36 @@ html[data-theme='dark'] .profile-title-dot {
   font-size: 10px;
   font-weight: 400;
   color: var(--rc-text-tertiary);
+}
+
+.toc-toggle-icon {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-left: 10px;
+  color: var(--rc-text-tertiary);
+}
+
+.toc-toggle-icon::before,
+.toc-toggle-icon::after {
+  position: absolute;
+  top: calc(50% - 0.5px);
+  left: 0;
+  width: 11px;
+  height: 1px;
+  border-radius: 1px;
+  background: currentColor;
+  content: '';
+}
+
+.toc-toggle-icon::after {
+  transform: rotate(90deg);
+}
+
+.article-toc-mobile[open] .toc-toggle-icon::after {
+  transform: rotate(0deg);
 }
 
 .article-toc-mobile .toc-list {

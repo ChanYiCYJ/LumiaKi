@@ -5,13 +5,17 @@ import ProfilePanel from '@/components/admin/ProfilePanel';
 import { getEnv } from '@/server/env';
 import { UserRepository } from '@/server/db/user-repository';
 import { AccountService } from '@/server/services/account-service';
-import { isGitHubOAuthConfigured } from '@/server/services/github-auth-service';
+import {
+  isGitHubOAuthConfigured,
+  resolveGitHubRedirectUri,
+} from '@/server/services/github-auth-service';
 
 const auth = Astro.locals.auth!;
 const env = getEnv();
 const service = new AccountService(new UserRepository(env.DB));
 const account = await service.getAccount(auth.user.id);
 const githubOAuthAvailable = isGitHubOAuthConfigured(env);
+const githubCallbackUrl = resolveGitHubRedirectUri(Astro.url.toString(), env.SITE_URL);
 const initialUser = {
   id: auth.user.id,
   email: account?.email ?? auth.user.email,
@@ -25,13 +29,11 @@ const initialUser = {
 ---
 
 <AdminLayout description="管理当前账号的显示名称、头像与 GitHub 登录绑定" title="个人资料">
-  <AdminPageHeader
-    description="管理当前账号的显示名称、头像与 GitHub 登录绑定。"
-    title="个人资料"
-  />
+  <AdminPageHeader title="个人资料" />
   <ProfilePanel
     client:load
     csrfToken={auth.csrfToken}
+    githubCallbackUrl={githubCallbackUrl}
     githubOAuthAvailable={githubOAuthAvailable}
     initialUser={initialUser}
   />

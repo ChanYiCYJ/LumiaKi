@@ -13,10 +13,10 @@ When this skill is used for the first time (or in a new session), start with a s
 
 1. **Check environment.** Confirm `LUMIAKI_BASE_URL` and `LUMIAKI_API_TOKEN` are available as environment variables (legacy names `LUMIA_BASE_URL` / `LUMIA_API_TOKEN` also work). Never ask the user to paste the token into chat, and never print or echo it. If either variable is missing, ask the user to configure it in their environment or agent settings; mention that a token can be created on the site's `/admin/skill` page.
 2. **Verify connection.** Call `GET /api/agent/me` and read the account role, token scopes, and expiry. Report a concise summary (site, role, scopes, expiry) and explain any missing scope before continuing.
-3. **Load the design spec (for pages).** If the task may involve creating or editing pages, call `GET /api/agent/pages/schema` (requires `content:read`). Use the returned `schema`, `sections`, `example`, `templates`, and `guidelines` as the source of truth instead of inventing structures. For tables/posts only, `GET /api/agent/overview` and `GET /api/agent/taxonomy` are optional context.
+3. **Load the design spec (for pages).** If the task may involve creating or editing pages, call `GET /api/agent/pages/schema` (requires `content:read`). Use the returned `schema`, `sections`, `example`, `templates`, and `guidelines` as the source of truth instead of inventing structures. For tables/posts only, `GET /api/agent/overview` and `GET /api/agent/taxonomy` are optional context. `overview` also returns `multilingualEnabled`, which tells you whether English/Japanese versions are available at all.
 4. **Ask what to do next.** Summarize what the token can do, then ask the user to choose one path (use a short numbered list, do not run mutating calls yet):
-   - **A. Import existing writing** — send Markdown (or a file path/content the user provides) as a draft post via `POST /api/agent/posts` with `{ title, slug?, markdown, metadata? }`. Requires `posts:write` (not viewer).
-   - **B. Create a standardized article page** — choose a title, locale, and template (`article`, `guide`, or `about`), then `POST /api/agent/pages { title, slug?, locale?, template }`, read the generated draft, replace every placeholder with real content following the design guidelines, `PUT /api/agent/pages/:id { schema }`, and report it as a draft. Requires `pages:write` (not viewer).
+   - **A. Import existing writing** — send Markdown (or a file path/content the user provides) as a draft post via `POST /api/agent/posts` with `{ title, slug?, locale?, markdown, metadata? }`. Requires `posts:write` (not viewer). Create only the language the user asked for (default `zh-CN`); do not add other-language versions unless asked.
+   - **B. Create a standardized article page** — choose a title and template (`article`, `guide`, or `about`); set `locale` only when the user asked for a specific language (default `zh-CN`). Then `POST /api/agent/pages { title, slug?, locale?, template }`, read the generated draft, replace every placeholder with real content following the design guidelines, `PUT /api/agent/pages/:id { schema }`, and report it as a draft. Requires `pages:write` (not viewer).
    - **C. Maintain the existing site** — edit homepage modules (`slug: "home-modules"`), structured lists (`bookList`, `friendLinks`, `cardList`), taxonomy, media, settings, plugins, or providers according to the granted scopes.
 5. **Stay draft-first.** Create/update only drafts first. Do not publish, delete, or change public site settings until the user explicitly confirms the target and effect.
 6. **Use only verified facts.** Do not invent IDs, slugs, URLs, media URLs, quotes, or statistics; read them from API responses or ask the user.
@@ -69,12 +69,13 @@ Only call endpoints covered by the token's scopes. If an endpoint returns `403`,
 1. **Confirm before irreversible or public actions.** Before calling publish, delete, batch delete/publish, site settings updates, plugin enable/disable/registration, or provider changes, summarize the target and effect and obtain explicit user confirmation. Publishing makes content public; deletion is irreversible.
 2. **Least privilege.** Request/use only the scopes needed for the task. A "full control" token is only for trusted agents.
 3. **Draft first.** Create and update posts/pages as drafts, inspect the result, then publish only after confirmation. Agent content writes never publish implicitly.
-4. **Never handle raw provider keys.** The Agent API cannot accept or return API keys. `secretName` is the name of a Cloudflare Worker secret (for example `OPENAI_API_KEY`), not the key value. Never ask for keys in chat.
+4. **Never handle raw provider keys.** The Agent API cannot accept or return API keys. `secretName` is the name of a Worker secret (for example `OPENAI_API_KEY`), not the key value. If a key is missing, ask the user to configure it themselves in the admin model panel (admin UI encrypts it server-side) or in Cloudflare Worker secrets / `.dev.vars`; never ask for keys in chat.
 5. **Never write Gitalk clientSecret through the API.** `PUT /api/agent/settings` rejects any non-empty `gitalk.clientSecret`; ask the user to update it in the admin Settings page.
 6. **Respect rate limits and errors.** On `429`, wait for the `Retry-After` header (or `X-RateLimit-Reset`) before retrying. Do not retry `400`, `401`, `403`, `404`, `413` blindly.
 7. **Do not invent IDs, slugs, URLs, or media URLs.** Read them from API responses.
 8. **Limit payloads.** JSON bodies are capped at 2 MB; multipart uploads at 11 MB (file itself max 10 MB). Prefer Markdown over raw Lexical JSON.
 9. **Do not bypass approvals in Lumiaki's internal AI runtime.** This API is for external agents acting with the user's token; it only exposes draft writes and explicit publish/delete endpoints, not internal approval consumption.
+10. **Single language unless explicitly asked.** Creating/updating a post or page must not automatically create translations or foreign-language copies. Write the language the user requested (default `zh-CN`). Only when the user explicitly asks for an English/Japanese version **and** `multilingualEnabled` is true may you call the explicit `POST .../translations` endpoints below (one draft at a time, still draft-first). If multilingual is disabled, do not attempt translations; tell the user it can be enabled in admin Settings → 多语言.
 
 ## 3. Scopes and Presets
 
@@ -179,6 +180,7 @@ Example `GET /api/agent/overview` response:
 {
   "title": "My New Post",
   "slug": "my-new-post",
+  "locale": "zh-CN",
   "markdown": "# Optional H1 is stripped when it matches title\n\nHello **world**.",
   "metadata": {
     "excerpt": "Short summary",
@@ -192,9 +194,14 @@ Example `GET /api/agent/overview` response:
 ```
 
 - `slug` optional; auto-generated from title if omitted.
+- `locale` optional (`zh-CN` default, or `en` / `ja`); omit it unless the user explicitly requested another language. Non-default locales are rejected with `409 MULTILINGUAL_DISABLED` when multilingual is disabled in admin Settings.
 - `markdown`, `litexml`, `lexicalState`: provide at most one. Markdown supports Obsidian-style normalization and image references; returned `warnings` lists unresolved assets/conversions.
 - `metadata` is strict and accepts only `excerpt`, `coverImage`, `coverAlt`, `featured`, `readingMinutes`, `category` (slug/name string or `null`), `tags` (array of strings, max 20). It replaces the stored metadata when provided.
 - Response `201`: `{ "post": { ...post, taxonomy }, "warnings": [...] }`.
+
+### Explicit language versions (only when the user asks)
+
+- `POST /api/agent/posts/:id/translations` — scope `posts:write` (not viewer), body `{ "locale": "en" | "ja" | "zh-CN" }`. Creates a same-group **draft** copy of the post's current saved revision (slug conflicts get `-2`, `-3`), or returns the existing translation with `created: false`. It never publishes, never overwrites the original, and never runs AI translation. Response `201`/`200`: `{ "post": { ...post, taxonomy }, "created": boolean }`. Returns `409 MULTILINGUAL_DISABLED` while multilingual is off. Do not call this unless the user explicitly requested that language version; the copy starts in the source language, so translate/edit it with `PUT /api/agent/posts/:id` + new `title`/`markdown` and publish separately with confirmation.
 
 ### Update draft
 
@@ -411,7 +418,7 @@ To update the homepage:
 - `GET /api/agent/pages?limit=100` — scope `content:read`. Returns `{ "pages": [...] }` (max 200). Viewer tokens only see published pages.
 - `GET /api/agent/pages/:id` — scope `content:read`. Returns `{ "page": {...} }`; viewer tokens get `404` for unpublished pages.
 - `GET /api/agent/pages/:id/revisions?limit=20` — scope `content:read`. Returns `{ "revisions": [...] }` (max 50).
-- `POST /api/agent/pages` — scope `pages:write` (not viewer). Body accepts `title`, optional `slug`, optional `locale` (`zh-CN|en|ja`, default `zh-CN`), and **exactly one of** `schema` or `template` (`article|guide|about`) — providing both is rejected. When both are omitted a default empty richText page is created.
+- `POST /api/agent/pages` — scope `pages:write` (not viewer). Body accepts `title`, optional `slug`, optional `locale` (`zh-CN|en|ja`, default `zh-CN`; omit it unless the user explicitly asked for another language), and **exactly one of** `schema` or `template` (`article|guide|about`) — providing both is rejected. When both are omitted a default empty richText page is created. Non-default locales are rejected with `409 MULTILINGUAL_DISABLED` when multilingual is disabled.
 
 Template-based creation (recommended for standardized article pages):
 
@@ -449,6 +456,7 @@ Direct schema creation example:
 Prefer starting from a template or the `example` returned by `GET /api/agent/pages/schema`; `richText` sections require `litexml` (validated before persistence). Returns `201 { "page": {...} }`.
 
 - `PUT /api/agent/pages/:id` — scope `pages:write` (not viewer). Body: any of `title`, `slug`, `schema` (at least one). Passing `schema` replaces the draft schema. Returns `{ "page": {...} }`.
+- `POST /api/agent/pages/:id/translations` — scope `pages:write` (not viewer), body `{ "locale": "en" | "ja" | "zh-CN" }`. Creates a same-group **draft** copy of the page's current saved schema (or returns the existing one with `created: false`); never publishes and never overwrites the original. Response `201`/`200`: `{ "page": {...}, "created": boolean }`. Use it only when the user explicitly asked for that language version; edit the copy with `PUT /api/agent/pages/:id` and publish separately with confirmation. Returns `409 MULTILINGUAL_DISABLED` while multilingual is off.
 - `POST /api/agent/pages/:id/publish` — scope `pages:publish`, role `admin`. No body. Returns `{ "page": {...} }`. Confirm first.
 - `DELETE /api/agent/pages/:id` — scope `pages:delete`, role `admin`. Returns `{ "deleted": true, "id": "..." }`.
 - `GET /api/agent/pages/:id` / page detail includes `id`, `title`, `slug`, `status`, `schema`, revision fields.
@@ -460,6 +468,7 @@ Prefer starting from a template or the `example` returned by `GET /api/agent/pag
   - `siteName` (1–80), `description` (≤500), `homeBio` (≤1000), `tagline` (≤200), `footerNote` (≤500)
   - `logoUrl`, `faviconUrl`, `authorAvatar`, `homeHeroImage`, `homeBackgroundImage`, `shareImage` (empty, `/...`, or `http(s)://...`, ≤2000 chars; prefer media URLs returned by `/api/agent/media`)
   - `authorName`, `defaultTheme` (`light|dark|system`), `language`, `timezone`
+  - `multilingualEnabled` (boolean; default `true`). Set `false` to keep the public site single-language (default `zh-CN`): `/en` and `/ja` redirect to the default path, language switchers/hreflang/translated navigation are hidden, stored translations are preserved, automatic post translation is paused, and translation endpoints answer `409 MULTILINGUAL_DISABLED`.
   - `backgroundTint` (6-digit hex color such as `#2563eb`; default blue; controls the faint blurred gradient on public pages)
   - `socialLinks: [{ label, url, icon?, visible? }]` (≤24)
   - `navigation: [{ label, href }]` (≤20)
@@ -507,13 +516,13 @@ Example:
 }
 ```
 
-Built-in tool names include `search_posts`, `get_post`, `create_post`, `update_post`, `generate_article`, `publish_post`, `delete_post`, `import_markdown_draft`, `search_media`, `get_media_info`, `get_page_schema`, `generate_page`, `update_page_schema`, `preview_page`, `publish_page`, `list_plugins`, `get_plugin_info`, `get_site_config`, `update_site_config`, `list_taxonomy`, `create_category`, `create_tag`, `get_blog_overview`, `seo_audit`. Permissions are `content:read`, `content:write`, `page:read`, `page:write`, `media:read`, `media:write`, `site:read`, `site:write`, `plugins:read`, `plugins:manage`, `approvals:decide`.
+Built-in tool names include `search_posts`, `get_post`, `create_post`, `update_post`, `generate_article`, `publish_post`, `delete_post`, `batch_posts`, `import_markdown_draft`, `search_media`, `get_media_info`, `update_media_metadata`, `delete_media`, `get_page_schema`, `list_pages`, `get_page`, `create_page`, `generate_page`, `update_page_schema`, `preview_page`, `publish_page`, `delete_page`, `list_plugins`, `get_plugin_info`, `enable_plugin`, `disable_plugin`, `register_declarative_plugin`, `list_providers`, `save_provider`, `toggle_provider`, `get_site_config`, `update_site_config`, `list_taxonomy`, `create_category`, `create_tag`, `update_category`, `update_tag`, `delete_category`, `delete_tag`, `get_blog_overview`, `seo_audit`. Permissions are `content:read`, `content:write`, `page:read`, `page:write`, `media:read`, `media:write`, `site:read`, `site:write`, `plugins:read`, `plugins:manage`, `providers:manage`, `admin:manage`, `approvals:decide`, `web:search`.
 
 ## 13. Model Providers — `/api/agent/providers`
 
-All provider endpoints require `admin` role and never accept or return API key values. Only `secretName` (Cloudflare Worker secret name) and `hasApiKey` are exposed.
+All provider endpoints require `admin` role and never accept or return API key values. Only non-secret metadata such as `secretName`, `hasApiKey`, `credentialSource` and `storedCredentialStatus` is exposed.
 
-- `GET /api/agent/providers` — scope `site:read`, role `admin`. Returns `{ "providers": [...], "models": [...] }` from a single catalog query. Each provider: `id, name, kind, baseUrl, secretName, enabled, builtin, hasApiKey, models, unavailableReason?`. Models include `contextWindow`, `maxOutputTokens`, `capabilities`, `available`, `unavailableReason?`.
+- `GET /api/agent/providers` — scope `site:read`, role `admin`. Returns `{ "providers": [...], "models": [...] }` from a single catalog query. Each provider: `id, name, kind, baseUrl, secretName, enabled, builtin, hasApiKey, credentialSource?, storedCredentialStatus?, models, unavailableReason?`. Models include `contextWindow`, `maxOutputTokens`, `capabilities`, `available`, `unavailableReason?`.
 - `POST /api/agent/providers` — scope `providers:manage`, role `admin`. Upsert a non-builtin/custom provider configuration (strict body):
 
 ```json
@@ -542,7 +551,7 @@ Rules:
 
 - `kind`: `openai | deepseek | kimi | qwen | glm | openai-compatible`.
 - `id`: slug `^[a-z0-9][a-z0-9._-]*$`, max 80.
-- `secretName`: `^[A-Z][A-Z0-9_]*$`, 3–80 chars. The user must configure the actual secret in Cloudflare Worker secrets / `.dev.vars`; the Agent API only stores the name.
+- `secretName`: `^[A-Z][A-Z0-9_]*$`, 3–80 chars. The user must configure the actual key themselves in the admin model panel (encrypted server-side) or in Cloudflare Worker secrets / `.dev.vars`; the Agent API only stores the secret name and can never write the key value.
 - `baseUrl`: must be `https://`, public host, no embedded username/password. Private/localhost/metadata addresses are rejected (SSRF protection); HTTP only allowed when the server explicitly enables `ALLOW_INSECURE_PROVIDER_URLS` for local tests.
 - `models`: 1–50 entries; `contextWindow` 1024–4,000,000; `maxOutputTokens` 1–400,000; `defaultTemperature` 0–2.
 - Returns `{ "provider": {...} }`.
@@ -577,7 +586,7 @@ New integrations should prefer `/api/agent/*`.
 
 1. `GET /api/agent/me` — ensure `pages:write` (not viewer) and check whether `pages:publish` + admin role are available for later.
 2. `GET /api/agent/pages/schema` — read `templates` and `guidelines`.
-3. Choose `template` (`article`, `guide`, or `about`) and `locale` (`zh-CN`, `en`, or `ja`).
+3. Choose `template` (`article`, `guide`, or `about`). Use `zh-CN` unless the user explicitly asked for `en` or `ja`; do not create extra language versions by default.
 4. `POST /api/agent/pages` with `{ title, slug?, locale, template }` → returns a draft with localized placeholder sections.
 5. `GET /api/agent/pages/:id` → replace all placeholder copy with real content following the standard article rules; keep one hero first and one cta last.
 6. `PUT /api/agent/pages/:id` with `{ "schema": <complete edited schema> }` → only the draft changes.
@@ -599,6 +608,15 @@ New integrations should prefer `/api/agent/*`.
 2. `PUT /api/agent/posts/:id` with the new `markdown`/`title`/`metadata` → draft updated, public site unchanged.
 3. After confirmation: `POST /api/agent/posts/:id/publish`.
 
+### Create a translation (only on explicit request)
+
+1. Confirm the user explicitly asked for an English/Japanese version of a specific post/page.
+2. `GET /api/agent/overview` and check `multilingualEnabled`; if `false`, stop and tell the user to enable Settings → 多语言 first.
+3. Determine the source id: for a post/page already in another language, use the original row (`translationGroupId` / group owner) as source; check `GET /api/agent/posts/:id` or `GET /api/agent/pages/:id` for `translationGroupId` and `locale`.
+4. `POST /api/agent/posts/:id/translations` (or `/api/agent/pages/:id/translations`) with `{ "locale": "en" | "ja" }` → a draft copy; `created: false` means it already existed.
+5. Translate the draft with `PUT` (`title` + `markdown` for posts, `schema` for pages), verify the response, and report it as a draft. Publish only after explicit confirmation.
+6. Never create translations as a side effect of ordinary article/page creation, and never translate automatically.
+
 ### Import multiple drafts
 
 Use `POST /api/agent/posts` per article (or legacy `POST /api/import/obsidian` if using the Obsidian importer). Batch endpoint only handles publish/delete, not creation.
@@ -617,5 +635,6 @@ Use `POST /api/agent/posts` per article (or legacy `POST /api/import/obsidian` i
 - `400 VALIDATION_ERROR`: unknown fields, wrong content, or invalid slug/MIME/LiteXML; inspect `details`.
 - `413 PAYLOAD_TOO_LARGE`: split Markdown or resize/recompress media.
 - `429 RATE_LIMITED`: honor `Retry-After`.
+- `409 MULTILINGUAL_DISABLED`: multilingual is turned off in admin Settings → 多语言. Do not retry or create foreign-language copies; tell the user it can be enabled there. Existing translations are preserved and return when re-enabled.
 - `404` on a non-published post/page with a viewer token is expected; use an editor/admin token for draft access.
-- Provider `hasApiKey: false`: the Worker secret named by `secretName` is not configured; tell the user to add it in Cloudflare (never ask them to paste it into the API).
+- Provider `hasApiKey: false`: no usable key is configured for `secretName`. Tell the user to configure it themselves in the admin model panel (`/admin?panel=providers`) or as a Worker secret; `credentialSource`/`storedCredentialStatus` can indicate `environment`, `database`, or a locked/stale saved key. Never ask them to paste the key into the Agent API or chat.

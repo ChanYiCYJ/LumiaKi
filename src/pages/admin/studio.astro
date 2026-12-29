@@ -1,6 +1,5 @@
 ---
 import '@/styles/motion.css';
-import AdminAiDock from '@/components/admin/AdminAiDock';
 import AdminThemeBoot from '@/components/admin/AdminThemeBoot.astro';
 import StudioApp from '@/components/studio/StudioApp';
 import { motionRootStyle } from '@/config/motion';
@@ -38,10 +37,254 @@ const adminTheme = adminThemeInitialState(Astro.cookies.get('lumia-theme')?.valu
         background: var(--rc-bg-secondary);
       }
     </style>
+    <style is:inline>
+      #studio-boot {
+        position: fixed;
+        inset: 0;
+        z-index: 4000;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: var(--rc-bg-secondary, #fafafa);
+        color: var(--rc-text, #171717);
+        font-family: var(--rc-font-family-sans, ui-sans-serif, system-ui, sans-serif);
+      }
+      #studio-boot * {
+        box-sizing: border-box;
+      }
+      .studio-boot-head {
+        display: flex;
+        flex: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        min-height: 52px;
+        padding: 0 18px;
+        border-bottom: 1px solid var(--rc-border, #e5e5e5);
+        background: var(--rc-bg, #fff);
+      }
+      .studio-boot-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        font-size: 12.5px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .studio-boot-mark {
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        background: var(--rc-text, #171717);
+        opacity: 0.8;
+      }
+      .studio-boot-chip {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border: 1px solid var(--rc-border-subtle, #ededed);
+        border-radius: 4px;
+        color: var(--rc-text-tertiary, #737373);
+        font-size: 11px;
+        font-weight: 400;
+      }
+      .studio-boot-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .studio-boot-pill {
+        width: 28px;
+        height: 26px;
+        border: 1px solid var(--rc-border-subtle, #ededed);
+        border-radius: 4px;
+        background: var(--rc-bg-secondary, #fafafa);
+      }
+      .studio-boot-pill.is-wide {
+        width: 62px;
+      }
+      .studio-boot-body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+      .studio-boot-canvas {
+        display: flex;
+        flex: 1;
+        min-width: 0;
+        padding: 20px;
+        overflow: hidden;
+        background: var(--rc-bg-secondary, #fafafa);
+      }
+      .studio-boot-screen {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        width: 100%;
+        height: 100%;
+        min-height: 320px;
+        padding: 24px;
+        overflow: hidden;
+        border: 1px solid var(--rc-border, #e5e5e5);
+        border-radius: 8px;
+        background: var(--rc-bg, #fff);
+      }
+      .studio-boot-screen-bar,
+      .studio-boot-screen-hero,
+      .studio-boot-screen-line,
+      .studio-boot-screen-tile,
+      .studio-boot-panel-tab,
+      .studio-boot-panel-line,
+      .studio-boot-panel-card {
+        background: color-mix(in oklab, var(--rc-text-tertiary, #737373) 9%, transparent);
+      }
+      .studio-boot-screen-bar {
+        width: 34%;
+        height: 12px;
+        margin-bottom: 10px;
+        border-radius: 4px;
+      }
+      .studio-boot-screen-hero {
+        width: 78%;
+        height: 34px;
+        border-radius: 6px;
+      }
+      .studio-boot-screen-line {
+        width: 92%;
+        height: 10px;
+        border-radius: 4px;
+      }
+      .studio-boot-screen-line.is-short {
+        width: 64%;
+      }
+      .studio-boot-screen-grid {
+        display: grid;
+        flex: 1;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        min-height: 120px;
+        margin-top: 8px;
+      }
+      .studio-boot-screen-tile {
+        min-height: 120px;
+        border-radius: 6px;
+        opacity: 0.7;
+      }
+      .studio-boot-panel {
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        gap: 14px;
+        width: 320px;
+        padding: 14px 18px 20px;
+        overflow: hidden;
+        border-left: 1px solid var(--rc-border, #e5e5e5);
+        background: var(--rc-bg, #fff);
+      }
+      .studio-boot-panel-tabs {
+        display: flex;
+        gap: 4px;
+        padding: 4px;
+        border: 1px solid var(--rc-border-subtle, #ededed);
+        border-radius: 8px;
+        background: var(--rc-bg-secondary, #fafafa);
+      }
+      .studio-boot-panel-tab {
+        flex: 1;
+        height: 24px;
+        border-radius: 5px;
+      }
+      .studio-boot-panel-tab.is-active {
+        background: var(--rc-bg, #fff);
+      }
+      .studio-boot-panel-line {
+        height: 10px;
+        border-radius: 4px;
+      }
+      .studio-boot-panel-line.is-short {
+        width: 48%;
+      }
+      .studio-boot-panel-card {
+        height: 54px;
+        border-radius: 6px;
+        opacity: 0.66;
+      }
+      .studio-boot-panel-card.is-tall {
+        height: 82px;
+      }
+      @media (max-width: 860px) {
+        #studio-boot {
+          height: 100dvh;
+        }
+        .studio-boot-body {
+          flex-direction: column;
+          overflow: hidden;
+        }
+        .studio-boot-canvas {
+          flex: none;
+          height: 56vh;
+          min-height: 380px;
+          padding: 12px;
+        }
+        .studio-boot-screen {
+          min-height: 340px;
+        }
+        .studio-boot-panel {
+          flex: none;
+          width: 100%;
+          border-top: 1px solid var(--rc-border, #e5e5e5);
+          border-left: 0;
+        }
+      }
+    </style>
+    <noscript><style>#studio-boot { display: none !important; }</style></noscript>
   </head>
   <body>
+    <div aria-hidden="true" class="studio-boot" id="studio-boot">
+      <div class="studio-boot-head">
+        <div class="studio-boot-brand">
+          <span class="studio-boot-mark"></span>
+          Lumiaki Studio
+          <span class="studio-boot-chip">正在载入编辑台</span>
+        </div>
+        <div class="studio-boot-actions">
+          <span class="studio-boot-pill"></span>
+          <span class="studio-boot-pill"></span>
+          <span class="studio-boot-pill"></span>
+          <span class="studio-boot-pill is-wide"></span>
+          <span class="studio-boot-pill is-wide"></span>
+        </div>
+      </div>
+      <div class="studio-boot-body">
+        <div class="studio-boot-canvas">
+          <div class="studio-boot-screen">
+            <div class="studio-boot-screen-bar"></div>
+            <div class="studio-boot-screen-hero"></div>
+            <div class="studio-boot-screen-line"></div>
+            <div class="studio-boot-screen-line is-short"></div>
+            <div class="studio-boot-screen-grid">
+              <span class="studio-boot-screen-tile"></span>
+              <span class="studio-boot-screen-tile"></span>
+              <span class="studio-boot-screen-tile"></span>
+            </div>
+          </div>
+        </div>
+        <div class="studio-boot-panel">
+          <div class="studio-boot-panel-tabs">
+            <span class="studio-boot-panel-tab is-active"></span>
+            <span class="studio-boot-panel-tab"></span>
+            <span class="studio-boot-panel-tab"></span>
+          </div>
+          <div class="studio-boot-panel-line is-short"></div>
+          <div class="studio-boot-panel-card"></div>
+          <div class="studio-boot-panel-card"></div>
+          <div class="studio-boot-panel-card is-tall"></div>
+        </div>
+      </div>
+    </div>
     <StudioApp client:only="react" csrfToken={auth.csrfToken} />
-    <AdminAiDock client:only="react" canWrite csrfToken={auth.csrfToken} isAdmin />
     <noscript>
       <div style="padding: 24px; font-family: sans-serif">Lumiaki Studio 需要启用 JavaScript。</div>
     </noscript>

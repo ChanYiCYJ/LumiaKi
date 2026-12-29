@@ -6,6 +6,7 @@ import { AuditRepository } from '@/server/db/audit-repository';
 import { PostRepository } from '@/server/db/post-repository';
 import { ContentService, postToDetail } from '@/server/services/content-service';
 import { recordAudit } from '@/server/services/audit-helper';
+import { scheduleAutoPostTranslations } from '@/server/services/translation-job-service';
 
 export const POST: APIRoute = withAgentApi(
   {
@@ -25,6 +26,16 @@ export const POST: APIRoute = withAgentApi(
     }
     const post = await service.publishPostRow(id);
     if (!post) throw new NotFoundError('文章不存在');
+    try {
+      const cf = (context.locals as { cfContext?: { waitUntil(promise: Promise<unknown>): void } })
+        .cfContext;
+      await scheduleAutoPostTranslations(env, id, actor.user.id, cf);
+    } catch (error) {
+      console.error('[agent/posts/publish] translation scheduling failed', {
+        id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
     await recordAudit(new AuditRepository(env.DB), {
       requestId: context.locals.requestId,
       actorId: actor.user.id,

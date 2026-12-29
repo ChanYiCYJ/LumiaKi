@@ -52,6 +52,12 @@ export interface BuildAiStackOptions {
   user: PublicUser;
   requestId: string;
   selection?: ModelSelection;
+  /**
+   * Optional per-request tool allowlist. Studio page-scoped Pilot uses this to
+   * make tools for other pages, posts or site settings unavailable to the model
+   * and to the ToolGuard/Executor, not just to the prompt.
+   */
+  allowedTools?: readonly string[];
 }
 
 /**
@@ -76,7 +82,7 @@ export async function buildAiStack(options: BuildAiStackOptions) {
   // before persisting a user message/run.
   const resolved = gateway.resolveModel(options.selection);
   const pluginRuntime = await buildPluginRuntime(pluginRepo);
-  const pluginService = new PluginService(pluginRuntime.pluginRegistry);
+  const pluginService = new PluginService(pluginRuntime.pluginRegistry, pluginRepo);
   const auditRepo = audit;
   const approvals = new ApprovalService(approvalRepo, auditRepo);
   const documents = getDocumentCodec();
@@ -137,11 +143,15 @@ export async function buildAiStack(options: BuildAiStackOptions) {
     insights,
     site,
     plugins: pluginService,
+    providers: providerService,
     articleGenerator,
     pageGenerator,
     search: searchGateway,
   };
-  const { toolRegistry, pluginRegistry } = pluginRuntime;
+  const { pluginRegistry } = pluginRuntime;
+  const toolRegistry = options.allowedTools
+    ? pluginRuntime.toolRegistry.filter(options.allowedTools)
+    : pluginRuntime.toolRegistry;
   const toolGuard = new ToolGuard({
     registry: toolRegistry,
     approvals,

@@ -290,7 +290,7 @@ export default function TaxonomyManager({
               <p className="admin-empty-title">还没有{singular}</p>
               <p className="admin-empty-description">
                 {canEdit
-                  ? `创建第一个${singular}，然后就可以在编辑器里给文章使用它。`
+                  ? '创建后可在编辑器中使用。'
                   : `当前没有可查看的${singular}。`}
               </p>
             </div>
@@ -384,11 +384,6 @@ export default function TaxonomyManager({
       )}
 
       <AdminModal
-        description={
-          editor?.mode === 'edit'
-            ? `修改${singular}的名称、URL 与展示信息。`
-            : `创建${singular}后即可在编辑器里给文章使用。`
-        }
         footer={
           <>
             <button className="admin-btn" disabled={busy} onClick={closeEditor} type="button">
@@ -442,7 +437,7 @@ export default function TaxonomyManager({
               type="text"
               value={slug}
             />
-            <p className="admin-field-hint">留空时根据名称生成唯一 URL。</p>
+            <p className="admin-field-hint">留空则按名称自动生成。</p>
           </div>
           {kind === 'categories' && (
             <div className="admin-field">
@@ -463,9 +458,7 @@ export default function TaxonomyManager({
           <div className="admin-translation-block">
             <div>
               <p className="admin-field-label">多语言译文（可选）</p>
-              <p className="admin-field-hint">
-                留空时对应语言站点沿用默认名称；填写后会覆盖公开页面与后台列表中的显示。
-              </p>
+              <p className="admin-field-hint">留空时沿用默认名称。</p>
             </div>
             {(['en', 'ja'] as const).map((locale) => (
               <div className="admin-translation-row" key={locale}>

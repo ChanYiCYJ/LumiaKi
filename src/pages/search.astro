@@ -93,7 +93,7 @@ const results = await searchPosts(query, locale);
     {query && results.items.length > 0 && (
       <StaggerContainer as="ol" class="search-page-results" group="search-results" stagger={45}>
         {results.items.map((item, index) => (
-          <AnimatedCard as="li" class="search-page-result" order={index} rise={8}>
+          <AnimatedCard as="li" class="search-page-result" order={index}>
             <div class="search-page-result-main">
               <h2 class="search-page-result-title">
                 <a href={localizePath(`/posts/${item.slug}`, locale)}>

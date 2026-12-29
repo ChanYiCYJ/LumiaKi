@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HOME_DEFAULT_MODULE_IDS } from '@/config/home-modules';
 
 /** Only in-site paths and explicit http(s) URLs are valid page links/images. */
 export function isSafePageUrl(value: string): boolean {
@@ -296,6 +297,22 @@ export const mediaShowcaseSectionSchema = z
   })
   .strict();
 
+/**
+ * Discussion area rendered by the site-owned Gitalk integration. The section
+ * only stores presentation (heading/description/layout); GitHub OAuth and
+ * repository credentials stay in site settings/env and are resolved per
+ * request by the server. Without a complete, enabled Gitalk configuration the
+ * section renders nothing on the public site.
+ */
+export const commentsSectionSchema = z
+  .object({
+    type: z.literal('comments'),
+    title: z.string().trim().max(160).optional(),
+    description: z.string().trim().max(400).optional(),
+    ...sectionLayoutShape,
+  })
+  .strict();
+
 export const ctaSectionSchema = z
   .object({
     type: z.literal('cta'),
@@ -319,6 +336,7 @@ export const PAGE_SECTION_TYPES = [
   'cardList',
   'mediaGallery',
   'mediaShowcase',
+  'comments',
   'cta',
 ] as const;
 
@@ -337,17 +355,55 @@ export const pageSectionSchema = z.discriminatedUnion('type', [
   cardListSectionSchema,
   mediaGallerySectionSchema,
   mediaShowcaseSectionSchema,
+  commentsSectionSchema,
   ctaSectionSchema,
 ]);
+
+/**
+ * Optional per-page order for the fixed homepage blocks. `afterSection` is the
+ * number of schema sections rendered before the block, allowing default blocks
+ * to sit between regular modules instead of only before/after all of them.
+ */
+export const homeModuleOrderItemSchema = z
+  .object({
+    id: z.enum(HOME_DEFAULT_MODULE_IDS),
+    afterSection: z.number().int().min(0).max(20),
+  })
+  .strict();
 
 export const pageSchemaDocumentSchema = z
   .object({
     version: z.literal(1),
     title: z.string().trim().min(1).max(160),
     description: z.string().trim().max(600).optional(),
-    sections: z.array(pageSectionSchema).min(1).max(20),
+    sections: z.array(pageSectionSchema).max(20),
+    homeOrder: z
+      .array(homeModuleOrderItemSchema)
+      .max(HOME_DEFAULT_MODULE_IDS.length)
+      .optional(),
+    /** Per-page hidden fixed homepage blocks; absent falls back to site settings. */
+    homeHidden: z.array(z.enum(HOME_DEFAULT_MODULE_IDS)).max(HOME_DEFAULT_MODULE_IDS.length).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) =>
+      new Set(value.homeOrder?.map((item) => item.id) ?? []).size ===
+      (value.homeOrder?.length ?? 0),
+    { message: '默认组件顺序不能重复', path: ['homeOrder'] },
+  )
+  .refine(
+    (value) =>
+      new Set(value.homeHidden ?? []).size === (value.homeHidden?.length ?? 0),
+    { message: '已隐藏的默认组件不能重复', path: ['homeHidden'] },
+  )
+  .refine((value) => value.sections.length > 0 || Boolean(value.homeOrder?.length), {
+    message: '页面至少保留一个模块',
+    path: ['sections'],
+  })
+  .refine(
+    (value) => value.sections.filter((section) => section.type === 'comments').length <= 1,
+    { message: '每个页面最多只能包含一个评论区', path: ['sections'] },
+  );
 
 export const PAGE_SECTION_CATALOG = [
   { type: 'hero', description: 'Large opening heading, optional image and primary call to action.' },
@@ -404,6 +460,11 @@ export const PAGE_SECTION_CATALOG = [
     type: 'mediaShowcase',
     description:
       'Project / work showcase with cover media: items (1-24 { title, description?, badge?, meta?, mediaType? (image|video|audio), src?, posterUrl?, href?, alt?, width?, height? }), optional layout fields.',
+  },
+  {
+    type: 'comments',
+    description:
+      'Discussion area backed by the site Gitalk configuration (GitHub Issues): optional title, description and layout fields. Include only when the user explicitly asks for a comment section; at most one per page, placed last. It renders nothing publicly until Gitalk is configured and enabled in Settings.',
   },
   { type: 'cta', description: 'Closing call-to-action with one button.' },
 ] as const;
@@ -506,6 +567,7 @@ export const PAGE_DESIGN_GUIDELINES = [
   'Use callout for key takeaways and warnings (tone info|tip|warning|success), steps for ordered procedures (1-12 items), and faq for recurring questions (1-20 items).',
   'Only safe URLs are allowed: site-relative paths starting with "/", "#" anchors, or http(s):// URLs; prefer media URLs returned by /api/agent/media or /api/media for images, videos and audio.',
   'Use mediaGallery for image/video/audio galleries (layout grid|masonry|strip, columns 2-4, aspect auto|square|landscape|portrait|video; items { type?, src, posterUrl?, title?, caption?, alt? }) and mediaShowcase for project/work cards with cover media and optional links; set backgroundImage on hero or any layout section for a restrained cover/background, never use raw HTML.',
+  'Use comments only when the user explicitly wants a discussion area. It is powered by the site Gitalk settings (never put credentials in the schema), must appear at most once and belongs as the last section after the content; it renders nothing publicly while Gitalk is unconfigured or disabled.',
   'Use visible:false to hide a section instead of deleting it, and never invent IDs, URLs, quotes or facts.',
 ] as const;
 

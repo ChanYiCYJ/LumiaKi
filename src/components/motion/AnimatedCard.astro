@@ -6,7 +6,6 @@ interface Props {
   class?: string;
   group?: string;
   order?: number;
-  rise?: number;
   label?: string;
   href?: string;
   [key: string]: unknown;
@@ -17,7 +16,6 @@ const {
   class: className = '',
   group,
   order = 0,
-  rise,
   label,
   href,
   ...rest
@@ -25,7 +23,6 @@ const {
 const Tag = as as HTMLTag;
 const style = [
   `--motion-order:${Math.min(order, 8)}`,
-  ...(rise !== undefined ? [`--motion-rise:${rise}px`] : []),
 ].join(';');
 ---
 

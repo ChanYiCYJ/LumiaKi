@@ -1,18 +1,14 @@
 ---
 interface Props {
   title: string;
-  description?: string;
   class?: string;
 }
 
-const { title, description, class: className } = Astro.props;
+const { title, class: className } = Astro.props;
 ---
 
 <header class:list={['admin-page-head', className]}>
-  <div class="admin-page-head-copy">
-    <h1 class="admin-page-title">{title}</h1>
-    {description && <p class="admin-page-description">{description}</p>}
-  </div>
+  <h1 class="admin-page-title">{title}</h1>
   <div class="admin-page-actions">
     <slot />
   </div>

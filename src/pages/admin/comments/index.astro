@@ -1,52 +1,267 @@
 ---
 import AdminLayout from '@/layouts/AdminLayout.astro';
 import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
-import { AdminIcon } from '@/components/admin/AdminIcon';
+import { getEnv } from '@/server/env';
+import { SiteSettingsRepository } from '@/server/db/site-settings-repository';
+import { AdminSiteSettingsService } from '@/server/services/site-settings-service';
+import {
+  isGitHubOAuthConfigured,
+  resolveGitHubRedirectUri,
+} from '@/server/services/github-auth-service';
+import { resolveCommentsSiteUrl } from '@/server/services/public-comments';
 
-const tabs = [
-  { id: 'pending', label: '待审核' },
-  { id: 'approved', label: '已通过' },
-  { id: 'spam', label: '垃圾评论' },
-] as const;
-const statusParam = Astro.url.searchParams.get('status');
-const active = tabs.some((tab) => tab.id === statusParam)
-  ? (statusParam as (typeof tabs)[number]['id'])
-  : 'pending';
-const emptyTitles = {
-  pending: '没有待审核的评论',
-  approved: '还没有已通过的评论',
-  spam: '没有垃圾评论',
-} as const;
+const auth = Astro.locals.auth!;
+const env = getEnv();
+const result = await new AdminSiteSettingsService(
+  new SiteSettingsRepository(env.DB),
+  env,
+).get();
+const gitalk = result.settings.gitalk;
+const githubLogin = auth.user.githubLogin ?? null;
+const githubOAuthAvailable = isGitHubOAuthConfigured(env);
+const githubCallbackUrl = resolveGitHubRedirectUri(Astro.url.toString(), env.SITE_URL);
+const siteUrl = resolveCommentsSiteUrl(env, Astro.url.origin);
+const gitalkCallbackUrl = `${siteUrl}/`;
+const repoPath =
+  gitalk.owner && gitalk.repo
+    ? `${encodeURIComponent(gitalk.owner)}/${encodeURIComponent(gitalk.repo)}`
+    : null;
+const repoIssuesUrl = repoPath ? `https://github.com/${repoPath}/issues` : null;
+const commentStatus = gitalk.enabled
+  ? '已启用'
+  : gitalk.configured
+    ? '已配置，未启用'
+    : '未配置';
+const githubQueryStatus = Astro.url.searchParams.get('github');
+const githubQueryReason = Astro.url.searchParams.get('github_reason');
+let githubNotice: { success: boolean; text: string } | null = null;
+if (githubQueryStatus === 'bound') {
+  githubNotice = { success: true, text: 'GitHub 账号绑定成功。' };
+} else if (githubQueryStatus === 'unavailable') {
+  githubNotice = { success: false, text: '站点尚未配置 GitHub 登录，请先完成下方的一次性配置。' };
+} else if (githubQueryStatus === 'error') {
+  const messages: Record<string, string> = {
+    denied: '已取消 GitHub 授权。',
+    taken: '该 GitHub 账号已绑定到其他 Lumiaki 账号，请先解除原账号的绑定。',
+    replace_required: '当前账号已绑定其他 GitHub 账号，请先解除绑定后再绑定新的账号。',
+    oauth_failed: 'GitHub 授权失败，请稍后重试。',
+  };
+  githubNotice = {
+    success: false,
+    text: messages[githubQueryReason ?? ''] ?? 'GitHub 绑定失败，请稍后重试。',
+  };
+}
 ---
 
-<AdminLayout description="审核与管理 Lumiaki 的读者评论" title="评论">
-  <AdminPageHeader description="审核、回复与管理读者评论。" title="评论" />
+<AdminLayout description="配置 Gitalk 评论与 GitHub 登录绑定，查看接入状态" title="评论">
+  <AdminPageHeader title="评论">
+    <a class="admin-btn admin-btn--sm" href="/admin/settings?tab=gitalk">评论设置</a>
+  </AdminPageHeader>
 
-  <nav aria-label="评论状态" class="admin-filter-tabs">
-    {tabs.map((tab) => (
-      <a
-        aria-current={active === tab.id ? 'page' : undefined}
-        class="admin-filter-tab"
-        href={`/admin/comments${tab.id === 'pending' ? '' : `?status=${tab.id}`}`}
-      >
-        {tab.label}
-        <span class="admin-filter-tab-count">0</span>
-      </a>
-    ))}
-  </nav>
+  {githubNotice ? (
+    <p
+      class={githubNotice.success ? 'admin-form-success' : 'admin-form-error'}
+      role={githubNotice.success ? 'status' : 'alert'}
+    >
+      {githubNotice.text}
+    </p>
+  ) : null}
 
-  <div class="admin-page-empty admin-comments-empty">
-    <div class="admin-empty">
-      <span aria-hidden="true" class="admin-empty-icon">
-        <AdminIcon name="message-square" size={16} />
-      </span>
-      <div>
-        <p class="admin-empty-title">{emptyTitles[active]}</p>
-        <p class="admin-empty-description">
-          评论功能尚未启用。接入评论存储与审核接口后，待审核、已通过和垃圾评论会显示在这里，并可以回复或删除。
+  <div class="admin-settings-stack admin-integration-page">
+    <section class="admin-settings-group" aria-labelledby="comments-integration-title">
+      <div class="admin-settings-group-head">
+        <h2 class="admin-settings-group-title" id="comments-integration-title">
+          Gitalk 评论区
+          <span class={`admin-badge${gitalk.enabled ? ' admin-badge--success' : ''}`}>
+            {commentStatus}
+          </span>
+        </h2>
+        <p class="admin-settings-group-description">
+          评论保存在 GitHub Issues，不写入本站 D1。读者使用 GitHub 登录后评论；文章编辑器可逐篇关闭评论区。
         </p>
       </div>
-    </div>
-    <a class="admin-btn admin-btn--sm" href="/admin/posts">返回文章</a>
+
+      {gitalk.enabled && repoPath ? (
+        <>
+          <div class="admin-settings-links">
+            {repoIssuesUrl ? (
+              <a
+                class="admin-link-row"
+                href={repoIssuesUrl}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <span>
+                  <span class="admin-link-row-title">打开评论仓库 Issues</span>
+                  <span class="admin-link-row-meta">
+                    {gitalk.owner}/{gitalk.repo} · 在 GitHub 管理评论与回复
+                  </span>
+                </span>
+              </a>
+            ) : null}
+            <a class="admin-link-row" href="/admin/settings?tab=gitalk">
+              <span>
+                <span class="admin-link-row-title">修改评论设置</span>
+                <span class="admin-link-row-meta">
+                  OAuth App、仓库、管理员 GitHub 用户名与展示选项
+                </span>
+              </span>
+            </a>
+          </div>
+          <p class="admin-form-note">
+            评论区已就绪：后续评论的审核、删除与仓库权限仍在 GitHub 管理；本站不保存评论正文，也不提供站内审核列表。
+          </p>
+        </>
+      ) : (
+        <div class="admin-integration-onboarding">
+          <ol class="admin-integration-steps">
+            <li>
+              <span class="admin-integration-step-title">创建专用 GitHub OAuth App</span>
+              <p>
+                <a
+                  href="https://github.com/settings/applications/new"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  打开 GitHub → New OAuth App
+                </a>
+                ，Homepage URL 填本站地址，Authorization callback URL 填{' '}
+                <code>{gitalkCallbackUrl}</code>。记下 Client ID 与 Client Secret。
+              </p>
+            </li>
+            <li>
+              <span class="admin-integration-step-title">准备一个公开且启用 Issues 的仓库</span>
+              <p>
+                评论会按页面生成 issue。可
+                <a
+                  href="https://github.com/new?name=lumia-comments"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  新建 lumia-comments 仓库
+                </a>
+                （选择 Public），并确认 Issues 已开启。
+              </p>
+            </li>
+            <li>
+              <span class="admin-integration-step-title">填入并启用</span>
+              <p>
+                在
+                <a href="/admin/settings?tab=gitalk">评论设置</a>
+                中填写 OAuth App、仓库 Owner/名称并勾选启用，保存后公开页面立即生效。
+              </p>
+            </li>
+          </ol>
+        </div>
+      )}
+
+      <p class="admin-form-note">
+        <strong>安全边界：</strong>Gitalk 是浏览器组件，OAuth App 的 Client
+        Secret 会下发到浏览器，因此只能使用无其他权限的专用 OAuth App；切勿填写 GitHub
+        PAT，也不要复用 GitHub 登录用的 OAuth App。无法接受这一架构时，应改用服务端评论系统。
+      </p>
+    </section>
+
+    <section class="admin-settings-group" aria-labelledby="github-binding-title">
+      <div class="admin-settings-group-head">
+        <h2 class="admin-settings-group-title" id="github-binding-title">
+          GitHub 登录绑定
+          {githubLogin ? (
+            <span class="admin-badge admin-badge--success">已绑定 @{githubLogin}</span>
+          ) : (
+            <span class="admin-badge">未绑定</span>
+          )}
+        </h2>
+        <p class="admin-settings-group-description">
+          绑定后可用 GitHub 登录当前账号，不会自动注册新账号，也不保存 GitHub access
+          token。这里的绑定与 Gitalk 评论授权相互独立。
+        </p>
+      </div>
+      {githubLogin ? (
+        <div class="admin-settings-links">
+          <a class="admin-link-row" href="/admin/account">
+            <span>
+              <span class="admin-link-row-title">管理 GitHub 绑定</span>
+              <span class="admin-link-row-meta">
+                当前账号已绑定 @{githubLogin}；可在个人资料中解除绑定
+              </span>
+            </span>
+          </a>
+        </div>
+      ) : githubOAuthAvailable ? (
+        <div class="admin-settings-links">
+          <a
+            class="admin-btn admin-btn--sm"
+            href={`/api/auth/github/bind?next=${encodeURIComponent('/admin/comments')}`}
+          >
+            一键绑定 GitHub
+          </a>
+        </div>
+      ) : (
+        <div class="admin-profile-github-setup">
+          <p class="admin-field-hint">
+            站点还差一次性的 GitHub OAuth App 配置，完成后这里会出现“一键绑定 GitHub”。
+          </p>
+          <ol>
+            <li>
+              <a
+                href="https://github.com/settings/applications/new"
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                打开 GitHub → New OAuth App
+              </a>
+              ，Homepage URL 填本站地址。
+            </li>
+            <li>
+              Authorization callback URL 填 <code>{githubCallbackUrl}</code>。
+            </li>
+            <li>
+              把 Client ID / Client Secret 配为 Worker Secret{' '}
+              <code>GITHUB_OAUTH_CLIENT_ID</code> 与{' '}
+              <code>GITHUB_OAUTH_CLIENT_SECRET</code>，重新部署后刷新本页。
+            </li>
+          </ol>
+          <p class="admin-field-hint">
+            请使用独立的 OAuth App，不要复用 Gitalk 的 OAuth App；Gitalk 的 Client
+            Secret 会下发到浏览器。
+          </p>
+        </div>
+      )}
+    </section>
+
+    <section class="admin-settings-group" aria-labelledby="model-key-title">
+      <div class="admin-settings-group-head">
+        <h2 class="admin-settings-group-title" id="model-key-title">模型 API Key</h2>
+        <p class="admin-settings-group-description">
+          在模型配置中可直接粘贴 API Key；密钥由 Worker 用
+          <code>CREDENTIALS_ENCRYPTION_KEY</code> 加密后保存，页面不再回显，也不会暴露给 Agent
+          API。
+        </p>
+      </div>
+      <div class="admin-settings-links">
+        <a class="admin-link-row" href="/admin?panel=providers">
+          <span>
+            <span class="admin-link-row-title">打开模型配置</span>
+            <span class="admin-link-row-meta">
+              配置 Provider、模型与后台加密保存的 API Key
+            </span>
+          </span>
+        </a>
+      </div>
+    </section>
   </div>
+  <script is:inline>
+    (() => {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has('github')) return;
+      url.searchParams.delete('github');
+      url.searchParams.delete('github_reason');
+      window.history.replaceState(
+        {},
+        '',
+        `${url.pathname}${url.search ? url.search : ''}${url.hash}`,
+      );
+    })();
+  </script>
 </AdminLayout>

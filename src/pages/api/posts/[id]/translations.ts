@@ -7,6 +7,7 @@ import { AuditRepository } from '@/server/db/audit-repository';
 import { ContentService, postToDocument } from '@/server/services/content-service';
 import { recordAudit } from '@/server/services/audit-helper';
 import { postTranslationCreateSchema } from '@/server/validation/content';
+import { requireMultilingual } from '@/server/services/multilingual';
 
 export const POST: APIRoute = withApi(
   async (context, rawAuth) => {
@@ -16,6 +17,7 @@ export const POST: APIRoute = withApi(
     if (!id) throw new NotFoundError('文章不存在');
     const input = await parseJsonBody(context.request, postTranslationCreateSchema);
     const env = getEnv();
+    await requireMultilingual(env);
     const repo = new PostRepository(env.DB);
     const service = new ContentService(repo);
     const result = await service.createPostTranslation(id, input.locale, auth.user.id);

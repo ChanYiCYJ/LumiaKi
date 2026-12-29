@@ -8,6 +8,7 @@ import { recordAudit } from '@/server/services/audit-helper';
 import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
 import { pageCreateSchema, resolvePageCreateSchema } from '@/server/validation/page';
 import { agentListPagesQuerySchema } from '@/server/validation/agent';
+import { assertLocaleWriteAllowed } from '@/server/services/multilingual';
 
 export const GET: APIRoute = withAgentApi(
   { scope: 'content:read', rateLimit: { scope: 'agent:pages-read', limit: 120, windowSeconds: 60 } },
@@ -29,6 +30,7 @@ export const POST: APIRoute = withAgentApi(
   },
   async ({ context, actor, env }) => {
     const input = await parseAgentJsonBody(context.request, pageCreateSchema);
+    await assertLocaleWriteAllowed(env, input.locale);
     const repo = new PageRepository(env.DB);
     const service = new PageService(repo, getDocumentCodec());
     const created = await service.savePageDraft({

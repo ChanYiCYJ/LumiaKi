@@ -22,6 +22,12 @@ export interface ModelGatewayOptions {
   providers: ProviderConfig[];
   /** Usually Cloudflare `env`; only string secret entries are read. */
   secrets: Record<string, unknown>;
+  /**
+   * Optional server-decrypted keys keyed by Provider id. When present they take
+   * precedence over the environment secret for that Provider; values are never
+   * copied into provider info, logs, or responses.
+   */
+  providerSecrets?: ReadonlyMap<string, string>;
   defaultTimeoutMs?: number;
   clientFactory?: ModelClientFactory;
 }
@@ -33,10 +39,6 @@ const ZERO_USAGE: ModelUsage = {
   totalTokens: 0,
 };
 
-function hasSecret(secrets: Record<string, unknown>, name: string): boolean {
-  return resolveEnvSecret(secrets, name) !== undefined;
-}
-
 /**
  * Unified provider gateway. AI Core code calls this; it never reads D1 or
  * touches browser-visible configuration. Provider configurations are injected
@@ -45,22 +47,30 @@ function hasSecret(secrets: Record<string, unknown>, name: string): boolean {
 export class ModelGateway {
   private readonly providers: ProviderConfig[];
   private readonly secrets: Record<string, unknown>;
+  private readonly providerSecrets: ReadonlyMap<string, string>;
   private readonly defaultTimeoutMs: number;
   private readonly clientFactory: ModelClientFactory;
 
   constructor(options: ModelGatewayOptions) {
     this.providers = options.providers;
     this.secrets = options.secrets;
+    this.providerSecrets = options.providerSecrets ?? new Map();
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 120_000;
     this.clientFactory = options.clientFactory ?? (() => new OpenAICompatibleClient());
   }
 
+  private resolveApiKey(provider: ProviderConfig): string | undefined {
+    const stored = this.providerSecrets.get(provider.id)?.trim();
+    if (stored) return stored;
+    return resolveEnvSecret(this.secrets, provider.secretName);
+  }
+
   listProviders(): ProviderInfo[] {
     return this.providers.map((provider) => {
-      const hasApiKey = hasSecret(this.secrets, provider.secretName);
+      const hasApiKey = this.resolveApiKey(provider) !== undefined;
       let unavailableReason: string | undefined;
       if (!provider.enabled) unavailableReason = 'Provider 已禁用';
-      else if (!hasApiKey) unavailableReason = `缺少 Worker Secret: ${provider.secretName}`;
+      else if (!hasApiKey) unavailableReason = `缺少 API Key: ${provider.secretName}`;
       return {
         id: provider.id,
         name: provider.name,
@@ -82,11 +92,11 @@ export class ModelGateway {
   listModels(): AvailableModelInfo[] {
     const out: AvailableModelInfo[] = [];
     for (const provider of this.providers) {
-      const hasApiKey = hasSecret(this.secrets, provider.secretName);
+      const hasApiKey = this.resolveApiKey(provider) !== undefined;
       for (const model of provider.models) {
         let unavailableReason: string | undefined;
         if (!provider.enabled) unavailableReason = 'Provider 已禁用';
-        else if (!hasApiKey) unavailableReason = `缺少 Worker Secret: ${provider.secretName}`;
+        else if (!hasApiKey) unavailableReason = `缺少 API Key: ${provider.secretName}`;
         else if (!model.enabled) unavailableReason = '模型已禁用';
         else if (!model.capabilities.streaming) unavailableReason = '模型不支持流式输出';
         out.push({
@@ -128,7 +138,7 @@ export class ModelGateway {
         // A bare model id may live under any provider, but only when its
         // provider id matches a configured provider. Prefer explicit provider.
       }
-      const apiKey = resolveEnvSecret(this.secrets, provider.secretName);
+      const apiKey = this.resolveApiKey(provider);
       if (!apiKey) continue;
       for (const model of provider.models) {
         if (!model.enabled) continue;
@@ -150,13 +160,13 @@ export class ModelGateway {
     if (requestedProvider || requestedModel) {
       throw new AiCoreError(
         'MODEL_NOT_CONFIGURED',
-        '请求的模型不可用：Provider 被禁用、模型不存在，或缺少对应的 Worker Secret。',
+        '请求的模型不可用：Provider 被禁用、模型不存在，或缺少对应的 API Key。',
         { status: 400 },
       );
     }
     throw new AiCoreError(
       'MODEL_NOT_CONFIGURED',
-      '尚未配置可用的模型 Provider。请在管理员设置中配置 Provider，并通过 wrangler secret put 或 .dev.vars 提供 API Key。',
+      '尚未配置可用的模型 Provider。请在管理员设置中配置 Provider，并在后台保存 API Key（服务端加密）或通过 wrangler secret put / .dev.vars 提供 Worker Secret。',
       { status: 400 },
     );
   }

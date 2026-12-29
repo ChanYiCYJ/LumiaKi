@@ -5,6 +5,7 @@ export interface ConversationRecord {
   id: string;
   userId: string;
   title: string;
+  scopePageId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -38,6 +39,7 @@ interface ConversationRow {
   id: string;
   user_id: string;
   title: string;
+  scope_page_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -59,6 +61,7 @@ function mapConversation(row: ConversationRow): ConversationRecord {
     id: row.id,
     userId: row.user_id,
     title: row.title,
+    scopePageId: row.scope_page_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -108,14 +111,20 @@ function normalizeAttachments(value: unknown): MessageAttachment[] {
 export class ConversationRepository {
   constructor(private readonly db: Db) {}
 
-  async create(input: { userId: string; title: string }): Promise<ConversationRecord> {
+  async create(input: {
+    userId: string;
+    title: string;
+    scopePageId?: string | null;
+  }): Promise<ConversationRecord> {
     const id = newId();
     const now = isoNow();
     await this.db
       .prepare(
-        'INSERT INTO conversations (id, user_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+        `INSERT INTO conversations
+          (id, user_id, title, scope_page_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, input.userId, input.title.slice(0, 160), now, now)
+      .bind(id, input.userId, input.title.slice(0, 160), input.scopePageId ?? null, now, now)
       .run();
     const record = await this.getById(id);
     if (!record) throw new Error('Failed to create conversation');
@@ -130,16 +139,27 @@ export class ConversationRepository {
     return row ? mapConversation(row) : null;
   }
 
-  async listByUser(userId: string, limit = 50, query?: string): Promise<ConversationRecord[]> {
+  async listByUser(
+    userId: string,
+    limit = 50,
+    query?: string,
+    scopePageId: string | null = null,
+  ): Promise<ConversationRecord[]> {
     const trimmed = query?.trim();
     const pattern = trimmed ? `%${trimmed.replace(/[\\%_]/g, '\\$&')}%` : null;
     const { results } = await this.db
       .prepare(
         `SELECT * FROM conversations
-         WHERE user_id = ? AND (? IS NULL OR title LIKE ? ESCAPE '\\')
+         WHERE user_id = ? AND scope_page_id IS ? AND (? IS NULL OR title LIKE ? ESCAPE '\\')
          ORDER BY updated_at DESC LIMIT ?`,
       )
-      .bind(userId, pattern, pattern, Math.min(Math.max(limit, 1), 200))
+      .bind(
+        userId,
+        scopePageId,
+        pattern,
+        pattern,
+        Math.min(Math.max(limit, 1), 200),
+      )
       .all<ConversationRow>();
     return (results ?? []).map(mapConversation);
   }

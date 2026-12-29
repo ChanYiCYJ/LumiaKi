@@ -58,6 +58,16 @@ export class ToolRegistry {
     return [...this.tools.keys()];
   }
 
+  /** Build a new registry containing only the named tools (Studio allowlist). */
+  filter(names: readonly string[]): ToolRegistry {
+    const allowed = new Set(names);
+    const scoped = new ToolRegistry();
+    for (const tool of this.tools.values()) {
+      if (allowed.has(tool.name)) scoped.register(tool);
+    }
+    return scoped;
+  }
+
   get size(): number {
     return this.tools.size;
   }

@@ -40,5 +40,7 @@ export async function pageSchemaToRenderModel(
     title: parsed.title,
     ...(parsed.description ? { description: parsed.description } : {}),
     sections,
+    ...(parsed.homeOrder ? { homeOrder: parsed.homeOrder } : {}),
+    ...(parsed.homeHidden ? { homeHidden: parsed.homeHidden } : {}),
   };
 }

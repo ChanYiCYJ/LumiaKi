@@ -35,8 +35,7 @@ import '@/styles/admin-ai.css';
 import '@/styles/editor-ai.css';
 
 interface EditorAiDockProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  visible: boolean;
   store: AgentStore;
   models: EditorAvailableModel[];
   selectedModel: EditorSelectedModel | null;
@@ -44,7 +43,6 @@ interface EditorAiDockProps {
   context: ArticleAiContext;
   isRunning: boolean;
   providerReady: boolean;
-  railOpen: boolean;
   onSend: (message: string) => void;
   onAbort: () => void;
   onRetry: () => void;
@@ -243,13 +241,12 @@ function ReviewBatchCard({
 }
 
 /**
- * Article-scoped AI assistant card. It mirrors the global admin AI card and
- * drives the Haklex browser agent, so every body edit still goes through Diff
- * Review and the existing acceptance saver.
+ * Article-scoped Pilot panel, embedded in the editor sidebar. It reuses the
+ * global AI workspace and drives the Haklex browser agent, so every body edit
+ * still goes through Diff Review and the existing acceptance saver.
  */
 export function EditorAiDock({
-  open,
-  onOpenChange,
+  visible,
   store,
   models,
   selectedModel,
@@ -257,7 +254,6 @@ export function EditorAiDock({
   context,
   isRunning,
   providerReady,
-  railOpen,
   onSend,
   onAbort,
   onRetry,
@@ -304,7 +300,7 @@ export function EditorAiDock({
       : '新建对话';
   const unavailableReason =
     models.find((model) => !model.available)?.unavailableReason ??
-    '请先配置一个可用的模型 Provider，并为其 Worker Secret 提供 API Key。';
+    '请先配置一个可用的模型 Provider，并为其配置 API Key（后台加密保存或 Worker Secret）。';
   const statusLabel = formatArticleStatusLabel(context);
   const statusTone =
     context.status === 'draft'
@@ -326,16 +322,16 @@ export function EditorAiDock({
 
   useEffect(() => {
     const element = textareaRef.current;
-    if (!element || !open) return;
+    if (!element || !visible) return;
     element.style.height = 'auto';
     element.style.height = `${Math.min(element.scrollHeight, 132)}px`;
-  }, [input, open]);
+  }, [input, visible]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     const element = threadRef.current;
     if (element) element.scrollTop = element.scrollHeight;
-  }, [open, state.bubbles, state.status]);
+  }, [visible, state.bubbles, state.status]);
 
   function submitInput() {
     const content = input.trim();
@@ -363,425 +359,387 @@ export function EditorAiDock({
   }
 
   return (
-    <div
-      className={`editor-ai-dock${railOpen ? ' is-rail-open' : ''}${open ? ' is-open' : ''}`}
-    >
-      {open && (
-        <section
-          aria-label="文章 Pilot"
-          className="ai-dock-card editor-ai-card"
-          id="editor-ai-dock-card"
-        >
-          <div className="ai-dock-body">
-            <div className="ai-dock-chat">
-              <div className="ai-workspace is-embedded editor-ai-workspace">
-                <main className="ai-main">
-                  <div className="ai-embedded-toolbar editor-ai-toolbar">
-                    <div className="ai-embedded-actions">
-                      <button
-                        aria-label="新建对话"
-                        className="ai-head-button"
-                        disabled={newConversationDisabled}
-                        onClick={startNewConversation}
-                        title={newConversationTitle}
-                        type="button"
-                      >
-                        <Plus aria-hidden="true" size={15} />
-                      </button>
-                    </div>
-                    <div className="editor-ai-toolbar-right">
-                      <span className="editor-ai-scope">当前文章</span>
-                      <button
-                        aria-label="收起 Pilot"
-                        className="editor-ai-close"
-                        onClick={() => onOpenChange(false)}
-                        title="收起 Pilot"
-                        type="button"
-                      >
-                        <X aria-hidden="true" size={15} />
-                      </button>
-                    </div>
-                  </div>
+    <section aria-label="文章 Pilot" className="editor-ai-panel">
+      <div className="ai-workspace is-embedded editor-ai-workspace">
+        <main className="ai-main">
+          <div aria-label="当前文章状态" className="editor-ai-context">
+            <div className="editor-ai-context-head">
+              <span className="editor-ai-context-title" title={context.title}>
+                {context.title}
+              </span>
+              <button
+                aria-label="新建对话"
+                className="editor-ai-new-conversation"
+                disabled={newConversationDisabled}
+                onClick={startNewConversation}
+                title={newConversationTitle}
+                type="button"
+              >
+                <Plus aria-hidden="true" size={15} />
+              </button>
+            </div>
+            <div className="editor-ai-context-meta">
+              <span className={`editor-ai-status-pill ${statusTone}`}>{statusLabel}</span>
+              {context.dirty && (
+                <span className="editor-ai-context-dirty">有未保存更改</span>
+              )}
+              <span className="editor-ai-context-extra">{contextExtra}</span>
+            </div>
+          </div>
 
-                  <div aria-label="当前文章状态" className="editor-ai-context">
-                    <div className="editor-ai-context-main">
-                      <span className="editor-ai-context-title" title={context.title}>
-                        {context.title}
-                      </span>
-                    </div>
-                    <div className="editor-ai-context-meta">
-                      <span className={`editor-ai-status-pill ${statusTone}`}>{statusLabel}</span>
-                      {context.dirty && (
-                        <span className="editor-ai-context-dirty">有未保存更改</span>
-                      )}
-                      <span className="editor-ai-context-extra">{contextExtra}</span>
-                    </div>
-                  </div>
-
-                  <div className="ai-thread admin-scroll-thin" ref={threadRef}>
-                    <div className="ai-thread-inner">
-                      {state.bubbles.length === 0 ? (
-                        providerReady ? (
-                          <div className="ai-empty editor-ai-empty">
-                            <h2>从当前文章开始</h2>
-                            <p>
-                              Pilot 已读取当前标题、正文与设置。正文修改会先进入 Diff Review，确认后才保存。
-                            </p>
-                            <div aria-label="文章 Pilot 快捷指令" className="editor-ai-starters">
-                              {starters.map((starter) => (
-                                <button
-                                  className="editor-ai-starter"
-                                  disabled={isRunning}
-                                  key={starter.id}
-                                  onClick={() => onStartStarter(starter)}
-                                  onMouseDown={(event) => event.preventDefault()}
-                                  type="button"
-                                >
-                                  <span className="editor-ai-starter-label">{starter.label}</span>
-                                  <span className="editor-ai-starter-meta">
-                                    {STARTER_HINTS[starter.id] ?? '针对当前文章'}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="ai-empty editor-ai-empty">
-                            <h2>Pilot 尚未就绪</h2>
-                            <p>{unavailableReason}</p>
-                            <a
-                              className="admin-btn admin-btn--sm editor-ai-config-link"
-                              href="/admin?panel=providers"
-                            >
-                              配置模型 Provider
-                            </a>
-                          </div>
-                        )
-                      ) : (
-                        <div className="ai-messages">
-                          {state.bubbles.map((bubble, index) => {
-                            switch (bubble.type) {
-                              case 'user': {
-                                const selectionNote = describeSelection(bubble.selection);
-                                return (
-                                  <article
-                                    className="ai-message ai-message--user"
-                                    key={`user-${index}`}
-                                  >
-                                    <div className="ai-user-bubble">{bubble.content}</div>
-                                    {selectionNote && (
-                                      <span className="editor-ai-user-selection">
-                                        {selectionNote}
-                                      </span>
-                                    )}
-                                  </article>
-                                );
-                              }
-                              case 'assistant':
-                                if (!bubble.content) return null;
-                                return (
-                                  <article
-                                    className="ai-message ai-message--assistant"
-                                    key={`assistant-${index}`}
-                                  >
-                                    <div className="ai-assistant-body">
-                                      <MarkdownMessage content={bubble.content} />
-                                    </div>
-                                  </article>
-                                );
-                              case 'thinking':
-                                return (
-                                  <article
-                                    className="ai-message ai-message--assistant"
-                                    key={bubble.id ?? `thinking-${index}`}
-                                  >
-                                    <div className="ai-assistant-body">
-                                      <ThinkingBlock bubble={bubble} />
-                                    </div>
-                                  </article>
-                                );
-                              case 'tool_call_group':
-                                if (bubble.items.length === 0) return null;
-                                return (
-                                  <article
-                                    className="ai-message ai-message--assistant"
-                                    key={bubble.id}
-                                  >
-                                    <div className="ai-assistant-body">
-                                      <ToolCallGroup items={bubble.items} />
-                                    </div>
-                                  </article>
-                                );
-                              case 'error':
-                                return (
-                                  <article
-                                    className="ai-message ai-message--assistant editor-ai-message--error"
-                                    key={`error-${index}`}
-                                  >
-                                    <div className="ai-assistant-body">
-                                      <div
-                                        className="ai-feedback ai-feedback--error"
-                                        role="alert"
-                                      >
-                                        {bubble.message}
-                                      </div>
-                                      {!isRunning &&
-                                        index === state.bubbles.length - 1 && (
-                                          <button
-                                            className="editor-ai-retry"
-                                            onClick={onRetry}
-                                            type="button"
-                                          >
-                                            <RefreshCw aria-hidden="true" size={12} />
-                                            重新尝试
-                                          </button>
-                                        )}
-                                    </div>
-                                  </article>
-                                );
-                              case 'diff_review': {
-                                const batch = state.reviewState?.batches.find(
-                                  (item) => item.id === bubble.batchId,
-                                );
-                                if (!batch) return null;
-                                return (
-                                  <ReviewBatchCard
-                                    batch={batch}
-                                    isRunning={isRunning}
-                                    key={bubble.batchId}
-                                    onAccept={onAcceptBatch}
-                                    onReject={onRejectBatch}
-                                  />
-                                );
-                              }
-                              case 'diff_summary':
-                                return (
-                                  <div
-                                    className="editor-ai-review-summary"
-                                    key={`diff-summary-${index}`}
-                                  >
-                                    <span>修改汇总</span>
-                                    <span>已接受 {bubble.accepted}</span>
-                                    <span>已拒绝 {bubble.rejected}</span>
-                                    <span>待审核 {bubble.pending}</span>
-                                  </div>
-                                );
-                              case 'tool_call':
-                                return (
-                                  <article
-                                    className="ai-message ai-message--assistant"
-                                    key={`tool-call-${index}`}
-                                  >
-                                    <div className="ai-assistant-body">
-                                      <div className="editor-ai-tool-group">
-                                        <div className="editor-ai-tool-row is-running">
-                                          <span
-                                            aria-hidden="true"
-                                            className="editor-ai-tool-icon"
-                                          >
-                                            <LoaderCircle className="ai-spin" size={13} />
-                                          </span>
-                                          <span className="editor-ai-tool-copy">
-                                            <span className="editor-ai-tool-name">
-                                              {toolDisplayName(bubble.toolName)}
-                                            </span>
-                                            <span className="editor-ai-tool-state">
-                                              {toolRunningLabel(bubble.toolName)}
-                                            </span>
-                                          </span>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </article>
-                                );
-                              case 'tool_result':
-                                return (
-                                  <article
-                                    className="ai-message ai-message--assistant"
-                                    key={`tool-result-${index}`}
-                                  >
-                                    <div className="ai-assistant-body">
-                                      <div className="editor-ai-tool-group">
-                                        <div
-                                          className={`editor-ai-tool-row ${
-                                            bubble.success ? 'is-completed' : 'is-error'
-                                          }`}
-                                        >
-                                          <span
-                                            aria-hidden="true"
-                                            className="editor-ai-tool-icon"
-                                          >
-                                            {bubble.success ? (
-                                              <Check size={13} />
-                                            ) : (
-                                              <XCircle size={13} />
-                                            )}
-                                          </span>
-                                          <span className="editor-ai-tool-copy">
-                                            <span className="editor-ai-tool-name">
-                                              {toolDisplayName(bubble.toolName)}
-                                            </span>
-                                            <span className="editor-ai-tool-state">
-                                              {bubble.summary || (bubble.success ? '已完成' : '执行失败')}
-                                            </span>
-                                          </span>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </article>
-                                );
-                              default:
-                                return null;
-                            }
-                          })}
-
-                          {isRunning && (
-                            <div
-                              className="ai-live-status editor-ai-live-status"
-                              role="status"
-                            >
-                              <span aria-hidden="true" className="ai-live-dot" />
-                              {liveStatusLabel(state.status)}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="ai-composer-dock">
-                    <div className="ai-composer-inner">
-                      {selectionLabel && (
-                        <div
-                          aria-label="当前选区"
-                          className="ai-pending-attachments editor-ai-selection-row"
-                        >
-                          <span
-                            className="ai-pending-chip editor-ai-selection-chip"
-                            title={selectionLabel}
-                          >
-                            <span className="ai-pending-name">{selectionLabel}</span>
-                            {state.pinnedSelection && (
-                              <button
-                                aria-label="取消固定选区"
-                                disabled={isRunning}
-                                onClick={() => store.getState().clearPinnedSelection()}
-                                type="button"
-                              >
-                                <X aria-hidden="true" size={12} />
-                              </button>
-                            )}
-                          </span>
-                        </div>
-                      )}
-
-                      <form
-                        className="ai-composer"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          submitInput();
-                        }}
-                      >
-                        <span aria-hidden="true" className="ai-composer-slash">
-                          /
-                        </span>
-                        <textarea
-                          aria-label="给文章 Pilot 发送消息"
-                          className="ai-composer-input"
+          <div className="ai-thread admin-scroll-thin" ref={threadRef}>
+            <div className="ai-thread-inner">
+              {state.bubbles.length === 0 ? (
+                providerReady ? (
+                  <div className="ai-empty editor-ai-empty editor-ai-empty--starters">
+                    <div aria-label="文章 Pilot 快捷指令" className="editor-ai-starters">
+                      {starters.map((starter) => (
+                        <button
+                          className="editor-ai-starter"
                           disabled={isRunning}
-                          enterKeyHint="send"
-                          onChange={(event) => setInput(event.target.value)}
-                          onCompositionEnd={() => {
-                            composingRef.current = false;
-                          }}
-                          onCompositionStart={() => {
-                            composingRef.current = true;
-                          }}
-                          onKeyDown={(event) => {
-                            if (
-                              event.key === 'Enter' &&
-                              !event.shiftKey &&
-                              !composingRef.current &&
-                              !event.nativeEvent.isComposing
-                            ) {
-                              event.preventDefault();
-                              submitInput();
-                            }
-                          }}
-                          placeholder={
-                            isRunning
-                              ? '正在回复…'
-                              : providerReady
-                                ? '围绕当前文章提问或下达修改指令…'
-                                : '请先配置模型，然后开始对话'
-                          }
-                          ref={textareaRef}
-                          rows={1}
-                          value={input}
-                        />
-                        {isRunning ? (
-                          <button
-                            aria-label="停止生成"
-                            className="ai-send-button ai-send-button--stop"
-                            onClick={onAbort}
-                            title="停止生成"
-                            type="button"
-                          >
-                            <Square aria-hidden="true" fill="currentColor" size={13} />
-                          </button>
-                        ) : (
-                          <button
-                            aria-label="发送消息"
-                            className="ai-send-button"
-                            disabled={!input.trim() || !providerReady}
-                            title="发送消息"
-                            type="submit"
-                          >
-                            <ArrowUp aria-hidden="true" size={17} strokeWidth={2.1} />
-                          </button>
-                        )}
-                      </form>
-
-                      <div className="ai-composer-meta">
-                        <span className="ai-composer-hint">Enter 发送 · Shift + Enter 换行</span>
-                        <span
-                          className="ai-composer-model"
-                          title={selectedModel ? selectedModel.modelId : undefined}
+                          key={starter.id}
+                          onClick={() => onStartStarter(starter)}
+                          onMouseDown={(event) => event.preventDefault()}
+                          type="button"
                         >
-                          {selectedModel && modelGroups.length > 0 ? (
-                            <select
-                              aria-label="选择模型"
-                              className="editor-ai-model-select"
-                              disabled={isRunning}
-                              onChange={(event) => handleModelChange(event.target.value)}
-                              value={modelKey}
-                            >
-                              {modelGroups.map((group) => (
-                                <optgroup key={group.id} label={group.name}>
-                                  {group.models.map((model) => (
-                                    <option
-                                      key={`${model.providerId}::${model.modelId}`}
-                                      value={`${model.providerId}::${model.modelId}`}
-                                    >
-                                      {model.label}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              ))}
-                            </select>
-                          ) : (
-                            <a href="/admin?panel=providers">未配置模型</a>
-                          )}
-                        </span>
-                      </div>
+                          <span className="editor-ai-starter-label">{starter.label}</span>
+                          <span className="editor-ai-starter-meta">
+                            {STARTER_HINTS[starter.id] ?? '针对当前文章'}
+                          </span>
+                        </button>
+                      ))}
                     </div>
                   </div>
-                </main>
+                ) : (
+                  <div className="ai-empty editor-ai-empty">
+                    <h2>Pilot 尚未就绪</h2>
+                    <p>{unavailableReason}</p>
+                    <a
+                      className="admin-btn admin-btn--sm editor-ai-config-link"
+                      href="/admin?panel=providers"
+                    >
+                      配置模型 Provider
+                    </a>
+                  </div>
+                )
+              ) : (
+                <div className="ai-messages">
+                  {state.bubbles.map((bubble, index) => {
+                    switch (bubble.type) {
+                      case 'user': {
+                        const selectionNote = describeSelection(bubble.selection);
+                        return (
+                          <article
+                            className="ai-message ai-message--user"
+                            key={`user-${index}`}
+                          >
+                            <div className="ai-user-bubble">{bubble.content}</div>
+                            {selectionNote && (
+                              <span className="editor-ai-user-selection">
+                                {selectionNote}
+                              </span>
+                            )}
+                          </article>
+                        );
+                      }
+                      case 'assistant':
+                        if (!bubble.content) return null;
+                        return (
+                          <article
+                            className="ai-message ai-message--assistant"
+                            key={`assistant-${index}`}
+                          >
+                            <div className="ai-assistant-body">
+                              <MarkdownMessage content={bubble.content} />
+                            </div>
+                          </article>
+                        );
+                      case 'thinking':
+                        return (
+                          <article
+                            className="ai-message ai-message--assistant"
+                            key={bubble.id ?? `thinking-${index}`}
+                          >
+                            <div className="ai-assistant-body">
+                              <ThinkingBlock bubble={bubble} />
+                            </div>
+                          </article>
+                        );
+                      case 'tool_call_group':
+                        if (bubble.items.length === 0) return null;
+                        return (
+                          <article
+                            className="ai-message ai-message--assistant"
+                            key={bubble.id}
+                          >
+                            <div className="ai-assistant-body">
+                              <ToolCallGroup items={bubble.items} />
+                            </div>
+                          </article>
+                        );
+                      case 'error':
+                        return (
+                          <article
+                            className="ai-message ai-message--assistant editor-ai-message--error"
+                            key={`error-${index}`}
+                          >
+                            <div className="ai-assistant-body">
+                              <div
+                                className="ai-feedback ai-feedback--error"
+                                role="alert"
+                              >
+                                {bubble.message}
+                              </div>
+                              {!isRunning &&
+                                index === state.bubbles.length - 1 && (
+                                  <button
+                                    className="editor-ai-retry"
+                                    onClick={onRetry}
+                                    type="button"
+                                  >
+                                    <RefreshCw aria-hidden="true" size={12} />
+                                    重新尝试
+                                  </button>
+                                )}
+                            </div>
+                          </article>
+                        );
+                      case 'diff_review': {
+                        const batch = state.reviewState?.batches.find(
+                          (item) => item.id === bubble.batchId,
+                        );
+                        if (!batch) return null;
+                        return (
+                          <ReviewBatchCard
+                            batch={batch}
+                            isRunning={isRunning}
+                            key={bubble.batchId}
+                            onAccept={onAcceptBatch}
+                            onReject={onRejectBatch}
+                          />
+                        );
+                      }
+                      case 'diff_summary':
+                        return (
+                          <div
+                            className="editor-ai-review-summary"
+                            key={`diff-summary-${index}`}
+                          >
+                            <span>修改汇总</span>
+                            <span>已接受 {bubble.accepted}</span>
+                            <span>已拒绝 {bubble.rejected}</span>
+                            <span>待审核 {bubble.pending}</span>
+                          </div>
+                        );
+                      case 'tool_call':
+                        return (
+                          <article
+                            className="ai-message ai-message--assistant"
+                            key={`tool-call-${index}`}
+                          >
+                            <div className="ai-assistant-body">
+                              <div className="editor-ai-tool-group">
+                                <div className="editor-ai-tool-row is-running">
+                                  <span
+                                    aria-hidden="true"
+                                    className="editor-ai-tool-icon"
+                                  >
+                                    <LoaderCircle className="ai-spin" size={13} />
+                                  </span>
+                                  <span className="editor-ai-tool-copy">
+                                    <span className="editor-ai-tool-name">
+                                      {toolDisplayName(bubble.toolName)}
+                                    </span>
+                                    <span className="editor-ai-tool-state">
+                                      {toolRunningLabel(bubble.toolName)}
+                                    </span>
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      case 'tool_result':
+                        return (
+                          <article
+                            className="ai-message ai-message--assistant"
+                            key={`tool-result-${index}`}
+                          >
+                            <div className="ai-assistant-body">
+                              <div className="editor-ai-tool-group">
+                                <div
+                                  className={`editor-ai-tool-row ${
+                                    bubble.success ? 'is-completed' : 'is-error'
+                                  }`}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className="editor-ai-tool-icon"
+                                  >
+                                    {bubble.success ? (
+                                      <Check size={13} />
+                                    ) : (
+                                      <XCircle size={13} />
+                                    )}
+                                  </span>
+                                  <span className="editor-ai-tool-copy">
+                                    <span className="editor-ai-tool-name">
+                                      {toolDisplayName(bubble.toolName)}
+                                    </span>
+                                    <span className="editor-ai-tool-state">
+                                      {bubble.summary || (bubble.success ? '已完成' : '执行失败')}
+                                    </span>
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      default:
+                        return null;
+                    }
+                  })}
+
+                  {isRunning && (
+                    <div
+                      className="ai-live-status editor-ai-live-status"
+                      role="status"
+                    >
+                      <span aria-hidden="true" className="ai-live-dot" />
+                      {liveStatusLabel(state.status)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="ai-composer-dock">
+            <div className="ai-composer-inner">
+              {selectionLabel && (
+                <div
+                  aria-label="当前选区"
+                  className="ai-pending-attachments"
+                >
+                  <span
+                    className="ai-pending-chip"
+                    title={selectionLabel}
+                  >
+                    <span className="ai-pending-name">{selectionLabel}</span>
+                    {state.pinnedSelection && (
+                      <button
+                        aria-label="取消固定选区"
+                        disabled={isRunning}
+                        onClick={() => store.getState().clearPinnedSelection()}
+                        type="button"
+                      >
+                        <X aria-hidden="true" size={12} />
+                      </button>
+                    )}
+                  </span>
+                </div>
+              )}
+
+              <form
+                className="ai-composer"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitInput();
+                }}
+              >
+                <textarea
+                  aria-label="给文章 Pilot 发送消息"
+                  className="ai-composer-input"
+                  disabled={isRunning}
+                  enterKeyHint="send"
+                  onChange={(event) => setInput(event.target.value)}
+                  onCompositionEnd={() => {
+                    composingRef.current = false;
+                  }}
+                  onCompositionStart={() => {
+                    composingRef.current = true;
+                  }}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === 'Enter' &&
+                      !event.shiftKey &&
+                      !composingRef.current &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      event.preventDefault();
+                      submitInput();
+                    }
+                  }}
+                  placeholder={
+                    isRunning
+                      ? '正在回复…'
+                      : providerReady
+                        ? '围绕当前文章提问或下达修改指令…'
+                        : '请先配置模型，然后开始对话'
+                  }
+                  ref={textareaRef}
+                  rows={1}
+                  value={input}
+                />
+                {isRunning ? (
+                  <button
+                    aria-label="停止生成"
+                    className="ai-send-button ai-send-button--stop"
+                    onClick={onAbort}
+                    title="停止生成"
+                    type="button"
+                  >
+                    <Square aria-hidden="true" fill="currentColor" size={13} />
+                  </button>
+                ) : (
+                  <button
+                    aria-label="发送消息"
+                    className="ai-send-button"
+                    disabled={!input.trim() || !providerReady}
+                    title="发送消息"
+                    type="submit"
+                  >
+                    <ArrowUp aria-hidden="true" size={17} strokeWidth={2.1} />
+                  </button>
+                )}
+              </form>
+
+              <div className="ai-composer-meta">
+                <span className="ai-composer-hint">Enter 发送 · Shift + Enter 换行</span>
+                <span
+                  className="ai-composer-model"
+                  title={selectedModel ? selectedModel.modelId : undefined}
+                >
+                  {selectedModel && modelGroups.length > 0 ? (
+                    <select
+                      aria-label="选择模型"
+                      className="editor-ai-model-select"
+                      disabled={isRunning}
+                      onChange={(event) => handleModelChange(event.target.value)}
+                      value={modelKey}
+                    >
+                      {modelGroups.map((group) => (
+                        <optgroup key={group.id} label={group.name}>
+                          {group.models.map((model) => (
+                            <option
+                              key={`${model.providerId}::${model.modelId}`}
+                              value={`${model.providerId}::${model.modelId}`}
+                            >
+                              {model.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  ) : (
+                    <a href="/admin?panel=providers">未配置模型</a>
+                  )}
+                </span>
               </div>
             </div>
           </div>
-        </section>
-      )}
-    </div>
+        </main>
+      </div>
+    </section>
   );
 }

@@ -11,6 +11,8 @@ import { ProviderService } from '@/server/services/provider-service';
 import type { EditorPostData } from '@/modules/editor/types';
 import { motionRootStyle } from '@/config/motion';
 import { adminThemeCss, adminThemeInitialState } from '@/lib/admin-theme';
+import { isGitalkAvailable } from '@/config/gitalk';
+import { SiteSettingsRepository } from '@/server/db/site-settings-repository';
 
 const auth = Astro.locals.auth;
 if (!auth) return Astro.redirect('/login');
@@ -28,6 +30,9 @@ const [models, searchGateway] = await Promise.all([
   providerService.createSearchGateway(),
 ]);
 const searchAvailability = searchGateway.getAvailability();
+const storedSettings = await new SiteSettingsRepository(env.DB).getAll();
+const commentsAvailable = isGitalkAvailable(env, storedSettings.gitalk);
+const multilingualEnabled = storedSettings.multilingualEnabled !== false;
 
 const editorPost: EditorPostData = {
   id: post.id,
@@ -83,11 +88,14 @@ const adminTheme = adminThemeInitialState(Astro.cookies.get('lumia-theme')?.valu
   </head>
   <body class="admin-body">
     <BlogEditor
+      canConvertToPage={auth.user.role === 'admin'}
       canPublish={canPublish}
       canWrite={canWrite}
       client:only="react"
+      commentsAvailable={commentsAvailable}
       csrfToken={auth.csrfToken}
       models={models}
+      multilingualEnabled={multilingualEnabled}
       post={editorPost}
       searchAvailability={searchAvailability}
     />

@@ -41,7 +41,7 @@
 - 桌面侧栏默认 248px，可折叠为 64px 图标栏；保持挂载，宽度平滑过渡，状态写入 `localStorage` 的 `lumia-admin-sidebar`。折叠后图标仍可操作，顶部菜单按钮可展开。
 - 移动端（<1024px）为 272px 左滑抽屉 + scrim；`inert` / `aria-hidden` 管理关闭状态，打开时锁定 body 滚动、聚焦关闭按钮，支持关闭按钮、遮罩与 Escape。
 - 与 Astro ClientRouter 协作：通过 `astro:page-load` 在页面切换后重新同步折叠状态、抽屉状态和当前导航项；事件委托保证不会重复绑定。
-- 导航分组：工作台（总览 `/admin` + 仅管理员可见的账号 `/admin/accounts`）、内容（Studio / 文章 / 分类 / 标签 / 媒体）、站点（评论 / Skill（admin 或具有 `agent:configure` 权限的账号可见））；设置固定在底部账户区上方。`/admin` 为站点总览（4 张内容摘要卡片与最近文章）；不再提供 AI 助手导航项或独立 `/admin/ai` 页面，所有后台页面与 Studio 右下角统一挂载 `AdminAiDock` 悬浮卡片，Drafts/Approvals/Plugins/Providers 以右侧 Portal 面板展开（见第 13、14 节）。
+- 导航分组：工作台（总览 `/admin` + 仅管理员可见的账号 `/admin/accounts`）、内容（Studio / 文章 / 分类 / 标签 / 媒体）、站点（评论 / Skill（admin 或具有 `agent:configure` 权限的账号可见））；设置固定在底部账户区上方。`/admin` 为站点总览（4 张内容摘要卡片与最近文章）；不再提供 AI 助手导航项或独立 `/admin/ai` 页面。由 `AdminLayout` 承载的后台页面右下角挂载 `AdminAiDock` 悬浮卡片，工具条只保留模型配置按钮；Drafts/Approvals/Plugins/Providers 仍以右侧 Portal 面板展开并支持旧 `?panel=` 深链（见第 13、14、28 节）；Studio 使用自己的全屏工具壳层，Pilot 位于右侧属性面板的「Pilot」标签（见第 26 节）。
 - 选中态采用浅中性背景，不使用渐变；图标来自 Lucide，统一 17px；侧栏文字 13px。
 - 底部账户区为指向 `/admin/account` 的个人资料链接：显示头像图片（加载失败或未设置时回退首字母）、显示名称、角色与邮箱；退出登录为图标按钮。个人资料保存后通过 `lumia:account-updated` 事件即时刷新侧栏头像与名称，角色变化时重载壳层（见第 18 节）；顶部栏提供 View site 入口。
 - 内容最大宽度 1120px；Page 级页头统一为标题 + 说明 + 操作；主要依靠留白与 hairline，而非卡片。
@@ -71,20 +71,23 @@
 
 ### Editor
 
-- 独立全屏工作区，与 Studio 使用同一套布局语言：固定 64px 顶栏 + 无外边距、铺满工作区的正文画布 + 右侧 320px 文章设置面板（白色表面、1px 左分隔线、铺满视口高度）；正文画布不再渲染独立标题区，文章编辑助手 Pilot 由编辑器格式工具栏内嵌入口打开卡片（见下文）。
+- 独立全屏工作区，与 Studio 使用同一套布局语言：固定 64px 顶栏 + 无外边距、铺满工作区的正文画布 + 右侧 320px Studio 式 TAB 侧边栏（白色表面、1px 左分隔线、铺满视口高度）；正文画布不再渲染独立标题区，文章编辑助手 Pilot 内嵌在侧边栏的 Pilot TAB 中（见下文）。
 - 顶栏采用更大的 Studio 风格操作层级：左侧为幽灵态返回链接（Studio overlay 中为返回 Studio）、分隔线后的可编辑文章标题输入框（`aria-label="文章标题"`，17px 半粗、随内容自适应宽度，修改会标记未保存并随保存草稿提交）及标题下方精简元信息——点状发布状态（`草稿` 琥珀点 / `已发布` 绿点）、已发布但有未保存修改时的纯文字「有未发布修改」与保存错误（不再使用方框 Badge，也不再常驻显示版本号 `vN`）；右侧为无边框圆点式保存状态（已保存/未保存更改/保存中/保存失败）、侧栏收起/展开、纯文字「预览」「保存」「发布」（仅 admin，预览/保存不带装饰图标，保存按钮在存在未保存变更时高亮）。顶栏不再显示 `Lumia Editor` 品牌标题；桌面高度固定为 64px；900px 以下改为两行网格（第一行为返回/保存状态/操作组，第二行整行可编辑标题与元信息），更窄时保持纯文字操作按钮与紧凑状态点。
-- 右侧栏仅通过顶栏的侧栏开关按钮收起/展开（不再在侧栏内重复放置收起按钮，也没有独立的「文章设置」头部卡片），状态保存在 `localStorage`（`lumia-editor-rail`）；桌面默认展开，900px 以下默认收起并以覆盖抽屉 + 遮罩呈现（抽屉层级高于编辑器 sticky 工具栏，移动端展开时暂时隐藏 Pilot 卡片）。正文画布始终铺满剩余宽高（无外边距、无卡片边框/圆角/阴影，正文排版列仍由 Haklex 内部居中约束），让文章成为主要编写区域。
-- 设置区直接以「摘要 / 归档 / 封面 / 展示」四个扁平分区开始（Studio 式 hairline 分隔，无嵌套卡片）：摘要文本域带 `N/1000` 计数（以 `aria-label` 命名，不再重复显示标签）；归档包含分类、标签与实时解析出的标签 chips（`N/20 标签`，逗号分隔规则放在占位符中）；封面仅在填写 URL 后渲染 2:1 封面预览（加载失败回退为紧凑的「封面图片无法加载」并标记地址无效），并提供「图片 URL」与「替代文本」；展示使用开关控件承载「设为精选文章」。底部固定一行提示「保存生成新版本，不会自动发布。」，仅设置列表滚动。不再使用顶部 `<details>`，右侧栏不再包含 AI tab。
+- 侧边栏顶部固定三段 Studio 式 TAB：「文章 / 翻译 / Pilot」（`role=tablist`，30px 高、5px 圆角、`8px 10px` 内边距、hairline 底边、激活态中性填充，尺寸与 Studio 属性面板一致）；TAB 选择保存到 `sessionStorage`（`lumia-editor-rail-tab`）。侧边栏只通过顶栏开关收起/展开（`localStorage`：`lumia-editor-rail`）；桌面默认展开，900px 以下默认收起并以覆盖抽屉 + 遮罩呈现（层级高于编辑器 sticky 工具栏）。移除了独立「文章设置」头部卡片与侧栏内重复收起按钮。正文画布始终铺满剩余宽高（无外边距、无卡片边框/圆角/阴影，正文排版列仍由 Haklex 内部居中约束）。
+- 「文章」TAB 以「摘要 / 归档 / 封面 / 展示」四个扁平分区（Studio 式 hairline 分隔，无嵌套卡片）：摘要文本域带 `N/1000` 计数（以 `aria-label` 命名）；归档包含分类、标签与实时解析出的标签 chips（`N/20 标签`，逗号分隔规则放在占位符中）；封面仅在填写 URL 后渲染 2:1 封面预览（加载失败回退为紧凑的「封面图片无法加载」并标记地址无效），并提供「图片 URL」与「替代文本」；展示使用开关控件承载「设为精选文章」与「启用评论区」；后者仅在站点 Gitalk 已完整配置并启用时可切换，未配置时禁用并提示前往 Settings → 评论，关闭后该文章不渲染评论区也不加载 Gitalk。分区标题、内边距（`16px 18px`）、输入框与底部提示均对齐 Studio 属性面板；底部提示「保存生成新版本，不会自动发布。」位于设置内容末尾，仅设置内容区滚动。
+- 「翻译」TAB 只承载语言版本与翻译设置（`EditorSettingsPanel` 的 `panel` 属性控制显示范围），包括现有译文、后台翻译任务、缺失语言入口、重新翻译与翻译模型/优化/搜索/要求；未保存草稿时沿用先保存再翻译的约束。
+- 管理员在设置底部提示右侧会看到「转为页面」文案按钮：先保存当前文章修订，再调用 `POST /api/posts/:id/convert-to-page` 创建 Studio 页面草稿；独立编辑页成功后跳转到 `/admin/studio?page=…`，Studio 的文章浮层内则由回调无刷新载入新页面并刷新页面列表。原文章保留，转换不会发布新页面。
 - 保存按钮仅在存在未保存变更时可用；保存状态使用变更修订计数器，避免保存过程中的新编辑被误标为已保存。初次挂载的 Lexical 规范化事件会被识别为基线，不显示为“未保存”。
 - 保留全部编辑功能与 AI 工作流：Haklex 工具栏、Slash Menu、浮层工具、AI Rewrite、Agent Diff Review、接受后自动保存为新修订、发布接口与版本控制均未改动。
 - 本轮没有加入防抖式服务端自动保存：现有 `createDraftRevision` 每次保存都会新增不可变修订，未经 revision 策略调整的高频自动保存会造成修订膨胀；AI 接受自动保存仍然保留。界面明确显示“已保存/未保存”，不伪装自动保存。
 
-#### 文章 Pilot 卡片（`EditorAiDock`）
+#### 文章 Pilot 侧栏面板（`EditorAiDock`）
 
-- 文章编辑助手更名为 Pilot，入口内嵌在编辑器格式工具栏末端（`EditorToolbar`：`.editor-formatbar-ai` > `.editor-ai-inline-trigger`，纯文字「Pilot」无 Sparkles 等装饰图标，使用 Haklex Tooltip，带 `aria-expanded`/`aria-controls`），打开/收起 `EditorAiDock` 卡片；不再渲染底部悬浮入口按钮。文章编辑页复用后台 `AdminAiDock` 的轻量卡片结构（收紧圆角与阴影，移除装饰性 FileText/盾牌图标），但独立挂载在编辑器内；卡片宽 420px、最高 640px，文章设置栏展开时自动左移让位；卡片头部左侧为新建对话，右侧为纯文字「当前文章」范围标识与独立关闭按钮；上下文条为无边框扁平条，快捷指令为 hairline 列表行（窄屏仍为单列）；在 Studio 的文章 overlay 中层级高于 Studio 壳层。
-- 卡片聚焦当前文章：上下文条显示标题、状态、未保存提示、字数与分类/标签信息（不显示版本号）；系统提示词由 `ArticleMessagesEngine` 在每次发送时根据实时标题、保存状态/版本、元数据、正文与选区重建，要求模型只围绕当前文章做创建/编辑/优化，并明确正文修改只能先进入 Diff Review、不能声称已保存或发布。
-- 交互：空状态提供随「正文为空 / 有正文 / 有选区」变化的快捷指令；支持选区 chip（可清除）、模型选择、Markdown 回复、思考/工具执行轨迹、实时状态、错误提示与末条错误的重试按钮；无可用模型时显示 Provider 配置入口并禁用发送。
-- Diff Review：卡片内渲染待审核修改（标题、条数、逐条操作、接受并保存/拒绝），以及已接受/已拒绝/冲突状态说明；接受仍由 `EditorAcceptanceSaver` 保存新 revision，拒绝不写库。存在待审核批次时禁用新建对话；新建对话只清空对话气泡，不破坏 Diff Review/文档状态。
+- 文章编辑助手 Pilot 的入口是侧边栏 Pilot TAB；格式工具栏不再提供 Pilot 按钮（仅保留 Haklex 格式工具与「媒体库」入口）。选中该 TAB 即以全高面板展示 `EditorAiDock`；选区 AI Rewrite / Ask AI 与快捷指令/发送会自动展开侧栏并切到 Pilot TAB。面板复用后台 AI 工作区与 Token，不再有浮层卡片、圆角阴影、独立关闭按钮或工具条。
+- 上下文头部左侧直接显示实时文章标题（12px、500、单行省略），右侧为 24px 的新建对话图标按钮，下方保留状态 / 未保存提示 / 字数与分类标签（不显示版本号）；已移除「当前文章」范围标签。空状态不再渲染标题与说明段落，只保留随「正文为空 / 有正文 / 有选区」变化的 hairline 快捷指令行；无可用模型时仍显示 Provider 配置引导。在 Studio 的文章 overlay 中，侧栏仍位于 Studio 壳层内，不再有高于壳层的浮层。
+- 面板聚焦当前文章：上下文显示标题、状态、未保存提示、字数与分类/标签信息（不显示版本号）；系统提示词由 `ArticleMessagesEngine` 在每次发送时根据实时标题、保存状态/版本、元数据、正文与选区重建，要求模型只围绕当前文章做创建/编辑/优化，并明确正文修改只能先进入 Diff Review、不能声称已保存或发布。
+- 交互：空状态仅提供随「正文为空 / 有正文 / 有选区」变化的快捷指令；支持选区 chip（可清除）、模型选择、Markdown 回复、思考/工具执行轨迹、实时状态、错误提示与末条错误的重试按钮；无可用模型时显示 Provider 配置入口并禁用发送。
+- Diff Review：面板内渲染待审核修改（标题、条数、逐条操作、接受并保存/拒绝），以及已接受/已拒绝/冲突状态说明；接受仍由 `EditorAcceptanceSaver` 保存新 revision，拒绝不写库。存在待审核批次时禁用新建对话；新建对话只清空对话气泡，不破坏 Diff Review/文档状态。
 - 仍走浏览器 Agent Loop（`AgentPanelPlugin` / `AgentSelectionPinPlugin` / `useAgentLoop`）→ `/api/editor/ai/agent` 模型代理；不接入服务端 `/api/ai/chat`，不直接访问 D1，API Key 不进浏览器。
 
 ### Categories / Tags
@@ -101,13 +104,13 @@
 
 ### Comments
 
-- 提供“待审核 / 已通过 / 垃圾评论”状态页签与真实空状态。
-- 仓库当前没有 comments 表、评论 API、审核/回复/删除接口；没有伪造评论或无效按钮。
+- 现在展示 Gitalk 接入状态页：当前启用状态、OAuth App 与公开仓库前置条件、评论仓库 Issues 入口、GitHub 一键绑定入口（OAuth 已配置时）以及模型 Key 入口，不再保留伪审核页签。
+- 仓库当前没有 comments 表、评论 API、审核/回复/删除接口；不伪造站内评论列表。评论正文仍在 GitHub Issues，审核/删除由 GitHub 仓库权限管理。
 
 ### Settings
 
 - 左侧八个分区：General / Appearance / SEO / Social / Navigation / Writing / Gitalk / Advanced；移动端为横向可滚动页签。
-- 真实可编辑字段来自既有 `site_settings`：General（站点名称/描述/首页简介/标签语/页脚文案/Logo/Favicon）、Appearance（默认主题分段控件）、Social（社交链接列表）、Navigation（导航项）、Writing（作者、语言、时区）、Gitalk（GitHub Issues 评论 OAuth/仓库/启停）。这些设置现在由公开前台和 Lumiaki Studio 共同消费；Gitalk Client Secret 不在读取接口/后台回显，留空保存保持原值。
+- 真实可编辑字段来自既有 `site_settings`：General（站点名称/描述/首页简介/标签语/页脚文案/Logo/Favicon）、Appearance（默认主题分段控件）、Social（社交链接列表）、Navigation（导航项）、Writing（作者、语言、时区）、Gitalk（GitHub Issues 评论 OAuth/仓库/启停）。这些设置现在由公开前台和 Lumiaki Studio 共同消费；Gitalk 的启停同时决定文章编辑器「启用评论区」是否可用、Studio 是否允许添加「评论区」模块，以及文章页/页面/首页模块是否渲染评论区；Gitalk Client Secret 不在读取接口/后台回显，留空保存保持原值。
 - 保存按变更字段发 `PUT /api/admin/settings`，仅 admin 可写；底部 sticky 保存栏显示未保存/正在保存/已保存反馈。
 - SEO 由站点名称与描述直接派生，不再单独提供预览面板或伪 SEO 字段。
 - Advanced 只读事实面板已移除，设置页只保留可编辑分区。
@@ -117,7 +120,7 @@
 
 - Pages：统一页头，新建页面与 AI 生成面板改为平面分区，页面列表改为表格；编辑页保留 `PageSchemaEditor`。
 - Pages 的新建与 AI 生成入口对 viewer 隐藏。
-- 后台主页 `/admin` 为站点总览（见第 13 节）；不再提供独立 `/admin/ai` 页面，所有后台页面与 Studio 通过 `AdminAiDock` 悬浮卡片进入对话与同款管理面板，支持 `?conversation=` 与 `?panel=` 深链。
+- 后台主页 `/admin` 为站点总览（见第 13 节）；不再提供独立 `/admin/ai` 页面，后台页面通过 `AdminAiDock` 悬浮卡片进入对话，工具条仅保留模型配置按钮，并支持 `?conversation=` 与 `?panel=` 深链。Studio 的对话入口是侧栏「Pilot」标签，不挂载 `AdminAiDock`。
 
 ### Login
 
@@ -191,7 +194,7 @@
 
 ## 7. 已知限制
 
-1. **站内 Comments 没有后端**：当前数据模型没有评论表，也没有评论 CRUD/审核/回复 API；后台 Comments 页仍只提供真实空状态，后台主页为站点总览，不展示最近评论占位。公开文章评论通过可选的 Gitalk（GitHub Issues）提供，不写入站内 D1；要交付站内评论流程仍需新增 comments schema、审核/回复/删除接口、反垃圾策略以及公开评论提交面。
+1. **站内 Comments 没有后端**：当前数据模型没有评论表，也没有评论 CRUD/审核/回复 API；`/admin/comments` 现在展示 Gitalk 的真实接入状态、前置条件、仓库入口与一键 GitHub 绑定，不提供站内审核列表，后台主页为站点总览，不展示最近评论占位。公开评论通过可选的 Gitalk（GitHub Issues）提供，不写入站内 D1；每篇文章可在编辑器「展示 → 启用评论区」关闭评论区，Studio 也可将 `comments` 区块作为页面/首页模块复用同一份 Gitalk 配置（区块不保存凭据、每页最多一个，未配置时公开站不渲染）；要交付站内评论流程仍需新增 comments schema、审核/回复/删除接口、反垃圾策略以及公开评论提交面。Gitalk Client Secret 会下发浏览器，只能使用专用 OAuth App。
 2. **Settings 已与公开前台/Studio 接通**：`site_settings` 的站点名称、描述、首页简介、标签语、社交链接、导航、页脚、Logo/Favicon 以及媒体键（`authorAvatar`、`homeHeroImage`、`homeBackgroundImage`、`shareImage`）由 `PublicSiteConfig` 读取并用于公开前台（缺失时回退 `src/config/site.ts`）；Lumiaki Studio 调用同一 Settings API。站内 Comments 表/审核仍为空状态，Gitalk 为外部 GitHub Issues 评论。默认主题字段通过 `PublicSiteConfig.defaultTheme` 进入公开前台：访客未保存本地主题偏好时使用该值（`system` 跟随系统并实时响应 `prefers-color-scheme` 变化），访客手动切换后以本地偏好为准；SEO 组仍只提供站点级预览，不新增伪字段。
 3. **后台主题**：后台、登录页、Studio、编辑器与预览页支持浅色 / 深色 / 跟随系统三态切换，与公开前台共享 `lumia-theme` 偏好，详见第 21 节；站点设置中的 `defaultTheme` 继续只影响公开前台访客的默认主题，不强制覆盖后台用户已保存的本地偏好。
 4. **媒体上传与删除**：真实二进制上传（1×1 PNG）已通过后台 UI 验证并清理本地测试记录；早期版本删除/替换接口不存在、Media 页面不提供删除按钮的历史限制已由第 22 节全局媒体中心解除（支持引用保护删除、替换保持 ID/URL 与元数据编辑）。
@@ -222,7 +225,7 @@
 
 - 历史记录（最终形态见第 10 节）：显示标题与相对更新时间；支持新建、搜索（服务端 `?q=` 防抖搜索）、点击恢复、行内重命名、删除确认 Modal；当前会话写入 `?conversation=` 以便刷新恢复。后台导航中 AI 入口指向 `/admin`，审批页「打开原对话」等回跳也指向 `/admin?conversation=...`。
 - 主区域：空状态只显示简短欢迎文字；对话后按用户气泡与无气泡的 AI Markdown 排版展示。Markdown 渲染标题、段落、列表、引用、表格、链接、图片、行内代码与 fenced code block（仅 React 元素，不注入 HTML）；代码块带复制按钮。
-- 统一输入框：大圆角胶囊、hairline 边框、柔和背景、左侧 `/` 提示、自适应高度 textarea、右侧回形针附件按钮与圆形发送/停止按钮；Enter 发送、Shift+Enter 换行、输入法组合输入不误发；支持通过附件按钮、粘贴或拖放添加 PNG/JPEG/WebP/GIF/AVIF 图片、PDF 或 Markdown（`.md`/`.markdown`），显示待发送附件；下方只保留快捷键与当前模型名称，不再提供右下角全屏/极简切换按钮（最终形态见第 14 节）。
+- 统一输入框：中性圆角矩形、hairline 边框、柔和背景、自适应高度 textarea、右侧回形针附件按钮与圆形发送/停止按钮；Enter 发送、Shift+Enter 换行、输入法组合输入不误发；支持通过附件按钮（打开共享媒体弹窗）、粘贴或拖放添加 PNG/JPEG/WebP/GIF/AVIF 图片、PDF 或 Markdown（`.md`/`.markdown`），显示待发送附件；下方只保留快捷键与当前模型名称，不再提供右下角全屏/极简切换按钮（最终形态见第 14、23.6 节）。
 - 执行反馈：流式期间只显示一条轻量状态（正在理解请求/正在检索文章/正在修改文章/整理结果等），完成后在助手消息下折叠显示执行轨迹（已完成 · N 步、失败项与耗时）；不渲染大型任务卡。
 - 审批：高风险操作在对话流内显示紧凑确认块，可查看参数、批准并继续或拒绝；已批准但未消费的审批显示继续执行入口。
 
@@ -277,7 +280,7 @@
 - **Drafts**：仅保留草稿列表、应用为草稿文章/页面、丢弃和打开已应用目标；移除独立的大块文章生成器表单，文章/页面生成继续通过 AI 对话与现有生成 API 完成。
 - **Approvals**：仅保留待确认/已批准列表、参数折叠、批准/拒绝与原对话回跳；不再有冗长说明卡片。
 - **Plugins**：仅保留插件列表、状态与启停（管理员）；声明式 Manifest 注册的独立大表单不再展示，后端注册 API 与校验逻辑保留。
-- **Providers**：仅保留 Provider 列表、状态、启停和紧凑编辑/新增表单；保留 ID、名称、类型、Base URL、Secret 名称、启用状态及模型 ID/名称/上下文/最大输出/工具/视觉/启用字段，密钥仍只存在 Worker Secrets。
+- **Providers**：仅保留 Provider 列表、状态、启停和紧凑编辑/新增表单；保留 ID、名称、类型、Base URL、Secret 名称、启用状态及模型 ID/名称/上下文/最大输出/工具/视觉/启用字段。管理员可在列表点击「配置 Key」一次性粘贴 API Key（AES-256-GCM 加密保存，页面不回显）；也继续支持 Worker Secret。`POST /api/ai/providers` 与 Agent API 仍只写 `secretName`，Key 凭据使用独立接口。
 - 面板内操作全部复用现有 API：`/api/generations*`、`/api/approvals*`、`/api/plugins*`、`/api/ai/providers`，没有新增重复后端。
 
 ### 10.3 验证
@@ -302,7 +305,7 @@
 - 对话历史从主侧栏移到卡片内的 History 按钮：点击后在卡片内渲染 `ConversationSidebar`，选中/新建仍通过 `ai-events` 与 `AiChat` 通信；主侧栏不再挂载历史。
 - `/admin` 仍是完整 AI 工作台；卡片右上角「全屏」链接到 `/admin`，`?conversation=<id>` 会让卡片自动展开并载入该会话。
 - `AiChat` 增加「极简对话」开关（输入框下方图标）：只保留最近两条消息，超长回答折叠为 150px 并可「展开全文/收起」，不新增说明文案。样式在 `admin-ai.css` 的 `.ai-workspace.is-compact` 与 `.ai-compact-*`。
-- Studio 不再有独立 AI 组件：`AdminAiDock` 同时挂在 `AdminLayout` 与 `studio.astro`，后台与 Studio 共用同一张卡片、同一份历史与同一套按钮。
+- 后续更新（第 26 节）：Studio 不再挂载 `AdminAiDock`，改用右侧属性面板的「Pilot」标签。它复用同一套 `AiChat` 与 `/api/ai/chat` 事件流，但会话按当前页面隔离，不能操作其他页面。
 
 ## 12. 后台子页布局、设置信息架构与创建流程规范化（2026-12-29）
 
@@ -324,10 +327,10 @@
 
 ### 12.3 设置页信息架构
 
-- 分区为 6 个中文分区：**基本**（站点名称/描述/首页简介/标签语/页脚/Logo 与图标/作者头像/首页主视觉/首页背景/默认分享图、写作主题、默认主题与背景色）、**多语言**（English/日本語 文案与导航覆盖）、**导航与社交**（顶部导航、社交链接）、**写作与语言**（作者、语言、时区）、**评论**（Gitalk 启用与仓库、展示与代理）、**AI**（Provider/模型配置，以及 Skill 令牌与插件入口）。
+- 分区为 6 个中文分区：**基本**（站点名称/描述/首页简介/标签语/页脚/Logo 与图标/作者头像/首页主视觉/首页背景/默认分享图、写作主题、默认主题与背景色）、**多语言**（English/日本語 文案与导航覆盖；默认原文语言固定为简体中文）、**导航与社交**（顶部导航、社交链接）、**写作与格式**（作者、时区）、**评论**（Gitalk 启用与仓库、展示与代理）、**AI**（Provider/模型配置，以及 Skill 令牌与插件入口）。
 - Logo 与网站图标合并为一个 `Logo 与图标` 控件（写 `logoUrl`）：`faviconUrl` 优先取 Logo，其次兼容旧值；`authorAvatar` 留空时复用 Logo，不再显示占位图。
-- 设置页顶部提供一行引导：可直接去 Studio 编辑前台，或用 Skill 令牌让 Agent 代为修改。
-- AI 分区复用 `AiProvidersPanel`（`/admin/settings?tab=ai`），侧栏「模型未配置」淡红卡片直达该分区。
+- 设置页顶部不再放置引导卡片；Studio 入口保留在侧栏，Skill 令牌与插件入口保留在 AI 分区的「扩展入口」。
+- AI 分区按「模型 Provider」「扩展入口」两组 hairline 分组，不再使用孤立面板或嵌套卡片；设置内复用 `AiProvidersPanel`（`/admin/settings?tab=ai`）时使用与其余设置一致的 36px 表单控件与 12/13px 字号，模型编辑改为 hairline 行列表。API Key 可继续配置在 Worker Secrets / `.dev.vars`，也可由管理员在列表中点击「配置 Key」加密保存到 D1；页面只显示来源与状态。侧栏「模型未配置」淡红卡片直达该分区。
 - 桌面为左侧 168px sticky 分区导航 + 右侧最大 680px 内容，移动端为横向可滚动页签；同一分区内多组字段用横向 hairline 分隔，不再堆叠卡片。
 - 设置页去掉了只读「系统」分区与搜索外观预览，只保留一行分区说明；Gitalk 敏感配置仍不回显，留空保存保持原值。
 - sticky 保存栏改为「状态圆点 + 未保存项数/保存结果 + 保存按钮」，保留按 dirty key 发送 `PUT /api/admin/settings` 的逻辑；`<=1365px` 时为保存栏右侧预留 132px（`<=640px` 为 68px），避免被右下角 `AdminAiDock` 遮挡。
@@ -355,7 +358,7 @@
 ### 13.1 导航与路由
 
 - 主侧栏分组：**工作台**仅保留总览 `/admin`；**内容**（Studio 仅管理员可见 / 文章 / 分类 / 标签 / 媒体）；**站点**（评论 / Skill 仅管理员可见，`/admin/import` 为兼容入口）；**设置** 固定在底部账户区上方。移除「AI 助手」导航项与独立 `/admin/ai` 页面。
-- `AdminLayout` 在所有后台页面与 Studio 始终挂载 `AdminAiDock`（`client:only="react"`，无 CSRF 时返回空）。
+- `AdminLayout` 在其承载的后台页面始终挂载 `AdminAiDock`（`client:only="react"`，无 CSRF 时返回空）。Studio 使用独立全屏壳层，其 Pilot 位于右侧属性面板「Pilot」标签，不再挂载全局悬浮卡片。
 - `/admin` 是默认主页：仅展示 4 项站点内容摘要与最近文章，不再展示整页 AI 对话或 AI 数据摘要。
 - 深链与旧路由：
   - `/admin?conversation=<uuid>` 自动展开悬浮卡片并恢复该会话；`/admin?panel=drafts|approvals|plugins|providers` 自动展开卡片并打开对应管理面板。
@@ -365,7 +368,7 @@
 
 ### 13.2 总览（`/admin`）
 
-- 页头保留标题「总览」、说明「站点内容概况。」；仅对可写角色显示「新建文章」（`NewPostButton` 直接创建草稿并进入编辑器，不再跳转 `/admin/posts?new=1`），不提供打开 Pilot 按钮。
+- 页头保留标题「总览」、说明「站点内容概况。」；仅对可写角色显示「新建文章」（`NewPostButton` 直接创建草稿并进入编辑器，不再跳转 `/admin/posts?new=1`）；管理员在旁边还会看到白底次级按钮「使用Studio创建Page」（`/admin/studio?new=1`，进入 Studio 后自动展开新建页面表单）；管理员或具有 `agent:configure` 附加权限的账号还会看到引导按钮「接入agent工具」，点击进入 `/admin/skill` 查看 Skill 导入、令牌配置与首次运行引导。令牌可见范围与 Skill 页一致（管理员看全部令牌，其他账号看本人令牌）：范围内尚无令牌时按钮为浅红底并显示「接入agent工具（建议）」，已有令牌时恢复白底。不提供打开 Pilot 按钮。
 - `.admin-stat-row.admin-stat-row--4` 展示 4 张扁平摘要卡片 `.admin-stat`：
   - 文章：总数 + `已发布 X · 草稿 Y`，链接 `/admin/posts`。
   - 页面：总数 + 已发布/草稿/待发布修改；管理员链接 `/admin/studio`，其他角色为静态 `.admin-stat--static`。
@@ -406,8 +409,8 @@
 
 ### 14.1 交互
 
-- 发送栏保留 `/` 提示、自适应 textarea、回形针附件按钮与圆形发送/停止按钮；不提供右下角极简/紧凑切换或全屏按钮，回复始终完整渲染 Markdown。卡片工具条与内嵌历史入口见第 13.3 节。
-- 回形针按钮触发隐藏 `<input type="file" multiple>`，同时继续支持把文件粘贴进输入框或拖放到发送栏；同一时间只允许一个上传批次，流式生成/加载/上传中禁用附件按钮。
+- 发送栏保留自适应 textarea、回形针附件按钮与圆形发送/停止按钮，左侧不再显示装饰性 `/`；不提供右下角极简/紧凑切换或全屏按钮，回复始终完整渲染 Markdown。卡片工具条与内嵌历史入口见第 13.3 节。
+- 回形针按钮打开共享 `MediaPickerModal`（标题「选择聊天附件」，可多选媒体库已有素材或上传新素材）；同时继续支持把文件粘贴进输入框或拖放到发送栏；流式生成/加载/上传中禁用附件按钮。旧版隐藏 `<input type="file">` 已移除。
 - 可附加文件（每条消息最多 6 个，单个 ≤10MB）：PNG/JPEG/WebP/GIF/AVIF、PDF、Markdown（`.md`/`.markdown`）。待发送 chip 可单独移除；发送后的附件列表图片显示缩略图，PDF/Markdown 显示 `FileText` 图标、文件名、类型与大小。
 - `uploading` 状态与附件校验在客户端按扩展名兼容 Windows 浏览器对 `.md` 上报空 MIME / `text/plain` / `application/octet-stream` 的情况。
 
@@ -530,7 +533,7 @@
 
 ## 19. 多语言后台与内容译文（2026-12-29）
 
-本节补充后台管理中的多语言维护入口；后台壳层与页面文案仍为简体中文，公开站按 `zh-CN`（默认无前缀）/ `en` / `ja` 输出。译文可人工复制后编辑，也可在文章编辑器/Studio 经全局 AI Core 的 AI 翻译生成独立草稿（可选 AI 优化、自定义要求与 DeepSeek 官方搜索辅助；不自动发布）。公开文章/页面详情在目标语言没有已发布译文时回退渲染源语言已发布内容并显示提示、`noindex` 与源语言 canonical，而不是 404；草稿与未发布时间内容不会因回退公开。
+本节补充后台管理中的多语言维护入口；后台壳层与页面文案仍为简体中文，公开站按 `zh-CN`（默认无前缀）/ `en` / `ja` 输出。译文可人工复制后编辑，也可在文章编辑器/Studio 经全局 AI Core 的 AI 翻译生成独立草稿（可选 AI 优化、自定义要求与 DeepSeek 官方搜索辅助；不自动发布）。公开站列表/分类/标签/搜索/归档与详情在目标语言没有可用译文时回退原文，显示请求语言界面；文章详情回退页带提示、`noindex` 与原文 canonical，而不是 404。文章发布后自动翻译任务只更新草稿，不覆盖原文；草稿与未发布时间内容不会因回退公开。
 
 ### 19.1 文章列表与译文创建
 
@@ -544,6 +547,7 @@
 - 缺失语言只显示一个动作按钮：有可用 AI 模型时为「AI 翻译」（自动识别原文语言，一键生成该语言草稿）；没有可用模型时退化为「复制」（复制当前已保存版本作为草稿）。不再并排展示两个按钮。
 - 模型选择、`优化润色`（默认开）、`DeepSeek 搜索`（仅在 DeepSeek Provider 启用且 `DEEPSEEK_API_KEY` 存在时出现，按成功请求计费）与可选「翻译要求」（≤2000 字符）收进默认折叠的「翻译设置」，卡片默认只保留版本列表与一键翻译。
 - 存在未保存修改（dirty）时按钮禁用并提示先保存草稿；「AI 翻译」调用 `POST /api/posts/:id/translate`（携带选定 `providerId/modelId`、`optimize`、`useSearch`、`instructions`），成功后跳转到新译文编辑页并显示错误/状态。译文为独立草稿，不影响源语言修订与发布状态，也不会自动发布；AI 译文会在 `metadata.aiTranslation` 记录源语言与模型，公开文章开头据此显示 AI 翻译标注。
+- 已有译文条目在有可用 AI 模型时显示「重新翻译」，明确发送 `retranslate: true`，以所属翻译组原文为源刷新目标语言草稿；原文行永远不会被当作目标。翻译任务进行中（`queued/running`）时对应语言按钮显示「翻译中…」并禁用；失败任务在语言版本区显示错误原因，可再次手动触发。任务来自新增的 `translation_jobs`，失败或未完成不会影响原文发布与公开站回退。
 
 ### 19.3 分类与标签译文
 
@@ -562,6 +566,16 @@
 - 单元/集成：新增 `tests/i18n.test.ts`（14 项）覆盖语言配置/路径/别名、排除路径、三语资源键与插值一致性、i18next 每语言实例隔离、公开站点配置默认值/覆盖/缓存失效、`localeSettings` 校验与合并保存；新增 `tests/i18n-content.test.ts`（6 项）覆盖按语言公开查询与发布修订边界、分类/标签译文与搜索、文章/页面译文创建草稿与 slug 冲突、译文独立发布、后台语言筛选与 taxonomy 译文保存/清除。
 - 最终验证：`npm run typecheck` 0 errors / 0 warnings（16 hints）；`npm run lint` 0 warnings / 0 errors；`npm test` 27 个测试文件、185 项测试全部通过；`npm run build` 成功。
 - 未进行浏览器端多语言页面/Diff Review 回归（本次未修改编辑器 AI、Diff Review 或自动保存逻辑）；后台多语言 UI 的验证以类型检查、lint、构建与单元测试为准。
+
+### 19.6 跨语言回退、语言配置消歧与 AI 翻译任务修复（2026-12-29）
+
+本节覆盖 12.3 的“写作与语言”和上文对多语言读取、AI 翻译的旧描述。
+
+- **设置语义**：Settings 的 `写作与格式` 分区只保留作者名称与时区，移除没有公开站消费者的语言输入框（`site_settings.language` 仍保留为兼容键，供 Gitalk 默认语言回退等读取，不再作为可编辑设置）。`多语言` 分区负责 English / 日本語 的文案、导航与首页主题；默认原文语言固定为简体中文且没有 URL 前缀，说明文案明确这一点，避免与多语言分区互相矛盾。
+- **跨语言展示**：公开读取按翻译组折叠为每个请求语言一篇，顺序为“请求语言已发布译文 → 原文 → 默认语言 → 其他已发布译文”；首页、文章列表、归档、搜索、分类/标签计数、RSS、JSON API 与详情保持一致。分类与标签显示请求语言的译文并回退基础名称；详情与语言切换不再因缺少译文而 404。AI 译文的 `metadata.aiTranslation.sourceRevisionId` 落后于原文当前已发布修订时视为过期，在后台重译期间公开站立即回退原文，直到新译文再次发布。
+- **自动与手动翻译**：文章发布后由 `translation_jobs` 排队，缺失语言创建首次译文草稿，已有 AI 译文且源修订过期时刷新；人工维护的译文不自动改写。后台主发布、管理端批量发布与 Agent 发布接口都接入排期，后台任务通过 `waitUntil` 顺序执行；AI 未配置时不创建任务，AI 调用失败时任务记录失败原因且发布不受影响。编辑器语言版本区展示进行中/失败任务，已有译文可显式「重新翻译」；`GET /api/posts/:id/translate` 返回任务列表。自动任务不发布译文，原文行不会被写入。
+- **数据一致性**：新增 `migrations/0012_translation_jobs.sql` 与 `0013_translation_job_search_query.sql`；`posts/pages` 的 `(translation_group_id, locale)` 唯一索引阻止并发重复创建，`createTranslation` 捕获冲突后复用已存在行；进行中任务按 `(group, target_locale, source_revision)` 唯一，完成/失败任务保留历史。
+- **验证**：新增 `tests/translation-jobs.test.ts`（8 项）覆盖三语列表/搜索/分类/标签回退、请求语言标签、过期 AI 译文回退、任务幂等/认领、无 AI 配置不排队、自动首次翻译跳过人工译文、源修订变化触发重译、拒绝覆盖原文。本地以测试上游真实走过首次翻译、重复请求 409、`retranslate` 200、发布译文、源文更新后公开回退与后台自动重译完成后再发布译文。
 
 ## 20. 账号与设置页面视觉一致性修正（2026-12-29）
 
@@ -653,3 +667,202 @@
 - 单元/集成测试补充：`tests/media-service.test.ts`（内容签名校验与伪装拒绝等）、`tests/document-context.test.ts`（媒体 Schema 与音频 LiteXML 往返）、`tests/public-site-config.test.ts`（媒体设置键）、`tests/agent-api.test.ts`（Agent 媒体 API 契约）。
 - 最终静态检查（2026-12-29）：`npm run typecheck` 0 errors（16 hints）、`npm run lint` 0 warnings / 0 errors、`npm test` 30 个测试文件 / 234 项测试全部通过、`npm run build` Cloudflare Worker 生产构建成功（仅 Vite chunk 体积提示）。
 - 改动文件（核心）：`migrations/0011_media_library.sql`、`src/lib/media.ts`、`src/lib/media-client.ts`、`src/server/db/media-repository.ts`、`src/server/services/media-{service,reference-service,form,factory}.ts`、`src/pages/api/media/**`、`src/pages/api/agent/media/**`、`src/components/media/{MediaBrowser,MediaDetailPanel,MediaPreview,MediaPickerModal,MediaField,MediaGallery,MediaImage,MediaVideo,AudioPlayer,ImageLightbox}.tsx`、`src/components/admin/MediaManager.tsx`、`src/components/admin/{SettingsPanel,AvatarField}.tsx`、`src/components/studio/{StudioApp,StudioSectionEditor}.tsx`、`src/modules/editor/components/{EditorMediaButton,EditorSlashMenu,EditorSettingsPanel,EditorToolbar,BlogEditor}.tsx`、`src/modules/editor/{nodes/lumia-audio*,services/editor-media-insert.ts,adapters,services/browser-document-codec.ts}`、`src/components/article/RichArticleContent.tsx`、`src/components/pages/PageSchemaRenderer.tsx`、`src/components/pages/SchemaLists.tsx`、`src/components/blog/BlogProfile.astro`、`src/components/seo/BaseHead.astro`、`src/components/home/HomeModules.astro`、`src/pages/index.astro`、`src/pages/pages/[slug].astro`、`src/pages/preview/pages/[id].astro`、`src/scripts/{media-fallback.ts,site-motion.ts}`、`public/studio-bridge.js`、`src/styles/{media,media-display,admin,studio,home-modules}.css`、`src/server/validation/{settings,agent}.ts`、`src/server/services/{site-settings-service,public-site-config}.ts`、`src/skills/lumiaki/SKILL.md`、相关 `tests/*.test.ts`。
+
+## 23. 后台 UI 对齐 Studio 规范、媒体选择器重构与文案/布局清理（2026-12-30）
+
+本节覆盖第 1–22 节中与后台控件尺寸、页面头部说明、媒体选择弹窗列结构、媒体详情卡片样式及旧版 AI 面板组件相关的描述；不改变任何 API、数据模型、权限、保存语义和公开站读取边界。
+
+### 23.1 统一视觉基元（对齐 `src/styles/studio.css`）
+
+- **Token**：`--admin-radius-md` 改为 4px（按钮、输入框、行、卡片），`--admin-radius-lg` 改为 8px（Modal、菜单、浮层）；Tailwind `rounded-*` 映射同步为 4 / 6 / 8px。`--admin-radius-sm` 保持 4px。
+- **按钮**：标准 30px 高、`sm` 26px，内边距 0 8px，12.5px / 400，4px 圆角，主文本色；hover 使用中性 fill，主按钮黑底白字并去边框，危险按钮默认描边、仅破坏性确认使用实心危险；图标按钮 28×28。
+- **表单**：`.admin-input` 32px 高、5px 9px 内边距、4px 圆角、12.5px 字号；`.admin-label` 11px / 500、三级文本色；文本域 80px 起；Settings 内嵌 Provider 表单同步为 32px。
+- **徽标与标签**：Badge 20px / 11px；表头、概览统计标签、媒体侧栏和 AI 面板分组标题采用 Studio 的等宽 10px 微标签；页面标题 22px，页面头部只保留标题与操作。
+- **Modal 与浮层**：Modal 8px 圆角，标题 14px，头部 `14px 16px 0`、正文 `12px 16px 16px`、底部 `10px 16px`；AI 工具浮层 8px 圆角、操作按钮 26px / 4px。
+- **AI 悬浮入口**：Pilot 入口改为 30px 高、1px 边框、等宽 11px 标签、4px 圆角、无阴影，激活态使用中性 fill；移动端收起为 30px 图标按钮。AI 卡片内的输入胶囊与对话气泡保留原有交互形态。
+- **分区与卡片**：Settings 顶部引导与各处嵌套色块移除；媒体详情、翻译译文、Skill onboarding 等改为 hairline 分隔或扁平布局；选中/激活态统一使用 `--admin-fill-*` 中性填充，不再使用蓝色软底。
+
+### 23.2 媒体选择 / 上传弹窗与媒体中心
+
+- **`MediaPickerModal`**：移除默认长描述（`description` prop 一并删除），默认标题「选择素材」；弹窗 1040×720（高度 `min(86vh, 720px)`）、8px 圆角。pick 模式只保留顶部工具栏（搜索、类型/分类内联筛选、数量、清除筛选、上传）、单列素材网格与底部选择栏；不再渲染左侧筛选栏、右侧详情栏、遮罩与「查看详情」，筛选在桌面与移动端均可用。保留单选/多选、双击确认、初始选中、搜索防抖、上传队列/取消/重试/去重与上传后自动选中。
+- **`MediaDetailPanel`**：仅用于 `/admin/media` 管理页，成为 304px 扁平 sticky 侧栏（1px 左 hairline、无圆角、无阴影）；移除与头部重复的类型/大小元数据与「替换会保留素材 ID 与 URL」说明；保留元数据编辑、替换、引用保护删除与强制删除确认。
+- **管理页**：3 栏为 168px 筛选 + 网格 + 304px 详情，`gap: 0`、hairline 分隔；左栏标题为「类型 / 分类」；选中态中性；拖放/批量上传、队列与预览行为不变。
+- **`MediaField`**：删除三组默认长提示，仅在显式传入 `hint` 时渲染；按钮文案改为「选择媒体」，compact 变体改用 28px 图标按钮，头像变体以 `aria-label` 保留标签语义。Haklex 编辑器两处选择器与文章设置封面的长 description/hint 也一并移除。
+- **样式体积**：`media.css` 1423→1176 行（删除标签筛选、旧详情、pick 详情与移动详情等死样式）；`admin.css` 本次删除约 200 行遗留样式（含 `.admin-media-*` 217 行及 generation / inline-empty / pages-create / file 等）。
+
+### 23.3 文案与布局清理
+
+- 9 个后台页头的说明全部移除，`AdminPageHeader` 简化为只接受 `title` 与操作插槽；Comments 空状态只保留「评论功能尚未启用。」；Overview 的「站点内容概况」「最近编辑或创建的 5 篇文章」等重复说明移除，媒体摘要改为「图片 · 视频 · 音频 · 文档」。
+- Settings / Skill / Accounts / Profile / Taxonomy / Posts / Login / PageGeneratorPanel / AI 工具面板的重复提示、自明说明与长空状态压缩为一句；保留校验、权限、安全、删除影响与密钥不回显等必要信息。Settings「写作与语言」恢复为「写作与格式」，语言维护统一在「多语言」。
+- 删除未被任何页面或脚本引用的 6 个组件：`ApprovalsManager.tsx`、`ArticleGeneratorPanel.tsx`、`GenerationsManager.tsx`、`PluginsManager.tsx`、`ProviderManager.tsx`、`MediaManager.tsx`（媒体页现在直接渲染 `MediaBrowser`），共移除约 1150 行；同步删除未使用的 `.admin-card` 等死样式。`PageGeneratorPanel` 从 Tailwind 卡片/琥珀色提示改为 `admin-section-title`、`admin-form-note`、`admin-code-block` 等后台基元。
+
+### 23.4 验证
+
+- 静态检查：`npm run typecheck`（astro check + tsc）0 errors / 0 warnings / 14 条既有 hints；`npm run lint` 0 warnings / 0 errors（460 个文件）；`npm test` 31 个测试文件、245 项测试通过；`npm run build` 成功（仅 Vite chunk 体积提示）。
+- 浏览器（Playwright-core + 系统 Chrome，1440×960 与 390×844）：69/69 项检查通过。覆盖 10 个后台页面无横向溢出与 30 / 28 / 32px 控件规格、0 个页头说明；`/admin/media` 扁平 304px 详情侧栏与中性选中态；从 `/admin/studio` 站点 → Logo 地址打开选择器，实测 1040×720、8px 圆角、无 description、无 aside/detail、内联筛选可见、选择后确认可用、上传队列完成并可取消；删除确认 Modal 为 8px 圆角与 30px / 4px 按钮；管理页上传后卡片出现并清理了临时素材；390px 模态 370×824、网格 2 列、无溢出；深色主题几何一致；控制台错误、页面异常与失败请求均为空。
+- 截图记录：`.tmp/studio-align-after/`（`media-manage.png`、`media-manage-detail.png`、`media-picker.png`、`media-picker-mobile.png`、`studio-site-media-field.png`、`media-mobile.png`、`media-dark.png`）。
+
+### 23.5 主要改动文件
+
+- 设计 Token 与样式：`src/lib/admin-theme.ts`、`src/styles/admin.css`、`src/styles/media.css`、`src/styles/admin-ai.css`
+- 共享组件与页面：`src/components/admin/AdminPageHeader.astro`、`src/pages/admin/**`（9 个页头）、`src/pages/admin/media/index.astro`
+- 媒体：`src/components/media/MediaBrowser.tsx`、`MediaPickerModal.tsx`、`MediaDetailPanel.tsx`、`MediaField.tsx`
+- 文案与页面内组件：`src/components/admin/{SettingsPanel,SkillPanel,AccountsPanel,ProfilePanel,TaxonomyManager,PostsManager,LoginForm,PageGeneratorPanel}.tsx`、`src/components/admin/ai/AiUtilityPanels.tsx`
+- 编辑器媒体入口：`src/modules/editor/components/{EditorMediaButton,EditorSlashMenu,EditorSettingsPanel}.tsx`
+- 删除：`src/components/admin/{ApprovalsManager,ArticleGeneratorPanel,GenerationsManager,PluginsManager,ProviderManager,MediaManager}.tsx`
+- 文档：`README.md`、`ARCHITECTURE.md`、`docs/admin-ui.md`
+
+### 23.6 Studio 页面入口清理、AI 卡片布局与媒体附件（2026-12-30）
+
+本节覆盖第 8、13、14 节中关于 Studio 页面切换卡片 AI 生成入口、AI 输入栏左侧 `/`、隐藏 file input 以及管理按钮仅图标的旧描述。
+
+- **Studio 页面切换卡片**：只保留「+ 新建」内联页面表单与页面列表；移除「AI 生成」按钮、`PageGeneratorPanel` 挂载、生成状态与生成弹层。页面仍可用空白 / 文章 / 指南 / 关于模板创建；`PageGeneratorPanel` 组件与 `/api/ai/generate/page` 未删除，但 Studio 不再暴露入口。空页面提示同步改为「创建空白页或选择模板开始」。
+- **AI 卡片功能布局**：内嵌 Pilot 卡片工具条增加底部 hairline 分隔与统一内边距；草稿 / 审批 / 插件 / 模型四个管理按钮在桌面显示 11px 紧凑文字标签（按钮由 26px 固定宽变为带标签的 52px），窄屏（`<=640px`）自动隐藏标签并恢复 26px 图标按钮。草稿 / 审批 / 插件 / 模型面板本身及加载/空状态逻辑不变。
+- **输入框与焦点**：移除输入框左侧装饰性 `/` 与 `.ai-composer-slash` 样式；发送栏改为中性 18px 圆角矩形，输入框 / 附件按钮 / 发送按钮在行内垂直居中。`.ai-composer:focus-within` 不再使用蓝色 accent 边框与 4px 蓝色外发光，改用中性深一号边框与 1px 柔和阴影；同时增加更高优先级的 `.ai-workspace .ai-composer-input:focus(-visible)` 规则覆盖通用 `.ai-workspace textarea:focus-visible { outline: 2px solid ... }`，鼠标点击消息框不再出现浏览器默认蓝色框。
+- **共享媒体弹窗**：回形针附件按钮现在打开 `MediaPickerModal`（标题「选择聊天附件」，多选，`accept=['image','document']`）；可选择媒体库已有素材或直接在弹窗内上传，确认为附件 chip。新增 `src/lib/ai-attachments.ts` 统一允许列表（PNG/JPEG/WebP/GIF/AVIF、PDF、Markdown；SVG/视频/音频/普通文本仍拒绝），由直接上传与媒体库选择共用；隐藏的 `<input type="file">` 已移除，粘贴与拖放仍保留。每条消息最多 6 个附件、重复选取自动去重。
+- **测试与验收**：新增 `tests/ai-attachments.test.ts`（3 项）覆盖允许类型、Windows Markdown MIME 兼容与拒绝媒体库不支持的 SVG/视频/音频/文本。生产构建预览（1440×1000、390×844）验证：Studio 页面切换菜单无「AI 生成」、无 `PageGeneratorPanel` 弹层；AI 卡片输入框无 `.ai-composer-slash` 与 `.ai-file-input`；点击输入框后 `outline` 为 `none`、外发光为中性淡阴影；桌面四个管理按钮均带文字标签，390px 隐藏标签且卡片无横向溢出；回形针打开「选择聊天附件」弹窗（未触发原生文件选择器），选择 PNG 后生成待发送 chip 并可移除；控制台无错误。
+
+## 24. 文章编辑器侧栏 TAB 与 Pilot 内嵌（2026-12-30）
+
+本节覆盖第 10、17 节中“右侧栏只有文章设置、Pilot 为 420px 浮层卡片”的描述；AI 代理、Diff Review、AcceptanceSaver、保存/发布与公开站读取边界均未改动。
+
+### 24.1 侧栏结构
+
+- 右侧栏改为 Studio 属性面板同款结构：顶部固定三段小标签（`30px` 高、`5px` 圆角、`8px 10px` 内边距、hairline 底边、`--admin-fill-tertiary` 激活态、等宽 10px 分区标题），分组为 **文章 / 翻译 / Pilot**。实测与 Studio 的 TAB 高度、圆角、字号、内边距、边框、分区内边距/间距/标题字体一致。
+- **文章** 展示摘要 / 归档 / 封面 / 展示；**翻译** 只展示语言版本与翻译设置；**Pilot** 展示文章助手。`EditorSettingsPanel` 通过 `panel: 'article' | 'translation'` 控制分区显示，保留原有数据与交互；设置内容区独立滚动，底部提示跟随内容末尾；TAB 选择写入 `sessionStorage`，侧栏展开状态继续写入 `localStorage`。
+- 侧栏 DOM 采用 `role=tablist` / `role=tab` / `role=tabpanel`，TAB 带 `aria-selected` 与 `aria-controls="editor-rail-panel"`；侧栏 `aria-label` 改为「文章侧边栏」。顶栏开关仍负责收起/展开整个侧栏，900px 以下仍为覆盖抽屉 + 遮罩。
+
+### 24.2 Pilot 内嵌
+
+- `EditorAiDock` 去掉固定浮层定位、420px 卡片宽高、圆角阴影、独立关闭按钮与「当前文章」工具条，改为 `display:flex` 全高填充 Pilot TAB（上下文头部 / 可滚动消息流 / 底部输入区）；继续复用后台 AI 工作区的样式类与 `--admin-*` Token。
+- 上下文头部左侧直接显示文章标题、右侧为新建对话图标，下方保持状态 / 字数 / 分类与标签及未保存提示，不显示版本号；空状态只保留快捷指令（不再渲染标题与说明段落）。选区 chip、模型选择、思考/工具轨迹、错误重试与 Diff Review（包括新建对话在待审核时锁定）均仍在同一面板内。
+- 格式工具栏的「Pilot」按钮已在后续第 27 节移除；入口只保留侧栏 Pilot TAB，选区 AI Rewrite / Ask AI 与快捷指令/发送会自动打开该 TAB。待审核 Diff 未处理完时仍禁用新建对话；接受/拒绝仍走 `EditorAcceptanceSaver` 与原有 store 动作。
+
+### 24.3 验证
+
+- 浏览器（Playwright-core + 系统 Chrome，1440×960 与 390×844，本地测试上游）：侧栏/响应式 10 项与 AI 流程 23 项通过。覆盖三段 TAB、TAB 几何与 Studio 对齐、文章/翻译显示范围、Pilot 无浮层并填充侧栏、侧栏与顶栏开合及 TAB 记忆、移动端抽屉与输入区可见、AI Rewrite 自动打开 Pilot、待审核卡片位于侧栏且不溢出、接受生成一个新版本、拒绝不改文档/不写库、新建对话锁定/解锁、输入框收发消息、刷新恢复 TAB；控制台错误与页面异常均为空。
+- 静态：`npm run typecheck` 0 errors / 14 hints；`npm run build` 通过；本次改动文件的 oxlint 0 errors，`tests/editor-ai-context.test.ts` 通过。
+- 顺带修复：`src/server/services/taxonomy-service.ts` 的 `updateCategory` / `updateTag` 补上 `async`，消除了 lint 错误与文章列表/编辑页在 dev 下的 500 阻塞。
+
+### 24.4 主要改动文件
+
+- 编辑器：`src/modules/editor/components/BlogEditor.tsx`、`EditorAiDock.tsx`、`EditorSettingsPanel.tsx`、`EditorToolbar.tsx`、`src/modules/editor/types/index.ts`
+- 样式：`src/styles/admin.css`（侧栏 TAB、面板滚动、设置分区/输入框对齐 Studio）、`src/styles/editor-ai.css`（移除浮层定位，改为侧栏全高面板）
+- 文档：`README.md`、`ARCHITECTURE.md`、`docs/admin-ui.md`、`docs/haklex-integration.md`、`docs/lumia-studio.md`
+
+## 25. 多语言关闭开关与语言导航继承（2026-12-30）
+
+### 25.1 主页自定义页面在其他语言不显示
+
+- 根因：`buildPublicSiteConfig` 在 `localeSettings.en/ja.navigation` 为空时回退 `LOCALIZED_SITE_DEFAULTS` 内置导航，导致默认语言自定义的页面入口（如「友情链接」→ `/pages/links`）在 `/en`、`/ja` 首页导航中消失；`focus` 同样丢失自定义 Logo/主题。
+- 修复：非默认语言未单独保存 `navigation`/`focus` 时继承全局自定义配置并把站内链接本地化（`/pages/links` → `/en/pages/links`）；显式保存的语言列表（含空数组）仍按原语义使用内置语言默认值；站点配置与语言覆盖的其余字段不变。
+- 测试：`tests/i18n.test.ts` 覆盖“继承全局自定义导航/主题”“内置默认仍可用”“显式空数组回退内置”三种情况。
+
+### 25.2 后台多语言总开关
+
+- `site_settings.multilingualEnabled`（默认 `true`）：`Settings → 多语言` 新增「启用多语言（English / 日本語）」复选框；关闭时隐藏语言编辑分组，仍保留开关本身与保存按钮。`AdminSiteSettingsService` 读写该键，`siteSettingsUpdateSchema` 严格校验布尔值。
+- 公开站：关闭后 `/en`、`/ja` 302 到无前缀路径；`PublicLayout` 只输出默认语言 canonical/hreflang 并隐藏语言切换器；`/api/blog/*` 忽略 `locale` 返回默认语言；RSS/sitemap 仅默认语言；已发布译文保留，重新开启恢复。
+- 后台：文章列表隐藏「按语言筛选」；文章编辑器侧栏隐藏「翻译」TAB；Studio 隐藏页面设置中的「语言版本」与新建页面的语言选择器（新建强制 `zh-CN`）；文章/页面 AI 翻译与复制译文入口在关闭时不可用，接口返回 `409 MULTILINGUAL_DISABLED`。
+- 服务端：`middleware`、公开 API、翻译任务与写接口统一使用 `src/server/services/multilingual.ts` 的判断；关闭期间 `enqueueAutoPostTranslations` 直接返回空数组，已有译文/任务记录不删除。
+- 验证：`tests/i18n.test.ts` 增加开关持久化、公开 locale 解析、写入拒绝与自动任务跳过用例；本地 dev 用管理员 API + 浏览器验证 19/19（含 `/en` 302、API 忽略 locale、sitemap、409、设置页/Studio 隐藏）与 UI 8/8（设置开关持久化、关闭后隐藏分组、Studio 隐藏语言版本与语言选择、恢复开启、无控制台错误）。
+
+## 26. Studio Pilot 侧栏与当前页作用域
+
+### 26.1 界面与入口
+
+- Studio 顶栏与画布不变；右侧属性面板标签改为 **页面 / 站点 / 组件 / Pilot**（`StudioPilotPanel`）。Pilot 常驻挂载但仅在选中该标签时显示，切换页面时按 `pageId` 重建，避免串页状态；标签仍写入 `lumia-studio-panel-tab-v1`。
+- 切到 Pilot 前先 flush 当前页未保存草稿；面板头部与编辑器 Pilot 一致：左侧为页面标题、右侧为 24px 新建对话图标按钮，已移除「当前页面」范围标签、独立工具条与空状态说明文案。`AiChat` 在 `embedded` 模式下通过 `hideToolbar` 可完全隐藏工具条，隐藏全局 Drafts/Approvals/Plugins/Providers 入口与历史侧栏，只保留对话与当前页操作；`emptyTitle`/`emptyDescription` 传入空串时不再渲染空状态容器。
+- `studio.astro` 移除 `AdminAiDock`，Studio 不再有右下角浮动 Pilot；全局后台页面仍使用 `AdminAiDock`。
+- `AiChat` 新增 `scopePageId`、`hideUtilities`、`hideToolbar`、自定义空状态标题/说明与 `onToolResult` 回调；当前页更新或发布成功后，Studio 重新加载当前页并刷新页面列表。
+
+### 26.2 服务端安全边界
+
+- `/api/ai/chat` 接收 `scopePageId`：仅 admin 可用；校验页面存在；续接会话时 `conversation.scopePageId` 必须与本次 scope 一致，否则返回 404。会话创建时写入 `conversations.scope_page_id`（迁移 `0014_conversation_page_scope.sql`）。
+- `buildAiStack({ allowedTools })` 通过 `ToolRegistry.filter()` 构建请求级注册表，真正移除非白名单工具，而不是只依赖 system prompt。Studio 白名单为 `get_current_page`、`update_current_page`、`publish_current_page`、`get_page_schema`、`search_media`、`get_media_info`。
+- 当前页工具使用服务端注入的 `ToolContext.scopePageId`，schema 不接收页面 id；`update_current_page` 仅写入草稿 revision，`publish_current_page` 为高风险管理员工具，必须经 ToolGuard 人工审批。无法通过 prompt 注入或参数伪造访问其他页面。
+- `/api/conversations?scopePageId=` 只返回该页面的会话；全局会话列表不返回 scoped 会话，两者不会混在一起。
+
+### 26.3 验证
+
+- 单元测试：`tests/ai-core.test.ts`、`tests/ai-workspace.test.ts` 覆盖工具注册/白名单、scope 不匹配拒绝、当前页更新与发布审批、站点设置 schema 与会话按页面隔离，共 18 项通过。
+- 浏览器验收（Playwright-core + 本地 Chrome、本地测试上游）：Studio 无 `.ai-dock`；Pilot 标签与面板正常；AI 修改当前页标题后生成新草稿 revision；scoped 会话不出现在全局历史；续接会话使用错误 scope 返回 404；发布当前页触发审批卡，批准后成功发布；验证后清理临时页面与会话。
+
+## 27. Pilot 极简对齐与文章转 Studio 页面（2026-12-30）
+
+本节覆盖第 24、26 节中“格式工具栏 Pilot 入口”和“当前页面 + 标题 / 新对话工具条”的旧描述；不改 AI 工具白名单、当前页作用域、Diff Review、发布审批与公开站读取边界。
+
+### 27.1 Pilot 对齐与精简
+
+- **编辑器**：移除格式工具栏末尾的 Pilot 按钮（`EditorToolbar` 不再依赖 AI 上下文，`.editor-formatbar-ai` / `.editor-ai-inline-trigger` / `EditorAiContextValue.aiPanelOpen` / `toggleAiPanel` 一并删除），入口只保留侧栏 Pilot TAB。选区 AI Rewrite / Ask AI 仍会调用 `openPilot` 展开侧栏并切到该 TAB。
+- **统一头部**：Studio Pilot 与文章编辑器的 Pilot 顶部使用相同几何：`10px 14px 11px` 内边距、hairline 底边、12px / 500 单行标题、24px 新建对话图标按钮。文章编辑器在标题行下方保留状态、未保存提示、字数与分类/标签；Studio 只显示当前页面标题。两侧都移除了「当前文章 / 当前页面」范围标签、独立工具条和空状态标题/说明。
+- **Studio**：`StudioPilotPanel` 不再渲染 `studio-pilot-scope` 与内嵌工具条，`AiChat` 新增 `hideToolbar`；空状态标题/说明传空串。`AiChat` 只在存在标题/说明/notice/error 时渲染 `.ai-empty`，不影响全局 `AdminAiDock`（默认标题/说明仍显示）。
+- **编辑器**：`EditorAiDock` 的空状态只保留快捷指令行（顶部对齐、去掉大标题与说明）；无可用模型时的「Pilot 尚未就绪」和 Provider 引导仍然保留。新建对话继续位于头部，存在待审核 Diff 时仍禁用。
+- **输入栏**：文章 Pilot 与 Studio Pilot 共用 `.ai-composer-dock` / `.ai-composer-inner` / `.ai-composer` / `.ai-composer-input` / `.ai-composer-meta` 规则。移除编辑器输入框左侧遗留的装饰性 `/`（`.ai-composer-slash`），并删除编辑器专属的选区 chip 高度/宽度与模型栏最大宽度覆盖，使圆角、内边距、输入起始位置、发送按钮和模型栏与 Studio 一致；选区 chip 也直接复用 `.ai-pending-attachments` / `.ai-pending-chip`。
+
+### 27.2 文章转换为 Studio 页面
+
+- **API**：新增管理员专用的 `POST /api/posts/:id/convert-to-page`（登录 + CSRF + 限流 20/分钟，审计 `post.convert_to_page`）。服务 `PostPageConversionService` 读取文章当前已保存修订，通过 `buildPageSchemaFromPost` 生成页面 Schema。
+- **映射**：页面标题取文章标题（最多 160 字符）；摘要（最多 600 字符）同时作为页面 `description` 与 `hero.subheading`；封面只在通过安全 URL 校验时写入 `hero.imageUrl`；正文 LiteXML 原样进入 `richText` 模块（`width: standard`、`spacing: normal`）。缺省会补一个空段落，页面 slug 从文章 slug 派生并自动去重。
+- **边界**：只创建新的页面草稿（`draft`, version 1），不修改原文章、不发布页面；重复转换会生成独立草稿。返回 `{ page, studioPath }`。
+- **入口**：管理员在文章侧栏「文章」TAB 底部的「转为页面」按钮触发；点击时先调用 `persistDraft` 保存未保存标题/正文/设置，再调用转换接口。独立编辑页成功后 `window.location.assign(studioPath)`；Studio 文章浮层通过 `onConvertedToPage` 回调关闭浮层、`loadPage` 载入新页面并刷新页面列表，不整页刷新 Studio。
+- **组件接线**：`BlogEditor` 新增 `canConvertToPage` / `onConvertedToPage` 属性；`edit.astro` 仅对 admin 开启，`StudioApp` 的文章浮层开启并传入回调。转换过程中保存状态显示「转换中…」，保存/发布/转换按钮一并禁用。
+
+### 27.3 验证
+
+- 单测：新增 `tests/post-page-conversion.test.ts` 4 项，覆盖 hero + richText 映射、标题/摘要上限、危险封面过滤、空正文回退、草稿版本、slug 去重、原文章不变与缺失文章拒绝；`tests/post-page-conversion.test.ts`、`tests/editor-ai-context.test.ts`、`tests/ai-workspace.test.ts` 共 14 项通过。
+- 浏览器（Playwright-core + 系统 Chrome，1440×960、390×844，本地测试上游）：28/28 项通过。覆盖格式工具栏无 Pilot 按钮、Pilot 仍为侧栏 TAB；两侧头部几何一致、无范围标签/独立工具条/空状态说明；Studio 空状态为空，Pilot 仍可收发消息且新建对话图标可清空会话；独立编辑页修改未保存标题后转换，标题先保存，页面为 draft 且包含 hero + richText，原文章保留；Studio 预览 iframe 打开文章浮层后转换，无整页刷新地关闭浮层并载入第二个新页面；移动端 Studio Pilot 无横向溢出，滚动到输入框可见；控制台错误与页面异常为空。全局 `AdminAiDock` 仍保留工具条与默认空状态，未受 `AiChat` 调整影响。
+- 静态：`npm run typecheck` 0 errors；`npm run lint` 0 warnings / 0 errors；`npm test` 37 个测试文件 / 281 项通过（含新增的 4 项转换单测）；`npm run build` 通过。
+
+### 27.4 主要改动文件
+
+- 编辑器：`src/modules/editor/components/{BlogEditor,EditorAiDock,EditorToolbar}.tsx`、`src/modules/editor/services/editor-document-service.ts`、`src/modules/editor/types/index.ts`、`src/pages/admin/posts/[id]/edit.astro`
+- Studio 与共享 AI：`src/components/studio/{StudioApp,StudioPilotPanel}.tsx`、`src/components/admin/AiChat.tsx`
+- 转换链路：`src/server/services/post-page-conversion-service.ts`、`src/pages/api/posts/[id]/convert-to-page.ts`、`tests/post-page-conversion.test.ts`
+- 样式：`src/styles/admin.css`、`src/styles/editor-ai.css`、`src/styles/studio.css`
+- 文档：`README.md`、`ARCHITECTURE.md`、`docs/admin-ui.md`、`docs/api.md`、`docs/haklex-integration.md`、`docs/lumia-studio.md`
+
+## 28. Pilot 管理工具条仅保留模型按钮（2026-12-30）
+
+### 28.1 界面调整
+
+- `AiUtilityPanels` 的工具条按钮由四个缩减为一个：只显示「模型」按钮（`providers`，标题「模型配置」）。完整管理面板代码不变；当前只有 `AdminAiDock` 卡片会渲染该工具条，因此所有后台页面右下角的 Pilot 卡片同步生效。
+- 草稿、审批、插件、模型面板仍挂载为 `document.body` 的 Portal，但只有模型面板可从工具条直接打开；草稿/审批/插件继续兼容既有 `?panel=drafts|approvals|plugins` 深链与 `/admin/providers` 等旧路由，避免破坏已有链接和审批相关跳转。
+- Studio Pilot 原本通过 `hideToolbar` / `hideUtilities` 隐藏工具条与站点级面板，本次不变。
+
+### 28.2 验证
+
+- `npm run typecheck`、`npm run lint`、`npm test`、`npm run build` 全部通过（37 个测试文件 / 281 项测试）。
+- 浏览器（Playwright-core + 系统 Chrome，本地管理员会话）：后台 `/admin` 右下角的 Pilot 卡片工具条只有一个「模型」按钮，点击后打开「模型配置」面板；390px 窄屏下按钮收起为图标且无横向溢出；旧 `?panel=approvals` 深链仍可打开审批面板；无控制台错误与页面异常。
+
+## 29. 多语言翻译界面优化与其他语言文档入口（2026-12-30）
+
+### 29.1 Studio「语言版本」
+
+- 语言版本头部改为显示当前语言与已关联数量（如 `简体中文 · 2/3`），已关联的同组译文仍直接点击切换。
+- 在译文组列表下方新增「其他语言页面」：列出其他语言、且不属于当前译文组的独立页面（含语言标记、标题、草稿/已发布/有修改状态）。点击后沿用 `openPage` 先 `flushPendingDraft()` 再打开页面，避免丢失当前草稿；列表按语言顺序与更新时间排序，最高 220px 滚动，避免长列表撑开属性面板。
+- 独立其他语言页面不会混入 `activeTranslationMap`，缺失语言仍可继续 AI 翻译/复制；打开的页面可以再通过同样的列表切回其他语言的独立页面。
+
+### 29.2 文章编辑器「翻译」TAB
+
+- 头部同样增加已关联语言数量（`简体中文 · 2/3`）。通过 `GET /api/posts?limit=200` 获取文章摘要，并复用共享筛选函数识别未关联当前译文组的独立其他语言文章，显示为「其他语言文章」列表（语言标记、标题、草稿/已发布，最高 220px 滚动）。
+- 列表项是真实链接，可直接跳到对应语言的编辑页面；当当前文章存在未保存修改时，阻止切换并在翻译 TAB 内提示「请先保存草稿，再切换到其他语言文章」，已关联译文链接同样受保护。
+- 译文组内已有关联文章与缺失语言 AI 翻译/复制、后台任务、翻译设置流程保持不变。
+
+### 29.3 共享筛选与 API
+
+- 新增 `src/lib/multilingual-docs.ts` 的 `selectOtherLanguageDocs()`：排除当前文档、当前语言、当前译文组（缺失译文组时回退文档 id），按语言顺序和更新时间排序；Studio 页面与文章编辑器共用。
+- `PostSummary` 增加可选 `locale` / `translationGroupId`；`PostRepository` 的 `listPublished` / `listAll` / `search` 摘要查询补充 `p.locale` 与 `p.translation_group_id`（旧行回退默认语言/自身 id），`GET /api/posts` 返回值保持向后兼容。
+
+### 29.4 验证
+
+- 单测：新增 `tests/multilingual-docs.test.ts` 4 项，覆盖独立其他语言文档筛选、跨语言来回切换、缺少译文组的旧数据回退，以及摘要返回 `locale` / `translationGroupId`。
+- 浏览器（Playwright-core + 系统 Chrome，1440×960，本地管理员与测试数据）：12/12 项通过。覆盖 Studio 头部计数、其他语言独立页面可见且可点击打开；文章翻译 TAB 头部计数、独立其他语言文章可见并排除当前译文组、未保存修改阻止跳转并显示提示、无未保存修改时可点击进入英文文章；页面列表高度受控、无控制台错误或页面异常。
+- 静态：`npm run typecheck` 0 errors；`npm run lint` 0 warnings / 0 errors；`npm test` 38 个测试文件 / 286 项通过；`npm run build` 通过。
+
+### 29.5 主要改动文件
+
+- 多语言入口：`src/components/studio/StudioApp.tsx`、`src/modules/editor/components/EditorSettingsPanel.tsx`、`src/lib/multilingual-docs.ts`
+- 数据与 API：`src/server/db/post-repository.ts`、`src/ai/types/tool.ts`
+- 样式：`src/styles/studio.css`、`src/styles/admin.css`
+- 测试：`tests/multilingual-docs.test.ts`
+- 文档：`README.md`、`docs/admin-ui.md`、`docs/api.md`、`docs/haklex-integration.md`、`docs/lumia-studio.md`

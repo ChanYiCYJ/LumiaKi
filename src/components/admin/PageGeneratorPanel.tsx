@@ -152,13 +152,13 @@ export default function PageGeneratorPanel({
     <section className="admin-create-panel">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-zinc-900">AI 生成页面草稿</h2>
-          <p className="mt-1 text-xs leading-5 text-zinc-500">通过服务端生成经过校验的页面 Schema，并直接保存为草稿页面。</p>
+          <h2 className="admin-section-title">AI 生成页面草稿</h2>
+          <p className="admin-section-description">生成结果经服务端校验后保存为草稿。</p>
         </div>
         {available.length > 0 && (
           <select
             aria-label="生成模型"
-            className="admin-input h-9 w-auto max-w-[270px] py-1.5 text-xs"
+            className="admin-input w-auto max-w-[270px]"
             disabled={running}
             onChange={(event) => setModelKey(event.target.value)}
             value={modelKey}
@@ -171,28 +171,28 @@ export default function PageGeneratorPanel({
         )}
       </div>
       {available.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <p className="admin-form-note mt-4">
           尚未配置可用模型。<a className="font-medium underline" href="/admin?panel=providers">前往 Provider 配置</a>
-        </div>
+        </p>
       ) : (
-        <form className="mt-4 space-y-4" onSubmit={submit}>
+        <form className="mt-4 grid gap-4" onSubmit={submit}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1.5">
+            <label className="grid gap-1.5">
               <span className="admin-label">页面标题</span>
               <input className="admin-input" maxLength={160} onChange={(event) => setTitle(event.target.value)} placeholder="例如：关于 Lumia" required value={title} />
             </label>
-            <div className="space-y-1.5">
+            <div className="grid gap-1.5">
               <span className="admin-label">包含的区块</span>
-              <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1.5 text-xs text-zinc-600">
+              <div className="flex flex-wrap gap-x-5 gap-y-2 pt-0.5">
                 {SECTION_OPTIONS.map((section) => (
-                  <label className="flex items-center gap-1.5" key={section.value}>
-                    <input checked={sections.includes(section.value)} onChange={() => toggleSection(section.value)} type="checkbox" />
+                  <label className="admin-checkbox-label" key={section.value}>
+                    <input checked={sections.includes(section.value)} className="admin-checkbox" onChange={() => toggleSection(section.value)} type="checkbox" />
                     {section.label}
                   </label>
                 ))}
               </div>
             </div>
-            <label className="space-y-1.5 sm:col-span-2">
+            <label className="grid gap-1.5 sm:col-span-2">
               <span className="admin-label">页面简介 / 生成要求</span>
               <textarea className="admin-input min-h-24 resize-y" maxLength={4000} onChange={(event) => setBrief(event.target.value)} placeholder="这个页面面向谁？希望传达什么？需要哪些重点？" required value={brief} />
             </label>
@@ -205,9 +205,13 @@ export default function PageGeneratorPanel({
           </div>
         </form>
       )}
-      {status && <p aria-live="polite" className="mt-3 text-xs text-zinc-500" role="status">{status}</p>}
-      {error && <p aria-live="assertive" className="mt-2 text-xs text-red-700" role="alert">{error}</p>}
-      {preview && <pre className="mt-3 max-h-56 overflow-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-[11px] leading-5 text-zinc-700">{preview}</pre>}
+      {status && <p aria-live="polite" className="admin-field-hint mt-3" role="status">{status}</p>}
+      {error && <p aria-live="assertive" className="admin-form-error mt-2" role="alert">{error}</p>}
+      {preview && (
+        <div className="mt-3">
+          <pre className="admin-code-block">{preview}</pre>
+        </div>
+      )}
     </section>
   );
 }

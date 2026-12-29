@@ -84,14 +84,14 @@ html.motion-js [data-page-transition] > .admin-content:has(.ai-workspace) {
   justify-content: center;
   gap: 6px;
   width: 100%;
-  height: 36px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 10px;
   border: 1px solid var(--admin-border);
-  border-radius: 10px;
+  border-radius: var(--admin-radius-md);
   background: var(--admin-surface);
   color: var(--admin-ink);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1;
   cursor: pointer;
   transition:
@@ -101,8 +101,8 @@ html.motion-js [data-page-transition] > .admin-content:has(.ai-workspace) {
 }
 
 .ai-new-button:hover:not(:disabled) {
-  border-color: color-mix(in oklab, var(--admin-border) 60%, var(--admin-ink));
-  background: var(--admin-fill-tertiary);
+  border-color: var(--admin-border);
+  background: var(--admin-fill-secondary);
 }
 
 .ai-new-button:disabled {
@@ -114,11 +114,11 @@ html.motion-js [data-page-transition] > .admin-content:has(.ai-workspace) {
   display: none;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--admin-radius-md);
   background: transparent;
   color: var(--admin-muted);
   cursor: pointer;
@@ -133,10 +133,10 @@ html.motion-js [data-page-transition] > .admin-content:has(.ai-workspace) {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
+  height: 32px;
   padding: 0 9px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--admin-radius-md);
   background: var(--admin-fill-tertiary);
   color: var(--admin-muted);
   transition:
@@ -232,7 +232,7 @@ html.motion-js [data-page-transition] > .admin-content:has(.ai-workspace) {
   align-items: center;
   min-width: 0;
   padding-right: 3px;
-  border-radius: 10px;
+  border-radius: var(--admin-radius-md);
   color: var(--admin-ink-secondary);
   transition:
     background-color var(--admin-duration-fast) var(--admin-ease),
@@ -271,7 +271,7 @@ html.motion-js [data-page-transition] > .admin-content:has(.ai-workspace) {
   gap: 2px;
   padding: 8px 8px 8px 11px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--admin-radius-md);
   background: transparent;
   color: inherit;
   text-align: left;
@@ -337,7 +337,7 @@ html.motion-js [data-page-transition] > .admin-content:has(.ai-workspace) {
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--admin-radius-md);
   background: transparent;
   color: var(--admin-faint);
   cursor: pointer;
@@ -373,7 +373,7 @@ html.motion-js [data-page-transition] > .admin-content:has(.ai-workspace) {
   width: 132px;
   padding: 4px;
   border: 1px solid var(--admin-border-subtle);
-  border-radius: 10px;
+  border-radius: var(--admin-radius-lg);
   background: var(--admin-surface);
   box-shadow: var(--admin-shadow-menu);
 }
@@ -482,7 +482,7 @@ html.motion-js [data-page-transition] > .admin-content:has(.ai-workspace) {
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--admin-radius-md);
   background: transparent;
   color: var(--admin-muted);
   cursor: pointer;
@@ -683,7 +683,8 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px 2px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--admin-border-subtle);
   background: var(--admin-surface);
 }
 
@@ -708,7 +709,7 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   gap: 1px;
   padding: 2px;
   border: 1px solid var(--admin-border-subtle);
-  border-radius: 999px;
+  border-radius: var(--admin-radius-md);
   background: var(--admin-fill-tertiary);
 }
 
@@ -717,13 +718,18 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
+  gap: 4px;
+  width: auto;
+  min-width: 28px;
   height: 28px;
-  padding: 0;
+  padding: 0 7px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--admin-radius-sm);
   background: transparent;
   color: var(--admin-muted);
+  font-family: var(--admin-font-sans);
+  font-size: 11px;
+  font-weight: 500;
   line-height: 1;
   cursor: pointer;
   transition:
@@ -740,9 +746,12 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 .ai-utility-button.is-active {
   background: var(--admin-surface);
   color: var(--admin-ink);
-  box-shadow:
-    0 1px 2px rgb(15 23 42 / 0.08),
-    0 0 0 1px var(--admin-border-subtle);
+  box-shadow: inset 0 0 0 1px var(--admin-border-subtle);
+}
+
+.ai-utility-button-label {
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .ai-embedded-toolbar .ai-utility-buttons {
@@ -750,9 +759,12 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 }
 
 .ai-embedded-toolbar .ai-utility-button {
-  width: 26px;
+  width: auto;
+  min-width: 26px;
   height: 25px;
-  padding: 0;
+  padding: 0 6px;
+  gap: 4px;
+  font-size: 11px;
 }
 
 .ai-embedded-toolbar .ai-utility-button.is-active {
@@ -780,7 +792,7 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--admin-border-subtle);
-  border-radius: 14px;
+  border-radius: var(--admin-radius-lg);
   background: var(--admin-surface);
   box-shadow: var(--admin-shadow-modal);
   animation: ai-panel-in 160ms var(--admin-ease) both;
@@ -823,7 +835,7 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--admin-radius-md);
   background: transparent;
   color: var(--admin-muted);
   cursor: pointer;
@@ -892,9 +904,12 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 .ai-panel-section-title {
   margin: 16px 0 2px;
   color: var(--admin-muted);
-  font-size: 11px;
-  font-weight: 600;
+  font-family: var(--admin-font-mono);
+  font-size: 10px;
+  font-weight: 500;
   line-height: 1.4;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .ai-panel-list {
@@ -970,21 +985,25 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 }
 
 .ai-panel-pill {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
   margin-left: 4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--admin-fill-tertiary);
+  padding: 0 6px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  background: transparent;
   color: var(--admin-muted);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 500;
-  line-height: 1.5;
+  line-height: 1;
   vertical-align: middle;
   white-space: nowrap;
 }
 
 .ai-panel-pill.is-ok {
-  background: var(--admin-success-soft);
+  border-color: var(--admin-success-border);
+  background: transparent;
   color: var(--admin-success);
 }
 
@@ -1003,13 +1022,13 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   justify-content: center;
   gap: 4px;
   min-height: 26px;
-  padding: 3px 8px;
+  padding: 0 8px;
   border: 1px solid var(--admin-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--admin-radius-md);
   background: var(--admin-surface);
   color: var(--admin-ink-secondary);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 400;
   line-height: 1.2;
   text-decoration: none;
   white-space: nowrap;
@@ -1027,13 +1046,13 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 }
 
 .ai-panel-action--primary {
-  border-color: var(--admin-ink);
+  border-color: transparent;
   background: var(--admin-ink);
   color: var(--admin-surface);
 }
 
 .ai-panel-action--primary:hover:not(:disabled) {
-  border-color: color-mix(in oklab, var(--admin-ink) 82%, var(--admin-surface));
+  border-color: transparent;
   background: color-mix(in oklab, var(--admin-ink) 82%, var(--admin-surface));
   color: var(--admin-surface);
 }
@@ -1061,8 +1080,8 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   padding: 8px 9px;
   overflow: auto;
   border: 1px solid var(--admin-border-subtle);
-  border-radius: 8px;
-  background: var(--admin-bg);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface-subtle);
   color: var(--admin-ink-secondary);
   font-family: var(--admin-font-mono);
   font-size: 10.5px;
@@ -1111,14 +1130,15 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 .ai-provider-grid label > span,
 .ai-provider-model-grid label > span {
   color: var(--admin-muted);
-  font-size: 10.5px;
-  line-height: 1.4;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
 }
 
 .ai-provider-grid .ai-provider-hint {
   color: var(--admin-muted);
-  font-size: 10px;
-  line-height: 1.55;
+  font-size: 10.5px;
+  line-height: 1.6;
 }
 
 .ai-provider-wide {
@@ -1130,21 +1150,23 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 .ai-provider-model-grid input {
   width: 100%;
   height: 32px;
-  padding: 0 8px;
+  padding: 0 9px;
   border: 1px solid var(--admin-border);
-  border-radius: 8px;
+  border-radius: var(--admin-radius-md);
   outline: none;
   background: var(--admin-surface);
   color: var(--admin-ink);
-  font-size: 11.5px;
-  line-height: 1.3;
+  font-size: 12.5px;
+  line-height: 1.55;
 }
 
 .ai-provider-grid input:not([type='checkbox']):focus,
 .ai-provider-grid select:focus,
 .ai-provider-model-grid input:focus {
   border-color: var(--admin-accent);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--admin-accent) 10%, transparent);
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 1px;
+  box-shadow: none;
 }
 
 .ai-provider-grid input:not([type='checkbox']):disabled {
@@ -1159,23 +1181,30 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   gap: 6px;
   min-height: 32px;
   color: var(--admin-ink-secondary);
-  font-size: 11.5px;
+  font-size: 12.5px;
 }
 
 .ai-provider-models {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 0;
+  border-top: 1px solid var(--admin-border-subtle);
 }
 
 .ai-provider-model {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 8px;
-  border: 1px solid var(--admin-border-subtle);
-  border-radius: 10px;
-  background: var(--admin-bg);
+  gap: 8px;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--admin-border-subtle);
+  border-radius: 0;
+  background: transparent;
+}
+
+.ai-provider-model:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .ai-provider-model-head {
@@ -1221,6 +1250,212 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   font-family: var(--admin-font-mono);
   font-size: 10px;
   word-break: break-all;
+}
+
+.ai-provider-credential-status {
+  color: var(--admin-muted);
+}
+
+.ai-provider-key-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--admin-border-subtle);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface-subtle);
+}
+
+.ai-provider-key-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ai-provider-key-head h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--admin-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ai-provider-key-head .ai-provider-hint {
+  margin: 4px 0 0;
+  color: var(--admin-muted);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.ai-provider-key-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ai-provider-key-form label > span {
+  color: var(--admin-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.ai-provider-key-form input {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-md);
+  outline: none;
+  background: var(--admin-surface);
+  color: var(--admin-ink);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.ai-provider-key-form input:focus {
+  border-color: var(--admin-accent);
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+.ai-provider-key-form input:disabled {
+  background: var(--admin-fill-tertiary);
+  color: var(--admin-muted);
+}
+
+.ai-provider-key-form .ai-provider-hint {
+  margin: 0;
+  color: var(--admin-muted);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.ai-provider-key-form .ai-provider-form-actions {
+  flex-wrap: wrap;
+}
+
+/*
+ * The provider panel is shared with the compact AI dock. Inside Settings it
+ * must read as a normal settings group: standard form sizes, no nested cards,
+ * no duplicated introduction, and no faint low-contrast metadata.
+ */
+.admin-settings-panel .ai-panel-content {
+  gap: 14px;
+}
+
+.admin-settings-panel .ai-panel-toolbar {
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: 0;
+}
+
+.admin-settings-panel .ai-panel-toolbar p {
+  display: none;
+}
+
+.admin-settings-panel .ai-panel-icon-button {
+  width: 32px;
+  height: 32px;
+}
+
+.admin-settings-panel .ai-panel-state {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.admin-settings-panel .ai-panel-row {
+  padding: 14px 0;
+}
+
+.admin-settings-panel .ai-panel-row-title {
+  font-size: 13px;
+}
+
+.admin-settings-panel .ai-panel-row-title code {
+  color: var(--admin-muted);
+  font-size: 11px;
+}
+
+.admin-settings-panel .ai-panel-row-meta {
+  font-size: 12px;
+}
+
+.admin-settings-panel .ai-panel-row-sub {
+  color: var(--admin-muted);
+  font-size: 11.5px;
+}
+
+.admin-settings-panel .ai-panel-action {
+  min-height: 30px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+
+.admin-settings-panel .ai-provider-form {
+  gap: 14px;
+}
+
+.admin-settings-panel .ai-provider-form-head h3,
+.admin-settings-panel .ai-provider-models-head h4 {
+  font-size: 13px;
+}
+
+.admin-settings-panel .ai-provider-grid {
+  gap: 14px 12px;
+}
+
+.admin-settings-panel .ai-provider-grid label > span,
+.admin-settings-panel .ai-provider-model-grid label > span {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.admin-settings-panel .ai-provider-grid input:not([type='checkbox']),
+.admin-settings-panel .ai-provider-grid select,
+.admin-settings-panel .ai-provider-model-grid input {
+  height: 32px;
+  padding: 0 9px;
+  font-size: 12.5px;
+}
+
+.admin-settings-panel .ai-provider-grid input:not([type='checkbox']):focus,
+.admin-settings-panel .ai-provider-grid select:focus,
+.admin-settings-panel .ai-provider-model-grid input:focus {
+  border-color: var(--admin-accent);
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+.admin-settings-panel .ai-provider-grid .ai-provider-check {
+  min-height: 32px;
+  font-size: 12.5px;
+}
+
+.admin-settings-panel .ai-provider-grid .ai-provider-hint {
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.admin-settings-panel .ai-provider-model-head {
+  font-size: 12px;
+}
+
+.admin-settings-panel .ai-provider-model-flags {
+  gap: 14px;
+  font-size: 12px;
+}
+
+.admin-settings-panel .ai-provider-form-actions .ai-panel-action {
+  min-height: 34px;
+  padding: 7px 12px;
+  font-size: 13px;
 }
 
 @keyframes ai-panel-in {
@@ -1450,8 +1685,8 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   margin: 14px 0;
   overflow: hidden;
   border: 1px solid var(--admin-border-subtle);
-  border-radius: 12px;
-  background: var(--admin-bg);
+  border-radius: var(--admin-radius-lg);
+  background: var(--admin-surface-subtle);
 }
 
 .ai-code-head {
@@ -1509,7 +1744,7 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   margin: 14px 0;
   overflow-x: auto;
   border: 1px solid var(--admin-border-subtle);
-  border-radius: 10px;
+  border-radius: var(--admin-radius-md);
 }
 
 .ai-md-table-wrap table {
@@ -1550,8 +1785,8 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   max-height: 360px;
   margin: 8px 0;
   border: 1px solid var(--admin-border-subtle);
-  border-radius: 10px;
-  background: var(--admin-bg);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface-subtle);
   object-fit: contain;
 }
 
@@ -1617,7 +1852,7 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   max-width: 270px;
   padding: 7px 10px;
   border: 1px solid var(--admin-border-subtle);
-  border-radius: 10px;
+  border-radius: var(--admin-radius-md);
   background: var(--admin-surface);
   color: var(--admin-ink-secondary);
   text-decoration: none;
@@ -1634,8 +1869,8 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 .ai-attachment--image {
   padding: 0;
   overflow: hidden;
-  border-radius: 12px;
-  background: var(--admin-bg);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface-subtle);
 }
 
 .ai-attachment--image img {
@@ -1776,14 +2011,16 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 .ai-approval {
   margin: 2px 0 26px;
   padding: 13px 15px;
-  border: 1px solid var(--admin-warning-border);
-  border-radius: 13px;
-  background: color-mix(in oklab, var(--admin-warning-soft) 82%, var(--admin-surface));
+  border: 1px solid var(--admin-border-subtle);
+  border-left: 2px solid var(--admin-warning);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface);
 }
 
 .ai-approval--approved {
-  border-color: var(--admin-success-border);
-  background: color-mix(in oklab, var(--admin-success-soft) 78%, var(--admin-surface));
+  border-color: var(--admin-border-subtle);
+  border-left-color: var(--admin-success);
+  background: var(--admin-surface);
 }
 
 .ai-approval-head {
@@ -1803,7 +2040,7 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 .ai-approval-title {
   margin: 7px 0 0;
   color: var(--admin-ink);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.5;
 }
@@ -1833,8 +2070,8 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   padding: 9px 10px;
   overflow: auto;
   border: 1px solid var(--admin-border-subtle);
-  border-radius: 8px;
-  background: color-mix(in oklab, var(--admin-surface) 86%, transparent);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface-subtle);
   color: var(--admin-ink-secondary);
   font-family: var(--admin-font-mono);
   font-size: 10.75px;
@@ -1955,14 +2192,14 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 .ai-composer {
   position: relative;
   display: flex;
-  align-items: flex-end;
-  gap: 7px;
-  min-height: 58px;
-  padding: 10px 10px 10px 15px;
+  align-items: center;
+  gap: 6px;
+  min-height: 54px;
+  padding: 8px 8px 8px 14px;
   border: 1px solid var(--admin-border);
-  border-radius: 29px;
+  border-radius: 18px;
   background: var(--admin-surface);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.03);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.035);
   transition:
     border-color var(--admin-duration-fast) var(--admin-ease),
     box-shadow var(--admin-duration-fast) var(--admin-ease),
@@ -1970,32 +2207,17 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 }
 
 .ai-composer:hover {
-  border-color: color-mix(in oklab, var(--admin-border) 62%, var(--admin-ink));
+  border-color: color-mix(in oklab, var(--admin-border) 72%, var(--admin-ink));
 }
 
 .ai-composer:focus-within {
-  border-color: color-mix(in oklab, var(--admin-accent) 55%, var(--admin-border));
-  box-shadow:
-    0 0 0 4px color-mix(in oklab, var(--admin-accent) 9%, transparent),
-    0 1px 2px rgb(15 23 42 / 0.04);
+  border-color: color-mix(in oklab, var(--admin-border) 35%, var(--admin-ink));
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
 }
 
 .ai-composer.is-dragging {
   border-color: var(--admin-accent);
   background: color-mix(in oklab, var(--admin-accent-soft) 45%, var(--admin-surface));
-}
-
-.ai-composer-slash {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 26px;
-  height: 36px;
-  color: var(--admin-faint);
-  font-family: var(--admin-font-mono);
-  font-size: 17px;
-  line-height: 1;
-  user-select: none;
 }
 
 .ai-composer-input {
@@ -2004,7 +2226,7 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   max-height: 184px;
   flex: 1;
   align-self: center;
-  padding: 4px 4px;
+  padding: 2px;
   overflow-y: auto;
   border: 0;
   outline: none;
@@ -2015,10 +2237,6 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   line-height: 1.65;
   resize: none;
   scrollbar-width: none;
-}
-
-.ai-file-input {
-  display: none;
 }
 
 .ai-composer-input::-webkit-scrollbar {
@@ -2036,6 +2254,12 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 
 .ai-composer-input:focus-visible {
   outline: none;
+}
+
+.ai-workspace .ai-composer-input:focus,
+.ai-workspace .ai-composer-input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .ai-attach-button {
@@ -2260,15 +2484,9 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   }
 
   .ai-composer {
-    min-height: 54px;
+    min-height: 52px;
     padding: 8px 8px 8px 12px;
-    border-radius: 26px;
-  }
-
-  .ai-composer-slash {
-    width: 22px;
-    height: 34px;
-    font-size: 16px;
+    border-radius: 18px;
   }
 
   .ai-composer-input {
@@ -2301,6 +2519,16 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   .ai-utility-button {
     width: 28px;
     padding: 0;
+  }
+
+  .ai-embedded-toolbar .ai-utility-button {
+    width: 26px;
+    min-width: 26px;
+    padding: 0;
+  }
+
+  .ai-utility-button-label {
+    display: none;
   }
 
   .ai-utility-panel {
@@ -2407,15 +2635,9 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 }
 
 .ai-workspace.is-embedded .ai-composer {
-  min-height: 48px;
-  padding: 6px 6px 6px 10px;
-  border-radius: 24px;
-}
-
-.ai-workspace.is-embedded .ai-composer-slash {
-  width: 18px;
-  height: 32px;
-  font-size: 15px;
+  min-height: 46px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 16px;
 }
 
 .ai-workspace.is-embedded .ai-composer-input {
@@ -2506,47 +2728,38 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 }
 
 .ai-dock-pill {
-  --ai-dock-pill-shadow:
-    0 10px 24px -18px rgb(0 0 0 / 0.32),
-    0 1px 2px rgb(15 23 42 / 0.06);
-  --ai-dock-pill-shadow-hover:
-    0 12px 28px -18px rgb(0 0 0 / 0.36),
-    0 1px 2px rgb(15 23 42 / 0.08);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  height: 40px;
-  min-width: 40px;
-  padding: 0 14px 0 12px;
+  gap: 6px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 10px 0 8px;
   border: 1px solid var(--admin-border);
-  border-radius: 999px;
+  border-radius: var(--admin-radius-md);
   background: var(--admin-surface);
   color: var(--admin-ink);
-  font-family: var(--admin-font-sans);
-  font-size: 12.5px;
-  font-weight: 600;
+  font-family: var(--admin-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
   line-height: 1;
   white-space: nowrap;
-  box-shadow: var(--ai-dock-pill-shadow);
   cursor: pointer;
   transition:
     transform var(--admin-duration-fast) var(--admin-ease),
     background-color var(--admin-duration-fast) var(--admin-ease),
-    border-color var(--admin-duration-fast) var(--admin-ease),
-    box-shadow var(--admin-duration-fast) var(--admin-ease);
+    border-color var(--admin-duration-fast) var(--admin-ease);
 }
 
 .ai-dock-pill:hover {
-  border-color: color-mix(in oklab, var(--admin-border) 55%, var(--admin-ink) 45%);
-  background: color-mix(in oklab, var(--admin-surface) 92%, var(--admin-surface-muted));
-  transform: translate3d(0, -1px, 0);
-  box-shadow: var(--ai-dock-pill-shadow-hover);
+  border-color: var(--admin-border);
+  background: var(--admin-fill-secondary);
 }
 
 .ai-dock-pill[aria-expanded="true"] {
-  border-color: color-mix(in oklab, var(--admin-accent) 32%, var(--admin-border));
-  background: color-mix(in oklab, var(--admin-accent-soft) 70%, var(--admin-surface));
+  border-color: var(--admin-border);
+  background: var(--admin-fill-tertiary);
 }
 
 .ai-dock-pill:active {
@@ -2560,16 +2773,16 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 
 .ai-dock-pill svg {
   flex: none;
-  color: var(--admin-accent);
+  color: currentColor;
 }
 
 .ai-dock-pill-logo-frame {
   display: inline-flex;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--admin-radius-sm);
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--admin-ink) 14%, transparent);
   transition: box-shadow var(--admin-duration-fast) var(--admin-ease);
 }
@@ -2586,18 +2799,6 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   transition: filter var(--admin-duration-fast) var(--admin-ease);
 }
 
-[data-theme='dark'] .ai-dock-pill,
-[data-theme-mode='dark'] .ai-dock-pill,
-[data-admin-theme='dark'] .ai-dock-pill,
-.dark .ai-dock-pill {
-  --ai-dock-pill-shadow:
-    0 12px 28px -18px rgb(0 0 0 / 0.65),
-    0 1px 2px rgb(0 0 0 / 0.4);
-  --ai-dock-pill-shadow-hover:
-    0 14px 32px -18px rgb(0 0 0 / 0.72),
-    0 1px 2px rgb(0 0 0 / 0.45);
-}
-
 [data-theme='dark'] .ai-dock-pill-logo,
 [data-theme-mode='dark'] .ai-dock-pill-logo,
 [data-admin-theme='dark'] .ai-dock-pill-logo,
@@ -2606,16 +2807,6 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 }
 
 @media (prefers-color-scheme: dark) {
-  [data-theme='system'] .ai-dock-pill,
-  [data-theme-mode='system'] .ai-dock-pill {
-    --ai-dock-pill-shadow:
-      0 12px 28px -18px rgb(0 0 0 / 0.65),
-      0 1px 2px rgb(0 0 0 / 0.4);
-    --ai-dock-pill-shadow-hover:
-      0 14px 32px -18px rgb(0 0 0 / 0.72),
-      0 1px 2px rgb(0 0 0 / 0.45);
-  }
-
   [data-theme='system'] .ai-dock-pill-logo,
   [data-theme-mode='system'] .ai-dock-pill-logo {
     filter: invert(1);
@@ -2639,9 +2830,9 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   }
 
   .ai-dock-pill {
-    width: 42px;
-    height: 42px;
-    min-width: 42px;
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
     gap: 0;
     padding: 0;
   }

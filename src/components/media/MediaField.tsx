@@ -14,7 +14,6 @@ interface MediaFieldProps {
   variant?: 'default' | 'avatar' | 'compact';
   placeholder?: string;
   hint?: string;
-  emptyLabel?: string;
   fallbackText?: string;
   pickerTitle?: string;
   ariaLabel?: string;
@@ -55,7 +54,6 @@ export default function MediaField({
   variant = 'default',
   placeholder,
   hint,
-  emptyLabel = '尚未选择媒体',
   fallbackText = '?',
   pickerTitle,
   ariaLabel,
@@ -89,19 +87,11 @@ export default function MediaField({
       accept={pickerAccept}
       canWrite={canWrite}
       csrfToken={csrfToken}
-      description={
-        canWrite
-          ? '从媒体库选择，或直接上传新图片；上传后会自动选中并填入当前字段。'
-          : '浏览并选择媒体库中的已有素材。'
-      }
       initialSelectedIds={initialId ? [initialId] : undefined}
       onClose={() => setOpen(false)}
       onConfirm={handleConfirm}
       open={open}
-      title={
-        pickerTitle ??
-        `选择${pickerAccept.map((item) => MEDIA_KIND_LABELS[item]).join('/') || '媒体'}`
-      }
+      title={pickerTitle ?? '选择媒体'}
     />
   );
 
@@ -141,10 +131,8 @@ export default function MediaField({
               </button>
             ) : null}
           </div>
-          <label className="admin-field-label" htmlFor={inputId}>
-            头像地址（可选）
-          </label>
           <input
+            aria-label="头像地址（可选）"
             className="admin-input"
             disabled={busy}
             id={inputId}
@@ -155,12 +143,7 @@ export default function MediaField({
             type="text"
             value={value}
           />
-          <p className="admin-field-hint">
-            {trimmedHint ||
-              (canWrite
-                ? '可从媒体库选择或上传新图片（自动归入媒体库），也可填写站内路径 / http(s) 图片地址。'
-                : '可填写站内路径或 http(s) 图片地址，或请管理员协助设置。')}
-          </p>
+          {trimmedHint ? <p className="admin-field-hint">{trimmedHint}</p> : null}
         </div>
         {picker}
       </div>
@@ -194,11 +177,11 @@ export default function MediaField({
           value={value}
         />
         <button
-          aria-label={preview ? '从媒体库更换' : '从媒体库选择'}
-          className="admin-btn admin-btn--sm media-field__compact-btn"
+          aria-label={preview ? '更换媒体' : '选择媒体'}
+          className="admin-icon-btn media-field__compact-btn"
           disabled={disabled}
           onClick={() => setOpen(true)}
-          title="从媒体库选择"
+          title={preview ? '更换媒体' : '选择媒体'}
           type="button"
         >
           <AdminIcon name="image" size={13} />
@@ -248,7 +231,7 @@ export default function MediaField({
             type="button"
           >
             <AdminIcon name="image" size={13} />
-            从媒体库选择
+            选择媒体
           </button>
           {preview && clearable ? (
             <button
@@ -280,14 +263,7 @@ export default function MediaField({
             value={value}
           />
         ) : null}
-        <p className="admin-field-hint">
-          {trimmedHint ||
-            (preview
-              ? '已选择媒体；可重新从媒体库选择或替换地址。'
-              : canWrite
-                ? `${emptyLabel}。可打开媒体库搜索、上传或复用已有素材。`
-                : `${emptyLabel}。`)}
-        </p>
+        {trimmedHint ? <p className="admin-field-hint">{trimmedHint}</p> : null}
       </div>
       {picker}
     </div>

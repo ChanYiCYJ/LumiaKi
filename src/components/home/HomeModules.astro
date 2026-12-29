@@ -1,7 +1,6 @@
 ---
 import { RichArticleContent } from '@/components/article/RichArticleContent';
 import MediaGallery from '@/components/media/MediaGallery';
-import { MediaLightboxHost } from '@/components/media/ImageLightbox';
 import { SchemaChart } from '@/components/pages/SchemaChart';
 import {
   SchemaBookList,
@@ -11,14 +10,27 @@ import {
   SchemaMediaShowcase,
 } from '@/components/pages/SchemaLists';
 import { SchemaCallout, SchemaFaq, SchemaSteps } from '@/components/pages/SchemaContent';
+import GitalkComments from '@/components/comments/GitalkComments';
+import type { GitalkConfig } from '@/config/gitalk';
 import type { PageRenderModel, PageRenderSection } from '@/lib/page-schema';
 import '@/styles/home-modules.css';
 import { DEFAULT_LOCALE, LOCALE_META, type Locale } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   model: PageRenderModel | null;
   studio?: boolean;
   locale?: Locale;
+  /** Shared Gitalk config resolved server-side for the home path. */
+  commentsConfig?: GitalkConfig | null;
+  /** Request-time resolved theme, used for the first paint of rich content. */
+  initialTheme?: 'light' | 'dark';
+  /**
+   * Render only these schema section indices (in this order). The homepage
+   * uses it to interleave default blocks and regular modules while keeping the
+   * original `data-studio-module` index for the Studio bridge.
+   */
+  sectionIndices?: number[];
 }
 
 type ModuleSection = Extract<
@@ -35,11 +47,20 @@ type ModuleSection = Extract<
       | 'friendLinks'
       | 'cardList'
       | 'mediaGallery'
-      | 'mediaShowcase';
+      | 'mediaShowcase'
+      | 'comments';
   }
 >;
 
-const { model, studio = false, locale = Astro.locals.locale ?? DEFAULT_LOCALE } = Astro.props;
+const {
+  model,
+  studio = false,
+  locale = Astro.locals.locale ?? DEFAULT_LOCALE,
+  commentsConfig = null,
+  sectionIndices,
+  initialTheme = 'light',
+} = Astro.props;
+const t = getT(locale);
 
 function isModuleSection(section: PageRenderSection): section is ModuleSection {
   return (
@@ -53,17 +74,25 @@ function isModuleSection(section: PageRenderSection): section is ModuleSection {
     section.type === 'friendLinks' ||
     section.type === 'cardList' ||
     section.type === 'mediaGallery' ||
-    section.type === 'mediaShowcase'
+    section.type === 'mediaShowcase' ||
+    section.type === 'comments'
   );
 }
 
-const items = (model?.sections ?? []).flatMap((section, index) => {
-  if (!isModuleSection(section)) return [];
+const items = (sectionIndices ?? (model?.sections ?? []).map((_, index) => index)).flatMap((index) => {
+  const section = model?.sections[index];
+  if (!section || !isModuleSection(section)) return [];
   if ('visible' in section && section.visible === false) return [];
+  // Public homepages stay unchanged until Gitalk is fully configured.
+  if (section.type === 'comments' && !commentsConfig && !studio) return [];
   return [
     {
       section,
       index,
+      title:
+        section.type === 'comments'
+          ? section.title?.trim() || t('post.commentsTitle')
+          : section.title,
       spacing: section.spacing ?? 'normal',
       background: section.background ?? 'none',
       width: section.width ?? 'standard',
@@ -74,13 +103,12 @@ const items = (model?.sections ?? []).flatMap((section, index) => {
     },
   ];
 });
-const hasRichText = items.some(({ section }) => section.type === 'richText');
 ---
 
 {
   items.length > 0 && (
     <div class="home-modules" data-studio-home-modules>
-      {items.map(({ section, index, spacing, background, width, align, widthPercent, backgroundImage, moduleType }) => (
+      {items.map(({ section, index, title, spacing, background, width, align, widthPercent, backgroundImage, moduleType }) => (
         <section
           class:list={[
             'home-module',
@@ -101,10 +129,10 @@ const hasRichText = items.some(({ section }) => section.type === 'richText');
             .filter(Boolean)
             .join(';') || undefined}
         >
-          {section.title && (
+          {title && (
             <header class="home-module-head">
               {studio && <p class="meta-label">Module {String(index + 1).padStart(2, '0')}</p>}
-              <h2 class="home-module-title">{section.title}</h2>
+              <h2 class="home-module-title">{title}</h2>
             </header>
           )}
           <div class="home-module-content">
@@ -114,9 +142,10 @@ const hasRichText = items.some(({ section }) => section.type === 'richText');
               </div>
             ) : section.type === 'richText' ? (
               <RichArticleContent
-                client:visible
+                client:idle
+                followDocumentTheme
                 lang={LOCALE_META[locale].htmlLang}
-                theme="light"
+                theme={initialTheme}
                 value={section.lexicalState}
               />
             ) : section.type === 'mediaGallery' ? (
@@ -145,6 +174,21 @@ const hasRichText = items.some(({ section }) => section.type === 'richText');
               <SchemaBookList locale={locale} section={section} />
             ) : section.type === 'friendLinks' ? (
               <SchemaFriendLinks section={section} />
+            ) : section.type === 'comments' ? (
+              <>
+                {(section.description?.trim() || t('post.commentsNote')) && (
+                  <p class="home-module-desc">
+                    {section.description?.trim() || t('post.commentsNote')}
+                  </p>
+                )}
+                {commentsConfig ? (
+                  <GitalkComments client:load config={commentsConfig} locale={locale} />
+                ) : (
+                  <p class="home-module-desc" role="note">
+                    评论区尚未配置或未启用。请在后台 Settings → 评论 中完成 Gitalk 配置并启用，公开页面才会显示评论。
+                  </p>
+                )}
+              </>
             ) : (
               <SchemaCardList locale={locale} section={section} />
             )}
@@ -152,7 +196,6 @@ const hasRichText = items.some(({ section }) => section.type === 'richText');
           {section.type === 'chart' && section.caption && <p class="home-module-caption">{section.caption}</p>}
         </section>
       ))}
-      {hasRichText && <MediaLightboxHost client:load locale={locale} />}
     </div>
   )
 }

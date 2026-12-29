@@ -60,7 +60,10 @@ export async function buildPluginRuntime(repo: PluginRepository): Promise<Plugin
 }
 
 export class PluginService implements PluginServicePort {
-  constructor(private readonly registry: PluginRegistry) {}
+  constructor(
+    private readonly registry: PluginRegistry,
+    private readonly repo?: PluginRepository,
+  ) {}
 
   async listPlugins(): Promise<PluginInfoRecord[]> {
     return this.registry.registrations().map((registration) => ({
@@ -88,6 +91,21 @@ export class PluginService implements PluginServicePort {
       permissions: [...plugin.permissions],
       toolNames: plugin.tools.map((tool) => tool.name),
     };
+  }
+
+  async setEnabled(id: string, enabled: boolean): Promise<PluginInfoRecord | null> {
+    if (!this.repo) throw new Error('Plugin repository is required to change plugin state');
+    await setPluginEnabled(this.repo, id, enabled);
+    const runtime = await buildPluginRuntime(this.repo);
+    return new PluginService(runtime.pluginRegistry).getPlugin(id);
+  }
+
+  async registerDeclarative(
+    manifest: unknown,
+    actorId: string,
+  ): Promise<{ id: string; manifest: unknown }> {
+    if (!this.repo) throw new Error('Plugin repository is required to register plugins');
+    return registerDeclarativePlugin(this.repo, manifest, actorId);
   }
 }
 

@@ -7,6 +7,7 @@ import { PostRepository } from '@/server/db/post-repository';
 import { ContentService } from '@/server/services/content-service';
 import { recordAudit } from '@/server/services/audit-helper';
 import { agentPostBatchSchema } from '@/server/validation/agent';
+import { scheduleAutoPostTranslations } from '@/server/services/translation-job-service';
 
 export const POST: APIRoute = withAgentApi(
   { scope: null, rateLimit: { scope: 'agent:posts-batch', limit: 30, windowSeconds: 60 } },
@@ -19,6 +20,8 @@ export const POST: APIRoute = withAgentApi(
     const ids = [...new Set(input.ids)];
     const repo = new PostRepository(env.DB);
     const audit = new AuditRepository(env.DB);
+    const cf = (context.locals as { cfContext?: { waitUntil(promise: Promise<unknown>): void } })
+      .cfContext;
 
     if (input.action === 'delete') {
       const deleted = await repo.deletePosts(ids);
@@ -52,6 +55,14 @@ export const POST: APIRoute = withAgentApi(
           continue;
         }
         succeeded.push(id);
+        try {
+          await scheduleAutoPostTranslations(env, id, actor.user.id, cf);
+        } catch (error) {
+          console.error('[agent/posts/batch] translation scheduling failed', {
+            id,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
         await recordAudit(audit, {
           requestId: context.locals.requestId,
           actorId: actor.user.id,

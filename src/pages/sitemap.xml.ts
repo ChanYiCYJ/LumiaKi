@@ -4,6 +4,7 @@ import { getEnv } from '@/server/env';
 import { getDb } from '@/server/db';
 import { listPublishedTranslationRows } from '@/server/blog/repository';
 import { PageRepository } from '@/server/db/page-repository';
+import { getPublicSiteConfig } from '@/server/services/public-site-config';
 import {
   DEFAULT_LOCALE,
   LOCALES,
@@ -47,13 +48,15 @@ function renderUrl(entry: LocalizedEntry, entries: LocalizedEntry[], origin: str
 function groupEntries(
   rows: Array<{ translation_group_id: string; locale: Locale; slug: string; updated_at: string }>,
   toPath: (slug: string) => string,
+  forceDefaultLocale = false,
 ): LocalizedEntry[][] {
   const groups = new Map<string, LocalizedEntry[]>();
   for (const row of rows) {
     const list = groups.get(row.translation_group_id) ?? [];
+    const locale = forceDefaultLocale ? DEFAULT_LOCALE : row.locale;
     list.push({
-      locale: row.locale,
-      path: localizePath(toPath(row.slug), row.locale),
+      locale,
+      path: localizePath(toPath(row.slug), locale),
       lastmod: row.updated_at,
     });
     groups.set(row.translation_group_id, list);
@@ -64,10 +67,15 @@ function groupEntries(
 export const GET: APIRoute = async ({ url }) => {
   try {
     const origin = url.origin;
+    const multilingualEnabled = (await getPublicSiteConfig(getEnv(), DEFAULT_LOCALE))
+      .multilingualEnabled;
+    // With multilingual output disabled only the default-locale site exists;
+    // each translation group is represented by its original row.
+    const locales: readonly Locale[] = multilingualEnabled ? LOCALES : [DEFAULT_LOCALE];
     const staticRoutes = ['/', '/articles', '/categories', '/tags', '/archives', '/about'];
     const urls: string[] = [];
     for (const route of staticRoutes) {
-      const entries = LOCALES.map<LocalizedEntry>((locale) => ({
+      const entries = locales.map<LocalizedEntry>((locale) => ({
         locale,
         path: localizePath(route, locale),
         lastmod: null,
@@ -76,13 +84,25 @@ export const GET: APIRoute = async ({ url }) => {
     }
 
     const now = new Date().toISOString();
-    const postRows = await listPublishedTranslationRows(getDb(), now);
-    for (const entries of groupEntries(postRows, (slug) => `/posts/${slug}`)) {
+    const originalOnly = <T extends { is_original: boolean }>(rows: T[]): T[] =>
+      multilingualEnabled ? rows : rows.filter((row) => row.is_original);
+    const postRows = originalOnly(await listPublishedTranslationRows(getDb(), now));
+    for (const entries of groupEntries(
+      postRows,
+      (slug) => `/posts/${slug}`,
+      !multilingualEnabled,
+    )) {
       for (const entry of entries) urls.push(renderUrl(entry, entries, origin));
     }
 
-    const pageRows = await new PageRepository(getEnv().DB).listPublishedTranslationRows();
-    for (const entries of groupEntries(pageRows, (slug) => `/pages/${slug}`)) {
+    const pageRows = originalOnly(
+      await new PageRepository(getEnv().DB).listPublishedTranslationRows(),
+    );
+    for (const entries of groupEntries(
+      pageRows,
+      (slug) => `/pages/${slug}`,
+      !multilingualEnabled,
+    )) {
       for (const entry of entries) urls.push(renderUrl(entry, entries, origin));
     }
 

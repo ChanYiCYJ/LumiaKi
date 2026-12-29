@@ -1,11 +1,20 @@
 import type { PageRepository, PageRecordDb } from '../db/page-repository';
-import type { DocumentCodecPort, PageRecord, PageSchemaDocument, PageServicePort } from '@/ai/types/tool';
+import type {
+  DocumentCodecPort,
+  PageListSummary,
+  PageRecord,
+  PageSchemaDocument,
+  PageServicePort,
+} from '@/ai/types/tool';
 import {
   createPageSchemaSpec,
   pageSchemaDocumentSchema,
+  type PageSchemaDocument as StrictPageSchemaDocument,
 } from '@/ai/generators/schema-generator';
 import { BadRequestError } from '../http/errors';
 import type { Locale } from '@/i18n/config';
+import { resolvePageCreateSchema } from '../validation/page';
+import { HOME_MODULES_SLUG } from '@/config/home-modules';
 
 export function pageToRecord(page: PageRecordDb): PageRecord {
   return {
@@ -42,22 +51,68 @@ export class PageService implements PageServicePort {
     return createPageSchemaSpec();
   }
 
+  async listPages(limit = 100): Promise<PageListSummary[]> {
+    const pages = await this.pages.listAll(limit);
+    return pages.map((page) => ({
+      id: page.id,
+      title: page.title,
+      slug: page.slug,
+      status: page.status,
+      locale: page.locale,
+      updatedAt: page.updatedAt,
+    }));
+  }
+
   async getPage(id: string): Promise<PageRecord | null> {
     const page = await this.pages.getCurrentById(id);
     return page ? pageToRecord(page) : null;
   }
 
-  async validateSchema(schema: unknown): Promise<PageSchemaDocument> {
-    const parsed = pageSchemaDocumentSchema.safeParse(schema);
+  async validateSchema(
+    schema: unknown,
+    options: { allowEmptyHomePage?: boolean } = {},
+  ): Promise<PageSchemaDocument> {
+    let candidate = schema;
+    let syntheticHomeOrder = false;
+    if (
+      options.allowEmptyHomePage &&
+      schema &&
+      typeof schema === 'object' &&
+      !Array.isArray(schema)
+    ) {
+      const record = schema as Record<string, unknown>;
+      const hasOrder = Array.isArray(record.homeOrder) && record.homeOrder.length > 0;
+      if (Array.isArray(record.sections) && record.sections.length === 0 && !hasOrder) {
+        // The runtime already falls back to the site's default homepage layout
+        // when a page has no homeOrder. Give the schema a temporary order so
+        // the shared "at least one module" rule treats those default
+        // components as content, then restore the caller's original value.
+        candidate = {
+          ...record,
+          homeOrder: [{ id: 'profile', afterSection: 0 }],
+        };
+        syntheticHomeOrder = true;
+      }
+    }
+    const parsed = pageSchemaDocumentSchema.safeParse(candidate);
     if (!parsed.success) {
       throw new BadRequestError('页面 Schema 校验失败', parsed.error.issues);
     }
-    for (const section of parsed.data.sections) {
+    const data = parsed.data;
+    if (syntheticHomeOrder) {
+      const originalOrder = (schema as { homeOrder?: unknown }).homeOrder;
+      if (originalOrder === undefined) {
+        delete data.homeOrder;
+      } else if (Array.isArray(originalOrder)) {
+        data.homeOrder = [];
+      }
+    }
+    for (const section of data.sections) {
       if (section.type === 'richText') {
         await this.documents.validateLitexml(section.litexml);
       }
     }
-    return parsed.data;
+    return data;
   }
 
   async savePageDraft(input: {
@@ -68,7 +123,19 @@ export class PageService implements PageServicePort {
     schema: PageSchemaDocument;
     actorId: string;
   }): Promise<PageRecord> {
-    const schema = await this.validateSchema(input.schema);
+    const current = input.id ? await this.pages.getCurrentById(input.id) : null;
+    const pageSlug = current?.slug ?? (input.id ? undefined : input.slug);
+    const isHomepage = pageSlug === HOME_MODULES_SLUG;
+    const schema = await this.validateSchema(input.schema, {
+      allowEmptyHomePage: isHomepage,
+    });
+    if (schema.sections.length === 0) {
+      // Only the homepage may drop every schema section: its fixed default
+      // blocks still render as components. Other pages keep at least one.
+      if (!isHomepage) {
+        throw new BadRequestError('页面至少保留一个模块');
+      }
+    }
     const page = input.id
       ? await this.pages.createDraftRevision({
           pageId: input.id,
@@ -85,6 +152,30 @@ export class PageService implements PageServicePort {
         });
     if (!page) throw new BadRequestError('页面不存在');
     return pageToRecord(page);
+  }
+
+  async createPage(input: {
+    title: string;
+    slug?: string;
+    locale?: Locale;
+    template?: 'article' | 'guide' | 'about';
+    schema?: PageSchemaDocument;
+    actorId: string;
+  }): Promise<PageRecord> {
+    return this.savePageDraft({
+      title: input.title,
+      ...(input.slug ? { slug: input.slug } : {}),
+      ...(input.locale ? { locale: input.locale } : {}),
+      schema: resolvePageCreateSchema({
+        title: input.title,
+        ...(input.locale ? { locale: input.locale } : {}),
+        ...(input.template ? { template: input.template } : {}),
+        ...(input.schema
+          ? { schema: input.schema as unknown as StrictPageSchemaDocument }
+          : {}),
+      }),
+      actorId: input.actorId,
+    });
   }
 
   async getPagePreview(
@@ -159,11 +250,23 @@ export class PageService implements PageServicePort {
         translations: await this.getPublishedTranslationsForPage(target.id),
       };
     }
+    const groupId = source.translationGroupId ?? source.id;
+    const origin =
+      source.id === groupId ? source : await this.pages.getPublishedById(groupId);
+    const fallbackPage = origin ?? source;
+    if (fallbackPage.id !== source.id && fallbackPage.slug !== slug) {
+      return {
+        page: fallbackPage,
+        fallbackLocale: fallbackPage.locale,
+        redirectSlug: fallbackPage.slug,
+        translations: await this.getPublishedTranslationsForPage(fallbackPage.id),
+      };
+    }
     return {
-      page: source,
-      fallbackLocale: source.locale,
+      page: fallbackPage,
+      fallbackLocale: fallbackPage.locale !== requestedLocale ? fallbackPage.locale : null,
       redirectSlug: null,
-      translations: await this.getPublishedTranslationsForPage(source.id),
+      translations: await this.getPublishedTranslationsForPage(fallbackPage.id),
     };
   }
 
@@ -185,6 +288,11 @@ export class PageService implements PageServicePort {
 
   async updatePageSlug(id: string, slug: string): Promise<PageRecordDb | null> {
     return this.pages.updateSlug(id, slug);
+  }
+
+  async setPageSlug(id: string, slug: string): Promise<PageRecord | null> {
+    const page = await this.updatePageSlug(id, slug);
+    return page ? pageToRecord(page) : null;
   }
 
   async deletePage(id: string): Promise<boolean> {

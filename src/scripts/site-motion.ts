@@ -6,19 +6,9 @@
  * in `initPage()` and torn down before the next swap, so event listeners never
  * stack up and rapid navigation cannot leave orphaned observers behind.
  */
-import { animate } from 'motion/mini';
 import { MOTION } from '@/config/motion';
 
 type Cleanup = () => void;
-type AnimationControl = { stop(): void; finished: Promise<unknown> };
-
-interface MotionPreparationEvent extends Event {
-  loader: () => Promise<void>;
-  newDocument: Document;
-  signal: AbortSignal;
-  to: URL;
-  from: URL;
-}
 
 interface MotionSwapEvent extends Event {
   newDocument: Document;
@@ -42,7 +32,6 @@ let revealObserver: IntersectionObserver | null = null;
 let revealQueue: HTMLElement[] = [];
 let revealFrame = 0;
 let revealUnsupported = false;
-const activeAnimations = new Set<AnimationControl>();
 
 let pressed:
   | {
@@ -130,14 +119,6 @@ function teardownPage(): void {
   revealQueue = [];
   window.clearTimeout(hydrationRefreshTimer);
   hydrationRefreshTimer = 0;
-  for (const control of activeAnimations) {
-    try {
-      control.stop();
-    } catch {
-      // The old DOM may already be detached.
-    }
-  }
-  activeAnimations.clear();
   if (pressed) {
     pressed.down.cancel();
     pressed = null;
@@ -151,7 +132,6 @@ function initPage(): void {
   teardownPage();
   currentPageRoot = root;
   document.documentElement.classList.add('motion-js');
-  document.body.classList.remove('is-leaving');
 
   setupRevealObserver();
   setupNavIndicator();
@@ -163,41 +143,6 @@ function initPage(): void {
 }
 
 /* ── Global listeners (installed once) ───────────────────────────────────── */
-
-function prepareNavigation(event: Event): void {
-  if (prefersReducedMotion()) return;
-  const preparation = event as MotionPreparationEvent;
-  const sameUrl =
-    preparation.to.pathname === window.location.pathname &&
-    preparation.to.search === window.location.search;
-  if (sameUrl) return;
-
-  const originalLoader = preparation.loader;
-  preparation.loader = async function loadWithExitFade() {
-    await originalLoader();
-    if (preparation.defaultPrevented || preparation.signal?.aborted) return;
-    if (!preparation.newDocument) return;
-
-    const body = document.body;
-    body.classList.add('is-leaving');
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        preparation.signal?.removeEventListener('abort', onAbort);
-        resolve();
-      };
-      const onAbort = () => {
-        body.classList.remove('is-leaving');
-        finish();
-      };
-      const timer = window.setTimeout(finish, MOTION.duration.pageExit * 1000);
-      preparation.signal?.addEventListener('abort', onAbort, { once: true });
-    });
-  };
-}
 
 function prepareSwap(event: Event): void {
   const swap = event as MotionSwapEvent;
@@ -213,6 +158,12 @@ function prepareSwap(event: Event): void {
     nextHtml.classList.toggle('dark', currentTheme === 'dark');
     nextHtml.style.colorScheme = currentTheme;
   }
+  // Initial-load intros belong only to the first document. A ClientRouter
+  // navigation gets its visual continuity from Astro's native View Transition,
+  // so replaying every hero/header intro after the swap would make the
+  // destination look like a second, slower page load.
+  document.documentElement.classList.remove('motion-entering');
+  nextHtml.classList.remove('motion-entering');
   const currentThemeMode = document.documentElement.dataset.themeMode;
   if (
     currentThemeMode === 'light' ||
@@ -221,17 +172,13 @@ function prepareSwap(event: Event): void {
   ) {
     nextHtml.dataset.themeMode = currentThemeMode;
   }
-  const nextRoot =
-    swap.newDocument.querySelector<HTMLElement>('[data-page-transition]') ??
-    swap.newDocument.querySelector<HTMLElement>('main');
-  if (nextRoot) nextRoot.setAttribute('data-motion-enter', '');
   teardownPage();
 }
 
 function afterSwap(): void {
-  // The replacement body does not carry the leaving class, but clear it from
-  // the live document in case a router fallback reuses the existing body.
-  document.body?.classList.remove('is-leaving');
+  // Astro can replace <html> attributes during a swap; enforce the one-time
+  // intro scope and the progressive-enhancement class on the live document.
+  document.documentElement.classList.remove('motion-entering');
   document.documentElement.classList.add('motion-js');
 }
 
@@ -465,7 +412,6 @@ function handlePointerRelease(): void {
 
 function installGlobalListeners(): void {
   document.addEventListener('astro:page-load', initPage);
-  document.addEventListener('astro:before-preparation', prepareNavigation);
   document.addEventListener('astro:before-swap', prepareSwap);
   document.addEventListener('astro:after-swap', afterSwap);
   document.addEventListener('click', handleDocumentClick);
@@ -476,41 +422,16 @@ function installGlobalListeners(): void {
   window.addEventListener('resize', scheduleScrollUpdate, { passive: true });
 }
 
-/* ── Scroll reveal (Motion) ──────────────────────────────────────────────── */
-
-function animKeyframes(distance: number): Record<string, number | number[]> {
-  return { opacity: [0, 1], y: [distance, 0] };
-}
+/* ── Scroll reveal ───────────────────────────────────────────────────────── */
 
 function revealElement(element: HTMLElement, delaySeconds: number): void {
-  const distance =
-    Number.parseFloat(window.getComputedStyle(element).getPropertyValue('--motion-rise')) ||
-    (element.classList.contains('motion-card') ? MOTION.distance.card : MOTION.distance.intro);
-  const control = animate(element, animKeyframes(distance), {
-    duration: MOTION.duration.reveal,
-    delay: delaySeconds,
-    ease: MOTION.ease.standard,
-  });
-  activeAnimations.add(control);
-  control.finished
-    .then(() => {
-      activeAnimations.delete(control);
-      if (!element.isConnected) return;
-      element.dataset.motionRevealed = 'true';
-      element.style.removeProperty('opacity');
-      element.style.removeProperty('transform');
-      // Motion writes its final keyframe values to inline style just after
-      // the finished promise settles. Clear them once more on the next frame
-      // so hover transforms declared in CSS are not permanently overridden.
-      window.requestAnimationFrame(() => {
-        if (!element.isConnected) return;
-        element.style.removeProperty('opacity');
-        element.style.removeProperty('transform');
-      });
-    })
-    .catch(() => {
-      activeAnimations.delete(control);
-    });
+  if (delaySeconds > 0) {
+    element.style.setProperty('--motion-reveal-delay', `${delaySeconds}s`);
+  }
+  // The reveal itself is a CSS opacity transition in motion.css. The script
+  // only coordinates viewport timing and group stagger, so no transform or
+  // composited text layer is created while the reader scrolls.
+  element.dataset.motionRevealed = 'true';
 }
 
 function flushRevealQueue(): void {
@@ -620,7 +541,6 @@ function prepareArticleBlocks(rich: HTMLElement): void {
     if (block.getBoundingClientRect().top <= fold) continue;
     block.dataset.motionReveal = '';
     block.dataset.motionGroup = 'article-content';
-    block.style.setProperty('--motion-rise', '8px');
     if (!block.hasAttribute('data-motion-stagger')) {
       block.setAttribute('data-motion-stagger', '45');
     }

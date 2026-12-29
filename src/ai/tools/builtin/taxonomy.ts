@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ToolDefinition } from '../../types/tool';
-import { defineTool, okResult } from '../tool-interface';
+import { defineTool, errorResult, okResult } from '../tool-interface';
 import { safeJson } from './shared';
 
 const listTaxonomy = defineTool({
@@ -109,6 +109,132 @@ const createTag = defineTool({
   },
 });
 
+const updateCategory = defineTool({
+  name: 'update_category',
+  label: '修改分类',
+  description:
+    'Update a category by id. Provide at least one of name, slug or description. Existing fields are preserved when omitted.',
+  pluginId: 'taxonomy',
+  inputSchema: z
+    .object({
+      categoryId: z.string().trim().min(1).max(80),
+      name: z.string().trim().min(1).max(80).optional(),
+      slug: z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+        .optional(),
+      description: z.string().trim().max(500).nullable().optional(),
+    })
+    .strict()
+    .refine(
+      (value) =>
+        value.name !== undefined ||
+        value.slug !== undefined ||
+        value.description !== undefined,
+      { message: '至少提供 name、slug 或 description' },
+    ),
+  risk: 'draft_write',
+  permissions: ['content:read', 'content:write'],
+  ui: { type: 'json', title: 'Updated category' },
+  execute: async (input, ctx) => {
+    const { categoryId, ...patch } = input;
+    const category = await ctx.services.taxonomy.updateCategory(categoryId, patch);
+    if (!category) return errorResult('CATEGORY_NOT_FOUND', `分类不存在: ${categoryId}`);
+    return okResult(
+      `Updated category "${category.name}" (id=${category.id}, slug=${category.slug}).`,
+      category,
+    );
+  },
+});
+
+const updateTag = defineTool({
+  name: 'update_tag',
+  label: '修改标签',
+  description:
+    'Update a tag by id. Provide at least one of name or slug. Existing values are preserved when omitted.',
+  pluginId: 'taxonomy',
+  inputSchema: z
+    .object({
+      tagId: z.string().trim().min(1).max(80),
+      name: z.string().trim().min(1).max(80).optional(),
+      slug: z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+        .optional(),
+    })
+    .strict()
+    .refine((value) => value.name !== undefined || value.slug !== undefined, {
+      message: '至少提供 name 或 slug',
+    }),
+  risk: 'draft_write',
+  permissions: ['content:read', 'content:write'],
+  ui: { type: 'json', title: 'Updated tag' },
+  execute: async (input, ctx) => {
+    const { tagId, ...patch } = input;
+    const tag = await ctx.services.taxonomy.updateTag(tagId, patch);
+    if (!tag) return errorResult('TAG_NOT_FOUND', `标签不存在: ${tagId}`);
+    return okResult(`Updated tag "${tag.name}" (id=${tag.id}, slug=${tag.slug}).`, tag);
+  },
+});
+
+const deleteCategory = defineTool({
+  name: 'delete_category',
+  label: '删除分类',
+  description:
+    'Delete a category by id. Posts keep their content and lose the category link. HIGH RISK and needs explicit human approval.',
+  pluginId: 'taxonomy',
+  inputSchema: z.object({ categoryId: z.string().trim().min(1).max(80) }).strict(),
+  risk: 'high_risk',
+  permissions: ['content:read', 'content:write', 'admin:manage'],
+  ui: { type: 'json', title: 'Deleted category' },
+  execute: async (input, ctx) => {
+    const existing = await ctx.services.taxonomy.getCategoryById(input.categoryId);
+    if (!existing) return errorResult('CATEGORY_NOT_FOUND', `分类不存在: ${input.categoryId}`);
+    const deleted = await ctx.services.taxonomy.deleteCategory(input.categoryId);
+    if (!deleted) return errorResult('CATEGORY_DELETE_FAILED', `无法删除分类: ${input.categoryId}`);
+    return okResult(`Deleted category "${existing.name}" (id=${existing.id}).`, {
+      deleted: true,
+      id: existing.id,
+    });
+  },
+});
+
+const deleteTag = defineTool({
+  name: 'delete_tag',
+  label: '删除标签',
+  description:
+    'Delete a tag by id and remove its post links. HIGH RISK and needs explicit human approval.',
+  pluginId: 'taxonomy',
+  inputSchema: z.object({ tagId: z.string().trim().min(1).max(80) }).strict(),
+  risk: 'high_risk',
+  permissions: ['content:read', 'content:write', 'admin:manage'],
+  ui: { type: 'json', title: 'Deleted tag' },
+  execute: async (input, ctx) => {
+    const existing = await ctx.services.taxonomy.getTagById(input.tagId);
+    if (!existing) return errorResult('TAG_NOT_FOUND', `标签不存在: ${input.tagId}`);
+    const deleted = await ctx.services.taxonomy.deleteTag(input.tagId);
+    if (!deleted) return errorResult('TAG_DELETE_FAILED', `无法删除标签: ${input.tagId}`);
+    return okResult(`Deleted tag "${existing.name}" (id=${existing.id}).`, {
+      deleted: true,
+      id: existing.id,
+    });
+  },
+});
+
 export function createTaxonomyTools(): ToolDefinition[] {
-  return [listTaxonomy, createCategory, createTag];
+  return [
+    listTaxonomy,
+    createCategory,
+    createTag,
+    updateCategory,
+    updateTag,
+    deleteCategory,
+    deleteTag,
+  ];
 }

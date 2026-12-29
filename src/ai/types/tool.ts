@@ -1,8 +1,14 @@
 import type { ZodType } from 'zod';
 import type { AgentPermission } from './agent';
-import type { PageSchemaSpec, PageSectionType } from '../generators/schema-generator';
+import type {
+  PageSchemaSpec,
+  PageSectionType,
+  PageTemplateId,
+} from '../generators/schema-generator';
 import type { Locale } from '@/i18n/config';
+import type { HomeDefaultModuleId, HomeModuleOrderItem } from '@/config/home-modules';
 import type { WebSearchPort } from './search';
+import type { AvailableModelInfo, ProviderInfo } from './provider';
 
 export const TOOL_PERMISSIONS = [
   'content:read',
@@ -15,6 +21,8 @@ export const TOOL_PERMISSIONS = [
   'site:write',
   'plugins:read',
   'plugins:manage',
+  'providers:manage',
+  'admin:manage',
   'approvals:decide',
   'web:search',
 ] as const;
@@ -56,6 +64,8 @@ export interface ToolContext {
   requestId: string;
   runId: string;
   conversationId?: string;
+  /** Studio page scope: only tools bound to this page may be executed. */
+  scopePageId?: string;
   toolCallId?: string;
   permission: AgentPermission;
   approvalId?: string;
@@ -93,6 +103,8 @@ export interface PostSummary {
   excerpt: string | null;
   updatedAt: string;
   publishedAt: string | null;
+  locale?: Locale;
+  translationGroupId?: string | null;
 }
 
 export interface PostDocumentRecord {
@@ -193,6 +205,10 @@ export interface PageSchemaDocument {
   title: string;
   description?: string;
   sections: PageSchemaSection[];
+  /** Optional per-page placement for the fixed homepage blocks. */
+  homeOrder?: HomeModuleOrderItem[];
+  /** Optional per-page hidden fixed homepage blocks. */
+  homeHidden?: HomeDefaultModuleId[];
 }
 
 export interface PageRecord {
@@ -207,16 +223,37 @@ export interface PageRecord {
   updatedAt: string;
 }
 
+export interface PageListSummary {
+  id: string;
+  title: string;
+  slug: string;
+  status: 'draft' | 'published';
+  locale?: Locale;
+  updatedAt: string;
+}
+
 export interface PageServicePort {
   getPageSchemaSpec(): Promise<PageSchemaSpec>;
+  listPages(limit?: number): Promise<PageListSummary[]>;
   getPage(id: string): Promise<PageRecord | null>;
   savePageDraft(input: {
     id?: string;
     title: string;
+    slug?: string;
     locale?: Locale;
     schema: PageSchemaDocument;
     actorId: string;
   }): Promise<PageRecord>;
+  createPage(input: {
+    title: string;
+    slug?: string;
+    locale?: Locale;
+    template?: PageTemplateId;
+    schema?: PageSchemaDocument;
+    actorId: string;
+  }): Promise<PageRecord>;
+  setPageSlug(id: string, slug: string): Promise<PageRecord | null>;
+  deletePage(id: string): Promise<boolean>;
   getPagePreview(id: string): Promise<{ pageId: string; previewPath: string; schema: PageSchemaDocument } | null>;
   /** Publish the current page revision. Always called behind a high-risk approval. */
   publishPage(id: string): Promise<PageRecord | null>;
@@ -250,6 +287,17 @@ export interface MediaServicePort {
     kind?: MediaRecordKind;
   }): Promise<MediaRecord[]>;
   getMedia(id: string): Promise<MediaRecord | null>;
+  updateMediaMetadata(
+    id: string,
+    input: {
+      filename?: string;
+      altText?: string | null;
+      description?: string | null;
+      category?: string;
+      tags?: string[];
+    },
+  ): Promise<MediaRecord | null>;
+  deleteMediaChecked(id: string, options?: { force?: boolean }): Promise<boolean>;
 }
 
 export interface SiteConfigPort {
@@ -282,6 +330,21 @@ export interface PluginInfoRecord {
 export interface PluginServicePort {
   listPlugins(): Promise<PluginInfoRecord[]>;
   getPlugin(id: string): Promise<PluginInfoRecord | null>;
+  setEnabled(id: string, enabled: boolean): Promise<PluginInfoRecord | null>;
+  registerDeclarative(
+    manifest: unknown,
+    actorId: string,
+  ): Promise<{ id: string; manifest: unknown }>;
+}
+
+export interface ProviderAdminPort {
+  listCatalog(): Promise<{
+    providers: ProviderInfo[];
+    models: AvailableModelInfo[];
+  }>;
+  getProviderInfo(id: string): Promise<ProviderInfo | null>;
+  upsertProvider(input: unknown): Promise<ProviderInfo>;
+  setEnabled(id: string, enabled: boolean): Promise<boolean>;
 }
 
 export interface TaxonomyCategory {
@@ -302,12 +365,24 @@ export interface TaxonomyTag {
 export interface TaxonomyServicePort {
   listCategories(): Promise<TaxonomyCategory[]>;
   listTags(): Promise<TaxonomyTag[]>;
+  getCategoryById(id: string): Promise<TaxonomyCategory | null>;
+  getTagById(id: string): Promise<TaxonomyTag | null>;
   createCategory(input: {
     name: string;
     slug?: string;
     description?: string | null;
   }): Promise<TaxonomyCategory>;
   createTag(input: { name: string; slug?: string }): Promise<TaxonomyTag>;
+  updateCategory(
+    id: string,
+    input: { name?: string; slug?: string; description?: string | null },
+  ): Promise<TaxonomyCategory | null>;
+  updateTag(
+    id: string,
+    input: { name?: string; slug?: string },
+  ): Promise<TaxonomyTag | null>;
+  deleteCategory(id: string): Promise<boolean>;
+  deleteTag(id: string): Promise<boolean>;
 }
 
 export interface BlogOverview {
@@ -387,6 +462,7 @@ export interface ToolServices {
   media: MediaServicePort;
   site: SiteConfigPort;
   plugins: PluginServicePort;
+  providers: ProviderAdminPort;
   taxonomy: TaxonomyServicePort;
   insights: ContentInsightsPort;
   articleGenerator: ArticleGenerationPort;

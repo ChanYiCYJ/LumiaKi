@@ -755,6 +755,20 @@ export class MediaService implements MediaServicePort {
     return row ? toMediaRecord(row) : null;
   }
 
+  async updateMediaMetadata(
+    id: string,
+    input: {
+      filename?: string;
+      altText?: string | null;
+      description?: string | null;
+      category?: string;
+      tags?: string[];
+    },
+  ): Promise<MediaRecord | null> {
+    const updated = await this.updateMetadata(id, input);
+    return updated ?? null;
+  }
+
   async uploadAsset(
     input: MediaUploadInput,
   ): Promise<{ media: MediaAsset; deduplicated: boolean }> {

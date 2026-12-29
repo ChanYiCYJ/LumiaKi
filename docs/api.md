@@ -50,16 +50,16 @@ Base URL：本地 `http://localhost:4321`，生产为 `SITE_URL`。所有 `/api/
 - `GET /api/posts?limit=100&q=&status=draft|published`
 - `GET /api/media?limit=60&offset=0&q=&kind=&category=&tag=`（默认 60，limit 1–200，返回 `{ media, total, facets }`）
 - 其它列表默认限制 50/100，详见各路由。
-- 多语言：公开 API 通过 `?locale=zh-CN|en|ja`（也接受 `zh`、`en-US`、`ja_JP` 等别名，缺省 `zh-CN`）选择语言，未知值回退默认语言。后台对象字段使用规范标签 `zh-CN` / `en` / `ja`。
+- 多语言：公开 API 通过 `?locale=zh-CN|en|ja`（也接受 `zh`、`en-US`、`ja_JP` 等别名，缺省 `zh-CN`）选择语言，未知值回退默认语言。后台对象字段使用规范标签 `zh-CN` / `en` / `ja`。`site_settings.multilingualEnabled=false` 时公开 HTML 的 `/en`、`/ja` 路由 302 回默认路径，所有 `/api/blog/*` 忽略 `locale` 并按 `zh-CN` 返回；翻译/重译与非默认 locale 写入接口返回 `409 MULTILINGUAL_DISABLED`。
 
 ## 2. 公开博客 API（匿名）
 
-这些路由位于 `src/pages/api/blog/`，由公开站服务直接读取 `published_revision_id`，不接受管理写入。所有公开路由支持可选 `?locale=`，只返回该语言已发布的内容，分类/标签名称使用该语言的译文并回退到基础名称。公开 JSON API 为**精确语言匹配**（目标语言未发布则 404）；公开文章/页面 **HTML 详情页**采用回退语义：目标语言有已发布译文则直接展示（slug 不同时 302），否则渲染源语言已发布内容并保持请求语言 UI，显示回退提示、`noindex` 与源语言 canonical，语言切换器仍列出全部语言（缺失译文语言链接回退到源 slug）；草稿/未来发布内容永远不会因回退被公开。
+这些路由位于 `src/pages/api/blog/`，由公开站服务直接读取 `published_revision_id`，不接受管理写入。所有公开路由支持可选 `?locale=`；每个翻译组只返回一条：请求语言的已发布译文（若是 AI 译文，其 `metadata.aiTranslation.sourceRevisionId` 必须等于原文当前已发布修订）→ 原文 → 默认语言 → 其他已发布译文。列表、首页、归档、搜索、分类/标签计数、RSS 与 JSON API 都使用同一回退语义，分类/标签名称使用请求语言的译文并回退基础名称。公开文章/页面详情：有已发布且未过期的目标语言译文时直接展示（slug 不同时 HTML 302 到目标 slug）；缺失或 AI 译文过期时渲染原文并保持请求语言界面，回退页设置 `noindex` 与原文 canonical，语言切换器仍列出全部语言（缺失/过期语言链接回退到源 slug，旧译文 slug 会 302 到原文 slug）。草稿、未来发布时间与未发布译文永远不会因回退被公开。
 
 | 方法与路径 | 参数 | 响应 |
 | --- | --- | --- |
 | `GET /api/blog/posts` | `page`（默认 1）、`pageSize`（默认 9，1–50）、`category`（slug）、`tag`（slug）、`q`（匹配该语言标题/摘要/分类/标签）、`sort=newest|oldest`、`locale?` | `PostListResult`：`items/total/page/pageSize/totalPages` |
-| `GET /api/blog/posts/:slug` | `locale?` | `{ article }`；仅该语言已发布文章（同一 slug 可存在于不同语言），否则 404 |
+| `GET /api/blog/posts/:slug` | `locale?` | `{ article, fallback, contentLocale, translations }`；目标语言没有可用译文时返回原文并设 `fallback: true`；仅当整组都没有已发布内容时 404 |
 | `GET /api/blog/search` | `q`、`locale?` | `{ query, terms, total, items }`；空查询返回空结果；最多 30 条 |
 | `GET /api/blog/categories` | `locale?` | `{ items }`（该语言分类名称/描述及已发布文章数量） |
 | `GET /api/blog/tags` | `locale?` | `{ items }`（该语言标签名称及已发布文章数量） |
@@ -91,16 +91,18 @@ bootstrap 成功后**不会自动登录**；需调用 login。后续账号由管
 
 | 方法与路径 | 角色 | 请求 | 响应/语义 |
 | --- | --- | --- | --- |
-| `GET /api/posts` | 任意登录；viewer 只见已发布 | `q?`, `status?`, `limit?`（1–200，默认 100） | `{ posts }` |
-| `POST /api/posts` | editor/admin | `{ title, slug?, locale?, lexicalState? | litexml?, metadata? }`，schema `strict` | 201 `{ post }`；`locale` 缺省 `zh-CN`；创建文章 + 首个 draft revision；两者至少一个可空文档即可，内容可后补 |
+| `GET /api/posts` | 任意登录；viewer 只见已发布 | `q?`, `status?`, `limit?`（1–200，默认 100） | `{ posts }`；摘要包含 `locale` 与 `translationGroupId`（旧行回退当前语言/自身 id），供文章编辑器「其他语言文章」列表区分当前译文组与独立文档 |
+| `POST /api/posts` | editor/admin | `{ title, slug?, locale?, lexicalState? | litexml?, metadata? }`，schema `strict` | 201 `{ post }`；`locale` 缺省 `zh-CN`；创建文章 + 首个 draft revision；两者至少一个可空文档即可，内容可后补；多语言关闭时非默认 `locale` 返回 `409 MULTILINGUAL_DISABLED` |
 | `GET /api/posts/:id` | 登录；viewer 不可见非发布文章 | — | `{ post }` 最新草稿修订（含当前/已发布 revision 标识与 taxonomy） |
 | `PUT /api/posts/:id` | editor/admin | `{ title?, lexicalState? | litexml?, metadata? }`（至少一项），`strict` | 200 `{ post }`；总是保存新的 **draft** 修订，`current_revision_id` 更新，不自动发布；已发布文章保留 `published_revision_id` |
 | `POST /api/posts/:id/publish` | admin | 无 | 200 `{ post }`；把最新修订设为 `published_revision_id`，要求标题和 LiteXML 非空；公开站立即读新发布修订。限流 30/分钟 |
+| `POST /api/posts/:id/convert-to-page` | admin + CSRF | 无 | 201 `{ page, studioPath }`；把文章**当前已保存修订**复制为新的 Studio 页面草稿：标题/摘要/安全封面写入 `hero`，正文 LiteXML 写入 `richText` 模块（`width: standard`），页 slug 从文章 slug 派生并自动去重；不修改原文章、不发布新页面；审计 `post.convert_to_page`，限流 20/分钟。Studio 文章浮层内使用 `studioPath` 的无刷新加载回调。 |
 | `GET /api/posts/:id/revisions` | 登录；viewer 不可见非发布文章 | — | `{ revisions }`（版本列表/元数据，仓库读取；不返回全文的裁剪语义由 repository 决定） |
 | `POST /api/posts/:id/translations` | editor/admin（viewer 403）+ CSRF | `{ locale: "zh-CN" \| "en" \| "ja" }`，`strict` | 创建/复用译文：若同组该语言已存在（含源文章本身语言）返回 200 `{ post, created: false }` 且不修改内容；否则复制源文章当前已保存修订（标题/正文/metadata/分类/标签）创建**独立草稿**，返回 201 `{ post, created: true }`。译文独立发布，不影响源语言；目标语言 slug 冲突时自动追加 `-2`、`-3`；审计 `post.create_translation` / `post.translation_exists`；限流 60/分钟 |
-| `POST /api/posts/:id/translate` | editor/admin（viewer 403）+ CSRF | `{ locale, providerId?, modelId?, optimize?, useSearch?, instructions?, searchQuery? }`，`strict` | 通过全局 AI Core 调用 `TranslationGenerator` 生成目标语言译文并创建**独立草稿**；成功后返回 201 `{ post, created: true, translation: { providerId, modelId, usage, warnings, search } }`。同语言 400、译文组已有目标语言 409、搜索不可用/格式校验失败按错误外壳返回（如 `SEARCH_NOT_CONFIGURED` / `TRANSLATION_FORMAT_ERROR`）；不自动发布；审计 `post.ai_translate`；限流 6/分钟 |
+| `GET /api/posts/:id/translate` | 登录 | `{ groupId, jobs }` | 最近 30 条翻译任务，含 `status`（`queued/running/completed/failed`）、`trigger`（`manual/source_published/retry`）、目标语言、源修订、目标文章/修订与失败原因。编辑器语言版本区据此展示后台翻译进度与失败信息。 |
+| `POST /api/posts/:id/translate` | editor/admin（viewer 403）+ CSRF | `{ locale, providerId?, modelId?, optimize?, useSearch?, instructions?, searchQuery?, retranslate? }`，`strict` | 以该文章所属翻译组的**原文**为源，通过全局 AI Core 翻译为独立草稿。目标语言缺失时返回 201 `{ post, created: true, retranslated: false, job }`；已有目标语言且 `retranslate` 非 true 时返回 409；显式 `retranslate: true` 时刷新已有译文草稿并返回 200 `{ post, created: false, retranslated: true, job }`。目标语言为原文语言时 400（永不覆盖原文）；整个过程不发布；审计 `post.ai_translate`；限流 6/分钟。 |
 
-写入使用 `title` 1–200 字符、LiteXML ≤200,000 字符；`lexicalState` 与 `litexml` 同时出现时由服务端文档输入规范化。所有写操作记录 `audit_logs`。译文可人工复制（`POST .../translations`），也可按需调用 AI Core 翻译（`POST .../translate`）生成目标语言草稿；AI 翻译不发布、不覆盖源语言，公开站只展示已发布的译文。
+写入使用 `title` 1–200 字符、LiteXML ≤200,000 字符；`lexicalState` 与 `litexml` 同时出现时由服务端文档输入规范化。所有写操作记录 `audit_logs`。译文可人工复制（`POST .../translations`），也可按需调用 AI Core 翻译（`POST .../translate`）生成目标语言草稿；AI 翻译不发布、不覆盖原文，公开站只展示已发布且未过期的译文。原文发布时（主发布接口、后台批量发布、Agent 发布接口）会自动为缺失目标语言创建首次翻译任务，并为已有 AI 译文但源修订已变化的语言创建刷新任务；人工维护的译文不会被自动任务改写。任务通过 `waitUntil` 在后台顺序执行，失败只记录在任务表中，不影响发布和公开站回退。
 
 ## 5. 页面（Schema 驱动）
 
@@ -156,12 +158,12 @@ bootstrap 成功后**不会自动登录**；需调用 login。后续账号由管
 }
 ```
 
-确切字段由 `pageSchemaDocumentSchema`（`src/ai/generators/schema-generator.ts`）决定：十三个 section 联合类型（`hero` / `richText` / `callout` / `steps` / `faq` / `chart` / `featureGrid` / `bookList` / `friendLinks` / `cardList` / `mediaGallery` / `mediaShowcase` / `cta`），全部 `strict()`；链接/图片仅允许站内路径、锚点或 http(s)（`javascript:`、协议相对 `//host`、`data:` 均拒绝），`richText` 的 LiteXML 服务端校验，`chart` 最多 12 行非负 `{ label, value }`。`callout`（`tone`: info/tip/warning/success，`body` 1–2000）、`steps`（1–12 步 `{ title, description }`）与 `faq`（1–20 条 `{ question, answer }`）用于规范化文章区块；`bookList` 含 1–24 本书 `{ title, author?, coverUrl?, url?, description?, tag?, rating?(0–5 整数) }`；`friendLinks` 含 1–32 项 `{ name, url(必填安全 URL), description?, avatarUrl? }`；`cardList` 含 1–24 张卡片 `{ title, description?, meta?, badge?, imageUrl?, href? }`；`mediaGallery` 含 1–24 项图片/视频/音频媒体（`type?`: image/video/audio、`src` 必填、`posterUrl?`、`mediaId?`、`title?`、`caption?`、`alt?`、`href?`、`width?`、`height?`），支持 `layout`（grid/masonry/strip）、`columns`（2–4）、`aspect`（auto/square/landscape/portrait/video）；`mediaShowcase` 含 1–24 项作品卡片（`title` 必填、`description?`、`badge?`、`meta?`、`mediaType?`、`src?`、`posterUrl?`、`href?`、`alt?`、`width?`、`height?`）。`hero` 支持可选 `backgroundImage`；`richText`、`callout`、`steps`、`faq`、`chart`、`featureGrid`、`bookList`、`friendLinks`、`cardList`、`mediaGallery`、`mediaShowcase` 支持可选布局字段 `background`（none/subtle/contrast）、`backgroundImage`、`spacing`（compact/normal/spacious）、`width`（narrow/standard/full）、`widthPercent`（整数 50–100，优先于 `width`）、`align`（left/center）、`visible`（false 时不渲染）。页面模板 `article` / `guide` / `about` 由 `createPageTemplateSchema()` 生成同样通过该 Schema 的草稿结构。请以该 Zod schema 为准。
+确切字段由 `pageSchemaDocumentSchema`（`src/ai/generators/schema-generator.ts`）决定：十三个 section 联合类型（`hero` / `richText` / `callout` / `steps` / `faq` / `chart` / `featureGrid` / `bookList` / `friendLinks` / `cardList` / `mediaGallery` / `mediaShowcase` / `cta`），全部 `strict()`；链接/图片仅允许站内路径、锚点或 http(s)（`javascript:`、协议相对 `//host`、`data:` 均拒绝），`richText` 的 LiteXML 服务端校验，`chart` 最多 12 行非负 `{ label, value }`。`callout`（`tone`: info/tip/warning/success，`body` 1–2000）、`steps`（1–12 步 `{ title, description }`）与 `faq`（1–20 条 `{ question, answer }`）用于规范化文章区块；`bookList` 含 1–24 本书 `{ title, author?, coverUrl?, url?, description?, tag?, rating?(0–5 整数) }`；`friendLinks` 含 1–32 项 `{ name, url(必填安全 URL), description?, avatarUrl? }`；`cardList` 含 1–24 张卡片 `{ title, description?, meta?, badge?, imageUrl?, href? }`；`mediaGallery` 含 1–24 项图片/视频/音频媒体（`type?`: image/video/audio、`src` 必填、`posterUrl?`、`mediaId?`、`title?`、`caption?`、`alt?`、`href?`、`width?`、`height?`），支持 `layout`（grid/masonry/strip）、`columns`（2–4）、`aspect`（auto/square/landscape/portrait/video）；`mediaShowcase` 含 1–24 项作品卡片（`title` 必填、`description?`、`badge?`、`meta?`、`mediaType?`、`src?`、`posterUrl?`、`href?`、`alt?`、`width?`、`height?`）。`hero` 支持可选 `backgroundImage`；`richText`、`callout`、`steps`、`faq`、`chart`、`featureGrid`、`bookList`、`friendLinks`、`cardList`、`mediaGallery`、`mediaShowcase` 支持可选布局字段 `background`（none/subtle/contrast）、`backgroundImage`、`spacing`（compact/normal/spacious）、`width`（narrow/standard/full）、`widthPercent`（整数 50–100，优先于 `width`）、`align`（left/center）、`visible`（false 时不渲染）。`home-modules` 首页页面另支持可选 `homeOrder`（每个默认组件 `{ id: profile|featured|latest|taxonomy, afterSection: 0–20 }`，唯一）与 `homeHidden`（被隐藏的默认组件 id 数组，唯一），用于与普通 section 交错排序和按语言隐藏默认组件；`sections` 至少保留一个模块，但首页在仍有默认组件时允许为空（普通页面保存空 `sections` 返回 400）。页面模板 `article` / `guide` / `about` 由 `createPageTemplateSchema()` 生成同样通过该 Schema 的草稿结构。请以该 Zod schema 为准。
 
 | 方法与路径 | 角色 | 请求 | 响应/语义 |
 | --- | --- | --- | --- |
 | `GET /api/pages` | 登录；viewer 只见已发布 | — | `{ pages }`（最多 100） |
-| `POST /api/pages` | editor/admin | `{ title, schema?, template?, slug?, locale? }` | 201 `{ page }`；`locale` 缺省 `zh-CN`；`schema` 与 `template`（`article`/`guide`/`about`）互斥，均省略时为单个空 richText 区块；`template` 生成对应语言的占位草稿；创建 draft revision |
+| `POST /api/pages` | editor/admin | `{ title, schema?, template?, slug?, locale? }` | 201 `{ page }`；`locale` 缺省 `zh-CN`；`schema` 与 `template`（`article`/`guide`/`about`）互斥，均省略时为单个空 richText 区块；`template` 生成对应语言的占位草稿；创建 draft revision；多语言关闭时非默认 `locale` 返回 `409 MULTILINGUAL_DISABLED` |
 | `GET /api/pages/:id` | 登录；viewer 不可见非发布页面 | — | `{ page }` |
 | `PUT /api/pages/:id` | editor/admin | `{ title?, schema? }`（至少一项） | 200 `{ page }`；保存新 draft revision，不发布 |
 | `POST /api/pages/:id/publish` | admin | 无 | 200 `{ page }`；发布最新修订；限流 30/分钟 |
@@ -219,12 +221,14 @@ bootstrap 成功后**不会自动登录**；需调用 login。后续账号由管
   "modelId": "可选",
   "postId": "可选，作为上下文",
   "pageId": "可选，作为上下文",
+  "scopePageId": "可选；仅 Studio Pilot 使用，必须是存在的页面 UUID 且仅 admin 可用",
   "approvalId": "可选，必须与原 conversationId 一起使用"
 }
 ```
 
 - `message` 0–60,000 字符；仅当 `attachments` 非空时允许空消息。附件引用必须是已存在的 `/api/media` 记录，服务端重新读取文件名、MIME、大小与 URL 并写入消息，不信任客户端提供的 URL。Markdown 附件（`text/markdown` 或 `.md`/`.markdown`）由服务端按字节范围读取后注入模型上下文：当前消息每个 16,000 字符、总计 32,000 字符；历史消息每个 4,000 字符、总计 8,000 字符；内容包裹在 `<untrusted_data source="attachment_markdown" filename="...">` 中并转义伪造标签，超限截断、超出预算省略并标注。`mode` 默认 `auto`；`permission` 默认非 viewer=write，viewer=read。
 - 未带 `conversationId` 时新建会话，标题取消息前 60 字符（纯附件消息标题为「附件对话」）。带 id 时必须是当前用户会话。
+- `scopePageId` 用于 Studio 右侧 Pilot 的当前页作用域：仅 admin 可传，页面必须存在；带 `conversationId` 时其 `scope_page_id` 必须与本次值一致，否则返回 404。服务端据此把会话写入 `conversations.scope_page_id`，并以请求级 `allowedTools` 将工具注册表收窄为 `get_current_page`、`update_current_page`、`publish_current_page`、`get_page_schema`、`search_media`、`get_media_info`，同时把页面 id 绑定到 `ToolContext.scopePageId`。这个参数不会接受其他页面的 id 来改变作用域。
 - 模型解析顺序：显式 `providerId/modelId`，否则第一个可用启用模型；无可用模型返回错误（明确说明需配置 Secret/Provider），不会伪造输出。
 - 响应为 SSE（`event:` 为事件类型，`data:` 为 `AgentEvent` JSON）。事件类型与 payload 见 [ai-core.md](ai-core.md#3-统一事件协议)；终态是 `agent_complete`（`status=completed|awaiting_approval|budget_exhausted`）或 `agent_error`/`agent_aborted`。心跳为 15s 注释帧。
 - 服务端在发出 `agent_complete` 前把 assistant 最终内容写入 `messages`；`agent_runs` 记录 queued/running/completed/awaiting_approval/aborted/error、usage/turns/toolCalls/approvalId。
@@ -274,30 +278,34 @@ bootstrap 成功后**不会自动登录**；需调用 login。后续账号由管
   "optimize": true,
   "useSearch": false,
   "instructions": "可选，≤2000 字符",
-  "searchQuery": "可选，≤500 字符；默认使用源标题"
+  "searchQuery": "可选，≤500 字符；默认使用源标题",
+  "retranslate": false
 }
 ```
 
-- 读取源内容当前修订；目标语言必须不同于源语言（400），译文组已存在目标语言版本时返回 409，不重复创建。
-- 通过 `buildAiStack` 与全局 `ModelGateway` 完成翻译/优化；`optimize` 默认 true（在保持事实与结构的前提下润色目标语言表达），`useSearch=true` 时通过 `SearchGateway` 调用 DeepSeek 官方搜索 API（`POST {baseUrl}/tools/search`，最多 5 条摘要）并把结果作为不可信参考块注入，搜索不可用/失败在模型调用前报错，搜索元数据 `{ providerId, providerName, query, resultCount }` 随响应返回。
-- 成功后创建目标语言**独立草稿**并写入译文，返回 201 `{ post|page, created: true, translation: { providerId, modelId, usage, warnings, search } }`；不发布、不覆盖源语言；审计 `post.ai_translate` / `page.ai_translate`。文章译文还会在当前修订 `metadata.aiTranslation` 写入 `{ sourcePostId, sourceLocale, providerId, modelId, translatedAt }`，公开文章页据此在正文开头标注「AI 翻译」。
+- 文章接口始终解析到翻译组的原文作为源（即使从某个译文页面发起）；目标语言必须不同于原文语言（400），不会写回原文行。页面接口仍读取页面当前修订，目标语言必须不同于源语言；已有目标语言时 409，不自动重译。
+- 通过全局 `ModelGateway` 完成翻译/优化；`optimize` 默认 true，`useSearch=true` 时通过 `SearchGateway` 调用 DeepSeek 官方搜索 API（`POST {baseUrl}/tools/search`，最多 5 条摘要）并把结果作为不可信参考块注入；`searchQuery` 随任务持久化，后台重跑使用同一搜索词，未提供时使用源标题。搜索不可用/失败与 Provider/格式错误按对应 `AiCoreError` 返回。
+- 成功后创建或更新目标语言**独立草稿**，不发布；审计 `post.ai_translate` / `page.ai_translate`。文章译文在当前修订 `metadata.aiTranslation` 写入 `{ sourcePostId, sourceLocale, sourceRevisionId, providerId, modelId, translatedAt }`；`sourceRevisionId` 与原文当前已发布修订不一致时公开读取将其视为过期并回退原文。公开文章页据此在正文开头标注「AI 翻译」。
+- 任务表 `translation_jobs`（`migrations/0012_translation_jobs.sql`、`0013_translation_job_search_query.sql`）持久化源文章/修订、目标语言、Provider/模型、触发方式、状态、尝试次数、目标文章/修订与错误；同一翻译组 + 目标语言 + 源修订只允许一个 `queued/running` 任务，重复排期复用现有任务，失败或完成后可再次手动重译。
 - 输出校验失败默认自动修复一次；最终失败返回 422 `TRANSLATION_FORMAT_ERROR`（`retryable: false`），Provider/搜索错误按对应 `AiCoreError` 返回。
 
 ## 8. 超时/预算、供应商和模型
 
 | 方法与路径 | 认证/角色 | 请求/响应 |
 | --- | --- | --- |
-| `GET /api/ai/providers` | admin | `{ providers }` 含 `id/name/kind/baseUrl/secretName/enabled/builtin/models/hasApiKey` 等**非密钥**信息；`hasApiKey` 表示 env 中 Secret 是否非空 |
+| `GET /api/ai/providers` | admin | `{ providers, keyStorage }`；Provider 含 `id/name/kind/baseUrl/secretName/enabled/builtin/models/hasApiKey/credentialSource/storedCredentialStatus` 等**非密钥**信息。`hasApiKey` 表示当前已有可用 Key（后台加密保存或 env Secret）；`keyStorage` 为 `{ available, reason? }` |
 | `POST /api/ai/providers` | admin + CSRF | upsert Provider（`id/name/kind/baseUrl/secretName/enabled/models`；每个 model 有 `id/label/contextWindow/maxOutputTokens/defaultTemperature/capabilities{streaming,tools,vision}/enabled`）。返回 `{ provider }`，不含密钥 |
+| `PUT /api/ai/providers/:id/credential` | admin + CSRF + 限流 | Body `{ apiKey }`（8–512 字符，strict）。用 Worker Secret `CREDENTIALS_ENCRYPTION_KEY` 加密后保存，返回 `{ provider }`；接口永不回显 Key；生产环境要求 HTTPS |
+| `DELETE /api/ai/providers/:id/credential` | admin + CSRF + 限流 | 删除该 Provider 后台保存的 Key，返回 `{ provider }`；如存在同名 Worker Secret 则继续生效 |
 
 Provider URL 规则（`normalizeBaseUrl`/`validateProviderBaseUrl`）：
 
 - 生产要求 HTTPS；
 - 拒绝 localhost、`.local/.internal`、内网/回环/链路本地/保留 IPv4 等 SSRF 风险地址；
 - 仅当 Worker env `ALLOW_INSECURE_PROVIDER_URLS=true`（只用于本地开发）才允许 `http://127.0.0.1` 等本地地址。
-- `secretName` 必须是 Worker Secret 名风格 `^[A-Z][A-Z0-9_]*$`；密钥值从 env 读取，不写 D1。
+- `secretName` 必须是 Worker Secret 名风格 `^[A-Z][A-Z0-9_]*$`。密钥值默认从 env 读取；可选的后台 Key 只以 AES-256-GCM 密文存入 `provider_credentials`，主密钥为 Worker Secret `CREDENTIALS_ENCRYPTION_KEY`。密文绑定 Provider ID、Base URL 与 Secret 名称，修改地址或名称后旧 Key 失效；明文永不写入 D1、日志、审计或响应。
 
-内置 Provider 预设（OpenAI/DeepSeek/Kimi/Qwen/GLM）及其 Secret 名称见 [ai-core.md](ai-core.md#5-provider--model-gateway) 和 `src/ai/providers/provider-registry.ts`。`POST /api/ai/providers` 的 upsert 可覆盖/创建自定义 `openai-compatible` Provider。DeepSeek 官方搜索复用启用的 `kind=deepseek` Provider 与其 `secretName`（默认 `DEEPSEEK_API_KEY`），可用性在 `GET /api/ai/models` 的 `search` 字段与翻译界面展示；搜索请求按成功调用计费（5 元/1000 次），仅显式开启 `useSearch` 或调用 `web_search` 时发生。
+内置 Provider 预设（OpenAI/DeepSeek/Kimi/Qwen/GLM）及其 Secret 名称见 [ai-core.md](ai-core.md#5-provider--model-gateway) 和 `src/ai/providers/provider-registry.ts`。`POST /api/ai/providers` 的 upsert 可覆盖/创建自定义 `openai-compatible` Provider。DeepSeek 官方搜索复用启用的 `kind=deepseek` Provider 及其可用 Key（后台加密保存优先，否则 Worker Secret，默认 `DEEPSEEK_API_KEY`），可用性在 `GET /api/ai/models` 的 `search` 字段与翻译界面展示；搜索请求按成功调用计费（5 元/1000 次），仅显式开启 `useSearch` 或调用 `web_search` 时发生。后台保存 Key 的接口不属于 Agent API；Agent API 仍只能写 `secretName`。
 
 ## 9. 审批
 
@@ -306,13 +314,13 @@ Provider URL 规则（`normalizeBaseUrl`/`validateProviderBaseUrl`）：
 | `GET /api/approvals?status=` | 登录 | `status=pending|approved|rejected|expired`（默认 pending） | `{ approvals }`，只返回当前用户自己的审批；admin 也不能通过该列表接口查看他人的审批 |
 | `POST /api/approvals/:id` | 登录 + CSRF；申请人本人或 admin | `{ decision: "approved" | "rejected" }`，strict | 200 `{ approval }`；仅 pending 可决定，重复决定/已过期返回 403/404；TTL 30 分钟；审计 |
 
-审批消费发生在 `update_site_config`、`publish_post`、`publish_page`、`delete_post` 等高风险工具真正执行成功后（`approvals.used_at`），不是批准动作本身。批准后需要再发起 `/api/ai/chat` 并携带原 `conversationId` + `approvalId`。
+审批消费发生在 `update_site_config`、`publish_post`、`publish_page`、`publish_current_page`、`delete_post`、`delete_page`、`batch_posts`、`delete_media`、`delete_category`、`delete_tag`、`enable_plugin`、`disable_plugin`、`register_declarative_plugin`、`save_provider`、`toggle_provider` 等高风险工具真正执行成功后（`approvals.used_at`），不是批准动作本身。批准后需要再发起 `/api/ai/chat` 并携带原 `conversationId` + `approvalId`；Studio 当前页会话还需保持同一 `scopePageId`。
 
 ## 10. 对话
 
 | 方法与路径 | 认证 | 说明 |
 | --- | --- | --- |
-| `GET /api/conversations` | 登录 | 当前用户最近 100 个会话 `{ conversations }`；可选 `?q=` 按标题搜索（≤100 字符，SQL LIKE 转义） |
+| `GET /api/conversations` | 登录 | 当前用户最近 100 个全局会话 `{ conversations }`；可选 `?q=` 按标题搜索（≤100 字符，SQL LIKE 转义）；传 `scopePageId=<uuid>` 时只返回该 Studio 页面的会话，默认列表不包含 scoped 会话 |
 | `GET /api/conversations/:id` | 登录；仅所有者 | `{ conversation, messages, runs }`；消息按时间排序（最多 100 条，仅 user/assistant），每条含 `attachments` 与 `runId`；runs 最近 20 条，每条含 `toolCalls`（状态、耗时、错误信息） |
 | `PATCH /api/conversations/:id` | 登录；仅所有者 | Body `{ title: 1–80 字符 }`；返回 `{ conversation }`；审计 `conversation.rename` |
 | `DELETE /api/conversations/:id` | 登录；仅所有者 | 204；级联删除消息，保留/解除运行关联，并使该会话的未决/未消费审批过期；审计 `conversation.delete` |
@@ -401,10 +409,10 @@ Provider URL 规则（`normalizeBaseUrl`/`validateProviderBaseUrl`）：
 
 | 方法与路径 | 角色 | 请求/响应 | 说明 |
 | --- | --- | --- | --- |
-| `GET /api/admin/settings` | 登录 | `{ settings, siteNameSource }` | `settings` 包含 `siteName/description/authorName/language/timezone/defaultTheme/backgroundTint/socialLinks/siteUrl/logoUrl/faviconUrl/authorAvatar/homeHeroImage/homeBackgroundImage/shareImage` 以及归一化后的 `localeSettings`（`en`/`ja` 各含 `siteName/description/homeBio/tagline/footerNote/navigation/focus`，未填写为空字符串或空数组）；`siteUrl` 来自 `SITE_URL`，只读；`siteNameSource` 为 `database/environment/default` |
+| `GET /api/admin/settings` | 登录 | `{ settings, siteNameSource }` | `settings` 包含 `siteName/description/authorName/multilingualEnabled/language/timezone/defaultTheme/backgroundTint/socialLinks/siteUrl/logoUrl/faviconUrl/authorAvatar/homeHeroImage/homeBackgroundImage/shareImage/homeHiddenModules/homeModuleLayout` 以及归一化后的 `localeSettings`（`en`/`ja` 各含 `siteName/description/homeBio/tagline/footerNote/navigation/focus`，未填写为空字符串或空数组）；`siteUrl` 来自 `SITE_URL`，只读；`siteNameSource` 为 `database/environment/default` |
 | `PUT /api/admin/settings` | admin + CSRF | Body 为下列键的任意子集 → `{ settings }` | 严格 schema，不接受未知字段；至少更新一个字段；写 `site_settings` 并记录 `settings.update` 审计 |
 
-允许更新的键：`siteName`、`description`、`homeBio`、`tagline`、`footerNote`、`logoUrl`、`faviconUrl`、`authorAvatar`、`homeHeroImage`、`homeBackgroundImage`、`shareImage`、`authorName`、`defaultTheme`（`light/dark/system`）、`backgroundTint`（6 位十六进制颜色 `#rrggbb`，默认 `#2563eb`，服务端归一化为小写）、`language`、`timezone`、`socialLinks`、`navigation`、`focus`（最多 12 条 `{label,icon?,iconUrl?}`，`icon` 为内置图标名，`iconUrl` 为站内路径或 http(s) 图片地址）、`localeSettings`（仅允许 `en`/`ja`，每个语言仅允许 `siteName`（≤80）、`description`（≤500）、`homeBio`（≤1000）、`tagline`（≤200）、`footerNote`（≤500）、`navigation`（≤20）、`focus`（≤12）；`navigation.href` 拒绝 `javascript:` 等危险协议），以及 `gitalk`。所有媒体/资源 URL 字段（`logoUrl`、`faviconUrl`、`authorAvatar`、`homeHeroImage`、`homeBackgroundImage`、`shareImage` 等）接受空字符串（清除）、站内路径（`/` 开头且非 `//`）或 `http(s)://` 地址，最长 2000 字符。`localeSettings` 按语言与已有数据合并，未提交的字段保留；空字符串/空数组在公开站表示继承内置语言默认值（`siteName` 空时继承全局站点名）。`site_settings` 中其他已有键不会被覆盖或删除。
+允许更新的键：`siteName`、`description`、`homeBio`、`tagline`、`footerNote`、`logoUrl`、`faviconUrl`、`authorAvatar`、`homeHeroImage`、`homeBackgroundImage`、`shareImage`、`authorName`、`multilingualEnabled`（布尔，默认 `true`；`false` 关闭多语言输出与译文写入）、`defaultTheme`（`light/dark/system`）、`backgroundTint`（6 位十六进制颜色 `#rrggbb`，默认 `#2563eb`，服务端归一化为小写）、`language`、`timezone`、`socialLinks`、`navigation`、`focus`（最多 12 条 `{label,icon?,iconUrl?}`，`icon` 为内置图标名，`iconUrl` 为站内路径或 http(s) 图片地址）、`homeHiddenModules`（`profile/featured/latest/taxonomy` 的隐藏列表）、`homeModuleLayout`（上述四个默认首页组件的顺序与 `before/after` 槽位，每项 `{ id, position }`）、`localeSettings`（仅允许 `en`/`ja`，每个语言仅允许 `siteName`（≤80）、`description`（≤500）、`homeBio`（≤1000）、`tagline`（≤200）、`footerNote`（≤500）、`navigation`（≤20）、`focus`（≤12）；`navigation.href` 拒绝 `javascript:` 等危险协议），以及 `gitalk`。所有媒体/资源 URL 字段（`logoUrl`、`faviconUrl`、`authorAvatar`、`homeHeroImage`、`homeBackgroundImage`、`shareImage` 等）接受空字符串（清除）、站内路径（`/` 开头且非 `//`）或 `http(s)://` 地址，最长 2000 字符。`localeSettings` 按语言与已有数据合并，未提交的字段保留；空字符串表示继承内置语言默认值（`siteName` 空时继承全局站点名）；未保存 `navigation`/`focus` 的语言继承全局自定义列表（链接自动本地化），显式保存的空数组仍使用内置语言默认值。`site_settings` 中其他已有键不会被覆盖或删除。`language` 为兼容键（Gitalk 默认语言回退等），不决定公开站默认语言或路由；公开站默认原文语言固定为 `zh-CN`，Settings「写作与格式」不再提供该字段。
 
 ## 14. 典型客户端流程
 
@@ -441,8 +449,8 @@ Provider URL 规则（`normalizeBaseUrl`/`validateProviderBaseUrl`）：
 - 没有 `/api/queues`、任务队列或异步作业接口（Cloudflare Queues 未接入）。
 - 生成草稿只支持 apply/discard，不支持再次应用；媒体删除/替换已提供（见第 6 节：`DELETE /api/media/:id` 默认受引用保护，`POST /api/media/:id/replace` 保持 ID/URL）。
 - 管理 API 提供 `/api/admin/posts/batch`（最多 50 篇、仅 admin），但没有单篇删除/恢复接口。
-- 评论表、评论 CRUD/审核接口和回复接口尚未提供；后台 Comments 页面目前只提供分类标签与真实空状态。
-- 多语言译文可人工复制（文章/页面 `POST .../translations`、分类/标签 `translations` 字段）或经 `POST .../translate` 使用全局 AI Core 生成目标语言草稿；不提供批量翻译、跨语言自动同步、自动发布或回写源语言的接口；后台界面与 API 错误文案仍为中文。
+- 评论表、评论 CRUD/审核接口和回复接口尚未提供；`/admin/comments` 页面现在展示 Gitalk 的启用状态、接入前置条件、评论仓库入口、一键 GitHub 绑定与模型 Key 入口，不提供站内评论审核列表。
+- 多语言译文可人工复制（文章/页面 `POST .../translations`、分类/标签 `translations` 字段）或经 `POST .../translate` 使用全局 AI Core 生成目标语言草稿；文章发布后自动为缺失/过期 AI 译文创建后台任务，可用 `retranslate: true` 手动刷新，不提供批量手动翻译或自动发布、回写源语言；页面只支持缺失时手动 AI 翻译/复制。`site_settings.multilingualEnabled=false` 时公开站仅默认语言、自动翻译不排期、上述译文接口与非默认 locale 写入返回 `409 MULTILINGUAL_DISABLED`，已有译文保留。后台界面与 API 错误文案仍为中文。
 - 所有时间按服务端 UTC ISO 字符串返回（任务记录中部分时间字段为毫秒时间戳，以类型定义为准）。
 
 ## 15. Gitalk OAuth 交换代理
@@ -453,9 +461,11 @@ Provider URL 规则（`normalizeBaseUrl`/`validateProviderBaseUrl`）：
 { "code": "GitHub OAuth authorization code", "client_id": "optional (ignored)", "client_secret": "optional (ignored)" }
 ```
 
-使用 Worker env 的 `GITALK_CLIENT_ID`/`GITALK_CLIENT_SECRET` 向 GitHub 交换 access token，返回 GitHub 的 JSON；未配置 Gitalk 时返回 503 `SERVICE_UNAVAILABLE`。该路由只服务于文章页可选的 Gitalk 评论组件，详见 [Gitalk 接入文档](gitalk-comments.md)。
+使用与评论区相同的 effective Gitalk 配置（后台 Settings 保存的 `clientID`/`clientSecret` 优先，`GITALK_CLIENT_ID`/`GITALK_CLIENT_SECRET` 兜底）向 GitHub 交换 access token，返回 GitHub 的 JSON；请求体里的 `client_id`/`client_secret` 一律忽略。未配置完整、缺少可用凭据或 Gitalk 被禁用时返回 503 `SERVICE_UNAVAILABLE`。该路由服务于文章页与 Studio/页面共用的可选 Gitalk 评论组件，详见 [Gitalk 接入文档](gitalk-comments.md)。
 
-Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settings` 的 `gitalk` 字段读写：读取时不会返回 `clientSecret`（只返回 `hasClientSecret`）；保存需要 admin + CSRF；`gitalk.enabled=false` 会隐藏文章页评论区。字段与后台界面见 [Gitalk 接入文档](gitalk-comments.md)。
+Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settings` 的 `gitalk` 字段读写：读取时不会返回 `clientSecret`（只返回 `hasClientSecret`）；保存需要 admin + CSRF；`gitalk.enabled=false` 会隐藏所有评论入口（文章页、页面 `comments` 区块、首页模块），并禁用文章编辑器的评论区开关与 Studio 的添加操作。
+
+文章元数据新增可选布尔字段 `commentsEnabled`（`PUT /api/posts/:id` 的 `metadata.commentsEnabled`）：缺省视为 `true`（兼容历史文章），显式 `false` 时公开文章页不渲染评论区/不加载 Gitalk，但不删除 GitHub issue 或已有评论。它只控制该文章修订；站点 Gitalk 未配置或未启用时即使为 `true` 也不会渲染。页面 Schema 新增 `comments` 区块（仅 `title`/`description`/通用布局字段，不包含任何 OAuth 或仓库凭据），每个页面最多一个，由服务端 Schema 校验；公开页面/首页在 Gitalk 未配置或未启用时完全不输出该区块。字段与后台界面见 [Gitalk 接入文档](gitalk-comments.md)。
 
 ## 16. Skill 与 Agent API（Bearer 令牌）
 
@@ -479,7 +489,7 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
   - 请求认证时加载所属账号的实时记录与实时角色，再做角色纵深校验：`adminOnly` 路由要求当前角色为 `admin`；写操作标记 `editorOnly`，拒绝当前 `viewer` 角色令牌（403 `只读账号令牌不能执行写操作`）；`viewer` 令牌读列表/详情时只能看到已发布内容，未发布返回 404。历史令牌不会因账号降级而自动扩权，角色提升也不会自动扩展令牌已授予的 scopes。
   - `agent:configure` 只决定能否配置 Skill/管理令牌，不改变 Agent API 的 scope 与角色校验；非 admin 只能管理 `created_by` 为本人的令牌（跨账号签发/撤销/删除返回 403）。
   - 未显式传 `scopes` 时按旧客户端兼容默认 `posts:write` + `assets:write`，去重后保存，并同样经过所属账号角色上限校验。
-- Agent API 不返回任何密钥：Provider 仅暴露 `secretName` / `hasApiKey`，站点设置中 `gitalk.clientSecret` 永远为空（只返回 `hasClientSecret`）。`PUT /api/agent/settings` 拒绝非空 `gitalk.clientSecret`（403），空字符串会被剥离，需在后台设置页更新密钥。
+- Agent API 不返回任何密钥：Provider 仅暴露 `secretName` / `hasApiKey` / `credentialSource` / `storedCredentialStatus`，站点设置中 `gitalk.clientSecret` 永远为空（只返回 `hasClientSecret`）。`PUT /api/agent/settings` 拒绝非空 `gitalk.clientSecret`（403），空字符串会被剥离，需在后台设置页更新密钥。Agent API 不接受、不返回 Provider API Key，也不能读写 `provider_credentials` 的明文；后台加密保存入口仅对管理员登录会话开放。
 - 所有 Agent 写操作写入审计（`metadata.tokenId`）；请求体采用严格 Zod 校验（未知字段拒绝）与固定 SQL 参数绑定。
 - 限流为 KV best-effort 固定窗口：认证前按 IP 600 次/分钟；认证后按令牌默认 300 次/分钟（各路由可覆盖，见下表）；成功响应带 `X-RateLimit-Limit/Remaining/Reset`，超限返回 429 + `Retry-After`。
 - 请求体大小：JSON ≤ 2MB；multipart ≤ 11MB。Markdown ≤ 1,000,000 字符；LiteXML ≤ 200,000 字符；`altText` ≤ 500 字符。
@@ -533,7 +543,7 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
 | 方法与路径 | 权限 | 说明 |
 | --- | --- | --- |
 | `GET /api/agent/me` | 任意有效令牌 | 返回 `{ user, token, baseUrl, scopes }`（已授予作用域的 label/description）；限流 120/分钟 |
-| `GET /api/agent/overview?days=30` | `content:read` | 返回 `{ overview }` 内容统计（文章/分类标签/媒体概览）；`days` 1–365 |
+| `GET /api/agent/overview?days=30` | `content:read` | 返回 `{ overview, multilingualEnabled }` 内容统计（文章/分类标签/媒体概览）与多语言开关状态；`days` 1–365 |
 
 **文章**
 
@@ -542,11 +552,12 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
 | `GET /api/agent/posts?q=&status=draft\|published&limit=50` | `content:read` | 返回 `{ posts }`；`limit` 1–100（带 `q` 时搜索最多 50）；viewer 仅见已发布 |
 | `GET /api/agent/posts/:id` | `content:read` | 返回 `{ post: { ...post, taxonomy } }`；viewer 读未发布返回 404 |
 | `GET /api/agent/posts/:id/revisions?limit=20` | `content:read` | 返回 `{ revisions }`，新的在前，`limit` 1–50 |
-| `POST /api/agent/posts` | `posts:write`（非 viewer） | 创建草稿 + 首个 draft revision。请求体 `strict`：`title` 必填；可选 `slug`、`markdown`/`litexml`/`lexicalState`（三选一）、`metadata`；无正文时创建空文档。返回 201 `{ post, warnings }` |
+| `POST /api/agent/posts` | `posts:write`（非 viewer） | 创建草稿 + 首个 draft revision。请求体 `strict`：`title` 必填；可选 `slug`、`locale`（`zh-CN` 默认，`en`/`ja` 需多语言开启）、`markdown`/`litexml`/`lexicalState`（三选一）、`metadata`；无正文时创建空文档。多语言关闭时非默认 `locale` 返回 `409 MULTILINGUAL_DISABLED`。返回 201 `{ post, warnings }` |
 | `PUT /api/agent/posts/:id` | `posts:write`（非 viewer） | 更新草稿；字段至少一个：`title`、`slug`、`markdown`/`litexml`/`lexicalState`（三选一）、`metadata`。传入正文会替换当前草稿正文；slug 冲突自动追加 `-2`、`-3`。返回 `{ post, warnings }` |
 | `POST /api/agent/posts/:id/publish` | `posts:publish` + admin | 发布当前修订（标题与 LiteXML 正文不能为空）；返回 `{ post: { ...post, taxonomy } }` |
 | `DELETE /api/agent/posts/:id` | `posts:delete` + admin | 删除文章及全部修订；返回 `{ deleted: true, id }` |
 | `POST /api/agent/posts/batch` | 按 action 校验 `posts:publish` 或 `posts:delete` + admin | 请求体 `strict`：`{ action: "publish" \| "delete", ids: string[] }`（1–50 个，去重）。publish 返回 `{ action: "publish", requested, succeeded: string[], failed: Array<{ id, message }> }`；delete 返回 `{ action: "delete", requested, deleted }` |
+| `POST /api/agent/posts/:id/translations` | `posts:write`（非 viewer） | 显式译文入口：请求体 `{ locale }`，复制文章当前已保存修订为同组**草稿**（slug 冲突追加 `-2`、`-3`；已存在则返回 `created: false`），不发布、不覆盖原文、不调用 AI；多语言关闭返回 `409 MULTILINGUAL_DISABLED`。返回 201/200 `{ post, created }`；限流 30/分钟 |
 
 `metadata` 字段沿用管理后台文章元数据：`excerpt`、`coverImage`、`coverAlt`、`featured`、`readingMinutes`、`category`（分类名/slug 字符串）、`tags`（标签名/slug 字符串数组）。Markdown 转换会自动剥离与标题一致的正文首个 H1，并返回 `warnings`（如缺失附件）。
 
@@ -562,6 +573,7 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
 | `PUT /api/agent/pages/:id` | `pages:write`（非 viewer） | 请求体至少一个：`title`、`slug`、`schema`；仅修改 slug 不生成新页面版本。返回 `{ page }` |
 | `POST /api/agent/pages/:id/publish` | `pages:publish` + admin | 发布页面草稿；返回 `{ page }` |
 | `DELETE /api/agent/pages/:id` | `pages:delete` + admin | 删除页面及其修订；返回 `{ deleted: true, id }` |
+| `POST /api/agent/pages/:id/translations` | `pages:write`（非 viewer） | 显式译文入口：请求体 `{ locale }`，复制页面当前已保存 Schema 为同组**草稿**（已存在则返回 `created: false`），不发布、不覆盖原文；多语言关闭返回 `409 MULTILINGUAL_DISABLED`。返回 201/200 `{ page, created }`；限流 30/分钟 |
 
 首页模块保存在保留 slug 为 `home-modules` 的页面中，可通过同一组页面 Agent API 读取/修改草稿并发布；支持的首页区块为 `richText`、`callout`、`steps`、`faq`、`chart`、`featureGrid`、`bookList`、`friendLinks`、`cardList`、`mediaGallery`、`mediaShowcase`（`hero` / `cta` 仅用于独立页面），`visible: false` 的区块在公开首页跳过。`GET /api/agent/pages/schema` 的 section 目录同样覆盖首页模块字段。
 
@@ -593,7 +605,7 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
 | 方法与路径 | 权限 | 说明 |
 | --- | --- | --- |
 | `GET /api/agent/settings` | `site:read` | 返回 `{ settings, siteNameSource }`；`siteNameSource` 为 `database` \| `environment` \| `default`；`gitalk.clientSecret` 永远为空并带 `hasClientSecret` |
-| `PUT /api/agent/settings` | `site:write` + admin | 部分更新，未知字段拒绝；拒绝非空 `gitalk.clientSecret`；返回 `{ settings }`；限流 30/分钟 |
+| `PUT /api/agent/settings` | `site:write` + admin | 部分更新（含 `multilingualEnabled` 等 `siteSettingsUpdateSchema` 字段），未知字段拒绝；拒绝非空 `gitalk.clientSecret`；返回 `{ settings }`；限流 30/分钟 |
 | `GET /api/agent/plugins` / `GET /api/agent/plugins/:id` | `site:read` | 返回 `{ plugins }` / `{ plugin }` |
 | `POST /api/agent/plugins/:id/enable` / `disable` | `plugins:manage` + admin | 返回 `{ plugin }` |
 | `POST /api/agent/plugins/declarative` | `plugins:manage` + admin | 请求体 `strict`：`{ manifest }`，只能 `toolRef` 到可信内置工具；返回 201 `{ plugin }`；限流 30/5 分钟 |

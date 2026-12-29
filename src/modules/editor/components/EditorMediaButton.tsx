@@ -12,8 +12,6 @@ import {
 export const EDITOR_MEDIA_KINDS: MediaKind[] = ['image', 'video', 'audio', 'document'];
 
 export const EDITOR_MEDIA_PICKER_TITLE = '插入媒体素材';
-export const EDITOR_MEDIA_PICKER_DESCRIPTION =
-  '搜索、筛选或上传素材。选择多张图片会作为图集插入；视频、音频、文档按选择顺序插入到光标位置。';
 
 interface EditorMediaButtonProps {
   csrfToken: string;
@@ -87,7 +85,6 @@ export function EditorMediaButton({
         canWrite={canWrite}
         confirmLabel="插入所选素材"
         csrfToken={csrfToken}
-        description={EDITOR_MEDIA_PICKER_DESCRIPTION}
         multiple
         onClose={closePicker}
         onConfirm={handleConfirm}

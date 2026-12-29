@@ -45,7 +45,8 @@
 
 - 正文使用 Haklex `article` Variant；标题层级、正文行高、引用、列表、表格、代码、提示、图片说明都来自 Haklex 的 `article` / 共享正文样式。
 - 页面外壳、卡片边界、元信息、按钮和输入框直接使用 `--rc-*` Neutral token；Lumiaki 没有另建一套颜色体系。
-- Light / Dark / System 通过 `html[data-theme]`（解析后的实际主题）、`html[data-theme-mode]`（`light` / `dark` / `system` 偏好）与全局 `.dark` 切换；`ArticleRenderer` 监听 `lumia:themechange` 并同步 `RichRenderer` 的 `theme` prop。
+- Light / Dark / System 通过 `html[data-theme]`（解析后的实际主题）、`html[data-theme-mode]`（`light` / `dark` / `system` 偏好）与全局 `.dark` 切换；`ArticleRenderer` 监听 `lumia:themechange` 并同步 `RichRenderer` 的 `theme` prop。Schema 页面与首页富文本模块首屏使用请求时解析出的主题，水合后由 `useDocumentTheme` 跟随页面切换（含 `ClientRouter` 换页后的主题写入）。
+- Schema 页面、图表与列表组件统一使用 `--rc-*` token；静态 Haklex 代码块会输出内联浅色高亮背景，前台由 `.rich-content` 规则重绑定到 `--rc-code-bg` 和 `--hls-dark`，因此正文与代码块无需刷新即可随主题切换。
 - 首屏内联脚本优先读取 `localStorage` / cookie 中的 `lumia-theme`（支持 `light` / `dark` / `system`）；未保存偏好时使用 `site_settings.defaultTheme`，为 `system` 时读取 `prefers-color-scheme` 并监听系统主题实时变化。`ThemeToggle` 三态循环（浅色 → 深色 → 跟随系统），图标同步反映当前状态（移动端底栏仅保留图标，状态通过图标与 `aria-label` / `title` 表达）。
 - `article`、`note`、`comment` 三种 Variant 均保留在渲染组合中；博客文章详情固定使用 `article`。
 
@@ -91,6 +92,7 @@ SearchDialog 支持 `Ctrl/⌘ + K` 与 `/` 打开、`↑/↓` 选择、`Enter` �
 - 界面文案来自 `src/i18n/resources.ts`（随 Worker 打包的 zh-CN/en/ja 资源，i18next core 每语言独立实例），站点名称/描述/导航/社交链接来自 `getPublicSiteConfig(env, locale)`（`site_settings.localeSettings` 覆盖 + 内置默认）。页头/移动菜单提供默认收起的语言下拉菜单（触发器仅显示当前语言短标，展开后列出可用语言并标记当前项），切换到当前页面的对应语言路径并保留查询与 hash；支持点击外部、失焦或 Escape 关闭，移动端菜单向上展开。文章/页面详情页只列出同组中已发布的译文语言；若除当前语言外没有其他已发布译文，则直接隐藏语言切换器（不会跳转到文章列表或首页）。尚未发布的对应语言页面仍可访问路由，但文章/页面按其语言已发布内容显示或 404。
 - `BaseHead` 按当前语言输出 `<html lang>`、canonical、`hreflang`（`zh-CN` / `en` / `ja` 及 `x-default`）与 `og:locale`/`og:locale:alternate`；alternates 仅包含同译文组内已发布且有公开地址的版本，noindex 预览页不输出 hreflang。
 - `/rss.xml` 默认中文，`/en/rss.xml`、`/ja/rss.xml` 输出对应语言已发布文章与站点文案；`/sitemap.xml` 列出所有语言静态路由、已发布文章及页面 URL，并按 `translation_group_id` 输出 `xhtml:link` 交替语言链接。
+- 多语言总开关：`site_settings.multilingualEnabled=false` 时，`/en`、`/ja` 前缀 302 回无前缀路径；`PublicLayout` 的 `alternates`/`localeLinks` 只保留默认语言（隐藏语言切换器与 en/ja hreflang）；详情页不显示回退提示/noindex；公开 API 与 `/api/blog/posts/:slug` 忽略 `locale` 按默认语言返回；sitemap 只列静态默认路由与每个翻译组的原文行（默认路径）；已发布译文与站点 `localeSettings` 保留，重新开启后恢复原行为。自定义全局导航/写作主题在未单独配置的语言中沿用（链接自动加 `/en`、`/ja` 前缀）。
 
 ## 4. 数据层与 API
 
@@ -98,7 +100,7 @@ SearchDialog 支持 `Ctrl/⌘ + K` 与 `/` 打开、`↑/↓` 选择、`Enter` �
 
 - `src/server/blog/repository.ts`：按固定 SQL + 绑定参数构造公开只读查询；只读 `posts` + `published_revision_id` 对应修订 + `post_tags` / `tags` / `categories`；按 `locale` 过滤内容并 LEFT JOIN `category_translations` / `tag_translations`（`COALESCE(NULLIF(translation,''), base)` 回退），另提供按 `translation_group_id` 查询已发布译文行的接口供 alternates/sitemap 使用。
 - `src/server/blog/service.ts`：将 D1 行映射为前台领域对象，解析 Lexical JSON，生成 TOC，计算阅读时间、搜索摘要和相关文章。
-- `src/server/services/public-site-config.ts`：按语言合并全局设置、`localeSettings` 与 `LOCALIZED_SITE_DEFAULTS`，本地化导航/社交链接，并按语言短缓存（设置保存时整体失效）。
+- `src/server/services/public-site-config.ts`：按语言合并全局设置、`localeSettings` 与 `LOCALIZED_SITE_DEFAULTS`，本地化导航/社交链接，并按语言短缓存（设置保存时整体失效）；输出 `multilingualEnabled` 供中间件、布局与公开 API 使用。
 - 页面只调用 Service；浏览器不接触 D1；API 只返回已经过公开过滤的结果，不提供任何编辑/发布入口。内容译文由后台人工维护或经后台 AI Core 生成草稿后人工审阅发布。公开 HTML 详情页在目标语言无已发布译文时回退展示源语言已发布内容（保持请求语言 UI，带提示、`noindex`、源语言 canonical 与全部语言切换链接）；公开 JSON API 仍精确按 `?locale=` 匹配。若已发布修订带有 `metadata.aiTranslation`（后台 AI 翻译生成），文章标题下方会显示 AI 翻译标注（`AiTranslationNotice`，文案随请求语言本地化），说明译文来源语言并提示以原文为准。
 
 ### 4.2 公开 API
@@ -170,7 +172,7 @@ SearchDialog 支持 `Ctrl/⌘ + K` 与 `/` 打开、`↑/↓` 选择、`Enter` �
 3. **后台内容方向**：文章、分类、标签的写入由后台和 AI Core 服务负责；公开前台不提供写入能力。本报告只验证公开读取和发布版本隔离。
 4. **本地演示数据**：`seed/demo.sql` 是可选本地验证内容，不随 migration 自动执行；生产应使用真实文章。
 5. **自动化与人工视觉**：浏览器截图已生成用于验证，但未替代人工对字体、留白和长期内容质量的最终审美判断。
-6. **多语言内容**：公开界面支持 zh-CN（默认）/ en / ja；文章、页面、分类、标签、站点文案的译文在后台人工维护，或经全局 AI Core 翻译生成独立草稿后人工发布；不提供批量翻译、跨语言自动同步或自动发布，后台界面仍为中文。文章/页面详情页在目标语言无已发布译文时回退展示源语言已发布内容（提示、`noindex`、源 canonical、语言切换器仍可用），草稿/未来发布内容不会通过回退公开；公开 JSON API 仍只精确匹配该语言已发布内容。`public-frontend.md` 第 6 节的历史浏览器验收在引入多语言前完成，多语言新增逻辑以 `tests/i18n.test.ts` 与 `tests/i18n-content.test.ts` 的单元/集成测试为准。
+6. **多语言内容**：公开界面支持 zh-CN（默认）/ en / ja，并可在后台 Settings → 多语言 关闭（关闭后仅默认语言站点、前缀 302、语言切换器/hreflang 隐藏、API 忽略 locale、自动翻译停用，已有译文保留）；文章、页面、分类、标签、站点文案的译文在后台人工维护，或经全局 AI Core 翻译生成独立草稿后人工发布；不提供批量翻译、跨语言自动同步或自动发布，后台界面仍为中文。文章/页面详情页在目标语言无已发布译文时回退展示源语言已发布内容（提示、`noindex`、源 canonical、语言切换器仍可用），草稿/未来发布内容不会通过回退公开；公开 JSON API 在开启多语言时只精确匹配该语言已发布内容，关闭时固定默认语言。`public-frontend.md` 第 6 节的历史浏览器验收在引入多语言前完成，多语言新增逻辑以 `tests/i18n.test.ts`、`tests/i18n-content.test.ts` 与 `tests/translation-jobs.test.ts` 的单元/集成测试为准；关闭开关已用本地 dev + API/浏览器回归（19/19 与 8/8）。
 
 ## 8. 全局媒体展示规范（2026-12-29）
 

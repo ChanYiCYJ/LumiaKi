@@ -51,8 +51,18 @@ const basePath = canonicalPath ?? Astro.locals.canonicalPath ?? '/';
 const localizedRoutePath = localizePath(basePath, locale);
 const localizedCanonicalPath = canonicalHref ?? localizedRoutePath;
 const defaultLinks = localizedVariants(basePath);
-const alternates = Astro.props.alternates ?? defaultLinks;
-const localeLinks = Astro.props.localeLinks ?? defaultLinks;
+const multilingualEnabled = siteConfig.multilingualEnabled !== false;
+const singleLocaleLinks: Partial<Record<Locale, string>> = {
+  [DEFAULT_LOCALE]: localizedCanonicalPath,
+};
+// A site with multilingual output disabled exposes exactly one language:
+// no hreflang siblings and no language switcher, even on detail pages.
+const alternates = multilingualEnabled
+  ? (Astro.props.alternates ?? defaultLinks)
+  : singleLocaleLinks;
+const localeLinks = multilingualEnabled
+  ? (Astro.props.localeLinks ?? defaultLinks)
+  : singleLocaleLinks;
 ---
 
 <!doctype html>

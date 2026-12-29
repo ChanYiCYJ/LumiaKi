@@ -344,7 +344,7 @@ export default function SkillPanel({
       try {
         setTokens(await loadTokens());
       } catch {
-        setNotice('令牌已创建，但列表刷新失败；请刷新页面查看最新列表（请先保存上方明文）。');
+        setNotice('令牌已创建，但列表刷新失败；请刷新页面（先保存上方明文）。');
       }
     } catch (caught) {
       setError(messageOf(caught));
@@ -415,7 +415,7 @@ export default function SkillPanel({
               Lumiaki Skill
             </h2>
             <p className="admin-section-description">
-              复制或下载 SKILL.md 交给外部 Agent · {previewLines} 行 · {previewKb} KB
+              SKILL.md · {previewLines} 行 · {previewKb} KB
             </p>
           </div>
           <div className="admin-skill-actions">
@@ -438,7 +438,7 @@ export default function SkillPanel({
             <span className="admin-skill-onboarding-step">01</span>
             <div>
               <strong>导入 Skill</strong>
-              <p>复制或下载 SKILL.md，交给外部 Agent 加载。</p>
+              <p>复制或下载 SKILL.md，交给外部 Agent。</p>
             </div>
           </li>
           <li>
@@ -455,7 +455,7 @@ export default function SkillPanel({
             <span className="admin-skill-onboarding-step">03</span>
             <div>
               <strong>开始引导</strong>
-              <p>Agent 首次运行会先验证连接，再引导导入 Markdown 或按模板创建规范文章页。</p>
+              <p>首次运行先验证连接，再引导导入 Markdown 或按模板创建文章页。</p>
             </div>
           </li>
         </ol>
@@ -468,9 +468,7 @@ export default function SkillPanel({
               创建 API 令牌
             </h2>
             <p className="admin-section-description">
-              {isAdmin
-                ? '可选择令牌所属账号；作用域不能超过该账号角色上限，明文仅显示一次。'
-                : '为本账号签发 Agent 令牌；作用域受账号角色上限约束，明文仅显示一次。'}
+              作用域受所属账号角色限制，明文仅显示一次。
             </p>
           </div>
           <button
@@ -582,8 +580,8 @@ export default function SkillPanel({
               )}
               <p className="admin-field-hint">
                 {isAdmin
-                  ? `当前账号角色为「${roleLabel(selectedOwner.role)}」，最多可授予 ${allowedScopes.length} / ${API_TOKEN_SCOPE_NAMES.length} 项作用域；Agent API 每次请求还会按所属账号实时角色二次校验。`
-                  : `子账号只能为本账号签发令牌；角色「${roleLabel(selectedOwner.role)}」最多可授予 ${allowedScopes.length} / ${API_TOKEN_SCOPE_NAMES.length} 项作用域。`}
+                  ? `角色「${roleLabel(selectedOwner.role)}」可授予 ${allowedScopes.length} / ${API_TOKEN_SCOPE_NAMES.length} 项作用域；每次调用按实时角色校验。`
+                  : `只能为本账号签发；角色「${roleLabel(selectedOwner.role)}」可授予 ${allowedScopes.length} / ${API_TOKEN_SCOPE_NAMES.length} 项作用域。`}
               </p>
             </div>
 
@@ -686,7 +684,7 @@ export default function SkillPanel({
 
             <div className="admin-skill-form-foot">
               <p className="admin-field-hint">
-                所属 {selectedOwner.name} · {selectedScopes.length} 项 · {expiryLabel} · 明文仅显示一次
+                所属 {selectedOwner.name} · {selectedScopes.length} 项 · {expiryLabel}
               </p>
               <button
                 className="admin-btn admin-btn--primary"
@@ -717,11 +715,7 @@ export default function SkillPanel({
             </span>
             <div>
               <p className="admin-empty-title">还没有 API 令牌</p>
-              <p className="admin-empty-description">
-                {isAdmin
-                  ? '展开上方「新建令牌」即可为外部 Agent 签发访问凭证。'
-                  : '展开上方「新建令牌」即可为本账号的外部 Agent 签发访问凭证。'}
-              </p>
+              <p className="admin-empty-description">点击上方「新建令牌」签发访问凭证。</p>
             </div>
           </div>
         ) : (

@@ -1,25 +1,22 @@
 import type { SiteSettingsRepository } from '../db/site-settings-repository';
 import type { SiteConfigPort } from '@/ai/types/tool';
 import type { ApprovalService } from './approval-service';
-import { sanitizeSitePatch } from '@/ai/context/site-context';
 import { hashToolArgs } from '@/ai/tools/tool-guard';
 import { ForbiddenError } from '../http/errors';
-import { invalidatePublicSiteConfigCache } from './public-site-config';
+import { AdminSiteSettingsService } from './site-settings-service';
+import { siteSettingsUpdateSchema } from '../validation/settings';
+import { sanitizeAgentSettingsPatch } from '../validation/agent';
 
 export class SiteConfigService implements SiteConfigPort {
   constructor(
     private readonly settings: SiteSettingsRepository,
     private readonly approvals: ApprovalService,
-    private readonly env: Pick<Cloudflare.Env, 'SITE_NAME' | 'SITE_URL'>,
+    private readonly env: Cloudflare.Env,
   ) {}
 
   async getSiteConfig(): Promise<Record<string, unknown>> {
-    const stored = await this.settings.getAll();
-    return {
-      ...stored,
-      ...(this.env.SITE_URL ? { siteUrl: this.env.SITE_URL } : {}),
-      ...(this.env.SITE_NAME && !stored.siteName ? { siteName: this.env.SITE_NAME } : {}),
-    };
+    const service = new AdminSiteSettingsService(this.settings, this.env);
+    return (await service.get()).settings as unknown as Record<string, unknown>;
   }
 
   async applySiteConfig(input: {
@@ -49,15 +46,14 @@ export class SiteConfigService implements SiteConfigPort {
     if (!verified) {
       throw new ForbiddenError('站点配置变更缺少有效的人类审批或参数不匹配');
     }
-    let safePatch: Record<string, unknown>;
-    try {
-      safePatch = sanitizeSitePatch(input.patch);
-    } catch (error) {
-      throw new ForbiddenError((error as Error).message);
+    const parsed = siteSettingsUpdateSchema.safeParse(input.patch);
+    if (!parsed.success) {
+      throw new ForbiddenError('站点配置变更参数不合法');
     }
+    const safePatch = sanitizeAgentSettingsPatch(parsed.data);
     if (Object.keys(safePatch).length === 0) throw new ForbiddenError('站点配置变更不能为空');
-    await this.settings.setMany(safePatch, input.actorId);
-    invalidatePublicSiteConfigCache();
-    return { config: await this.getSiteConfig() };
+    const service = new AdminSiteSettingsService(this.settings, this.env);
+    const config = await service.save(safePatch, input.actorId);
+    return { config: config as unknown as Record<string, unknown> };
   }
 }

@@ -1,74 +1,56 @@
 /*
- * Article editor AI dock. The card reuses the global admin AI card structure
- * and tokens; these rules only provide the editor-scoped positioning, live
- * article context strip, starter prompts and Diff Review cards.
+ * Article editor Pilot tab. It lives inside the Studio-style inspector rail
+ * and reuses the global admin AI workspace; these rules adapt that workspace
+ * to the rail width and style the article context, starters and review cards.
  */
 
-.editor-ai-dock {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 1400;
+.editor-ai-panel {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--admin-surface);
 }
 
-.editor-ai-dock.is-rail-open {
-  right: 340px;
-}
-
-.editor-ai-dock .ai-dock-card {
-  width: min(420px, calc(100vw - 24px));
-  height: min(640px, calc(100dvh - 110px));
-  border-radius: 14px;
-  box-shadow:
-    0 16px 40px -24px rgb(0 0 0 / 0.32),
-    0 1px 3px rgb(15 23 41 / 0.06);
-}
-
-.editor-ai-dock select {
+.editor-ai-panel select {
   font: inherit;
 }
 
-.editor-ai-dock button:focus-visible,
-.editor-ai-dock a:focus-visible,
-.editor-ai-dock select:focus-visible {
+.editor-ai-panel button:focus-visible,
+.editor-ai-panel a:focus-visible,
+.editor-ai-panel select:focus-visible {
   outline: 2px solid var(--admin-accent);
   outline-offset: 2px;
 }
 
-.editor-ai-dock .ai-workspace.is-embedded {
+.editor-ai-panel .ai-workspace.is-embedded {
+  width: 100%;
   height: 100%;
   min-height: 0;
 }
 
-.editor-ai-dock .ai-workspace.is-embedded .ai-main {
+.editor-ai-panel .ai-workspace.is-embedded .ai-main {
   min-height: 0;
 }
 
-.editor-ai-toolbar {
-  align-items: center;
-}
-
-.editor-ai-toolbar-right {
+.editor-ai-context-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
 }
 
-.editor-ai-close {
+.editor-ai-new-conversation {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--admin-radius-md);
+  border: 0;
+  border-radius: 4px;
   background: transparent;
   color: var(--admin-muted);
   line-height: 1;
@@ -78,20 +60,14 @@
     color var(--admin-duration-fast) var(--admin-ease);
 }
 
-.editor-ai-close:hover {
+.editor-ai-new-conversation:hover:not(:disabled) {
   background: var(--admin-fill-tertiary);
   color: var(--admin-ink);
 }
 
-.editor-ai-scope {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  height: 26px;
-  color: var(--admin-muted);
-  font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
+.editor-ai-new-conversation:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
 }
 
 /* ── Live article context strip ─────────────────────────────────────────── */
@@ -107,12 +83,6 @@
   border-bottom: 1px solid var(--admin-border-subtle);
   border-radius: 0;
   background: transparent;
-}
-
-.editor-ai-context-main {
-  display: flex;
-  min-width: 0;
-  align-items: center;
 }
 
 .editor-ai-context-title {
@@ -188,19 +158,25 @@
 
 /* ── Empty state & starters ─────────────────────────────────────────────── */
 
-.editor-ai-dock .ai-workspace.is-embedded .editor-ai-empty {
+.editor-ai-panel .ai-workspace.is-embedded .editor-ai-empty {
   padding: 16px 8px 20px;
 }
 
-.editor-ai-dock .ai-workspace.is-embedded .editor-ai-empty h2 {
+.editor-ai-panel .ai-workspace.is-embedded .editor-ai-empty h2 {
   font-size: 19px;
 }
 
-.editor-ai-dock .ai-workspace.is-embedded .editor-ai-empty p {
+.editor-ai-panel .ai-workspace.is-embedded .editor-ai-empty p {
   max-width: 34ch;
   margin-top: 8px;
   font-size: 12.5px;
   line-height: 1.65;
+}
+
+.editor-ai-panel .ai-workspace.is-embedded .editor-ai-empty--starters {
+  justify-content: flex-start;
+  padding: 12px 0 20px;
+  text-align: left;
 }
 
 .editor-ai-config-link {
@@ -210,7 +186,7 @@
 .editor-ai-starters {
   display: flex;
   width: 100%;
-  margin: 14px 0 0;
+  margin: 0;
   flex-direction: column;
   border-top: 1px solid var(--admin-border-subtle);
 }
@@ -560,23 +536,6 @@
   margin: 0 0 6px;
 }
 
-.editor-ai-selection-row {
-  margin-bottom: 6px;
-}
-
-.editor-ai-dock .editor-ai-selection-chip {
-  max-width: 100%;
-  height: 28px;
-}
-
-.editor-ai-dock .editor-ai-selection-chip .ai-pending-name {
-  max-width: 270px;
-}
-
-.editor-ai-dock .ai-composer-model {
-  max-width: 200px;
-}
-
 .editor-ai-model-select {
   width: 100%;
   max-width: 190px;
@@ -603,44 +562,7 @@
   opacity: 0.6;
 }
 
-/* ── Responsive ─────────────────────────────────────────────────────────── */
-
-@media (max-width: 1100px) {
-  .editor-ai-dock.is-rail-open {
-    right: 320px;
-  }
-}
-
-@media (max-width: 900px) {
-  .editor-ai-dock,
-  .editor-ai-dock.is-rail-open {
-    right: 12px;
-    bottom: 12px;
-  }
-
-  .editor-ai-dock.is-rail-open {
-    visibility: hidden;
-    opacity: 0;
-    pointer-events: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .editor-ai-dock,
-  .editor-ai-dock.is-rail-open {
-    right: 12px;
-    bottom: 12px;
-    left: 12px;
-  }
-
-  .editor-ai-dock .ai-dock-card {
-    width: 100%;
-    height: min(620px, calc(100dvh - 92px));
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .editor-ai-dock .ai-dock-card,
   .editor-ai-starter,
   .editor-ai-retry {
     animation: none;

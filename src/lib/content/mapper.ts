@@ -65,6 +65,9 @@ export function parseAiTranslation(value: unknown): AiTranslationInfo | null {
   return {
     sourceLocale: candidate.sourceLocale,
     ...(typeof candidate.sourcePostId === 'string' ? { sourcePostId: candidate.sourcePostId } : {}),
+    ...(typeof candidate.sourceRevisionId === 'string'
+      ? { sourceRevisionId: candidate.sourceRevisionId }
+      : {}),
     ...(typeof candidate.providerId === 'string' ? { providerId: candidate.providerId } : {}),
     ...(typeof candidate.modelId === 'string' ? { modelId: candidate.modelId } : {}),
     ...(typeof candidate.translatedAt === 'string'

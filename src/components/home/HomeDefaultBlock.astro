@@ -1,0 +1,114 @@
+---
+import ArticleList from '@/components/blog/ArticleList.astro';
+import BlogProfile from '@/components/blog/BlogProfile.astro';
+import CategoryList from '@/components/blog/CategoryList.astro';
+import FeaturedArticle from '@/components/blog/FeaturedArticle.astro';
+import TagList from '@/components/blog/TagList.astro';
+import FadeIn from '@/components/motion/FadeIn.astro';
+import StaggerContainer from '@/components/motion/StaggerContainer.astro';
+import type { HomeDefaultModuleId } from '@/config/home-modules';
+import { localizePath, type Locale } from '@/i18n/config';
+import { getT } from '@/i18n';
+import type { CategoryWithPosts, PostSummary, TagWithPosts } from '@/lib/content/types';
+
+interface Props {
+  id: HomeDefaultModuleId;
+  locale: Locale;
+  featured: PostSummary | null;
+  latest: PostSummary[];
+  categories: CategoryWithPosts[];
+  tags: TagWithPosts[];
+}
+
+const { id, locale, featured, latest, categories, tags } = Astro.props;
+const t = getT(locale);
+const topTags = tags.slice(0, 12);
+---
+
+{
+  id === 'profile' && <BlogProfile />
+}
+
+{
+  id === 'featured' && featured && (
+    <StaggerContainer
+      as="section"
+      aria-labelledby="featured-heading"
+      class="home-section home-featured"
+      group="home-featured"
+      stagger={70}
+    >
+      <FadeIn as="header" class="section-heading" order={0}>
+        <h2 class="section-title" id="featured-heading">
+          {t('home.featured')}
+        </h2>
+        <a class="section-link" href={localizePath(`/posts/${featured.slug}`, locale)}>
+          {t('home.readMore')}
+          <span aria-hidden="true">→</span>
+        </a>
+      </FadeIn>
+      <FeaturedArticle order={1} post={featured} />
+    </StaggerContainer>
+  )
+}
+
+{
+  id === 'latest' && (
+    <StaggerContainer
+      as="section"
+      aria-labelledby="latest-heading"
+      class="home-section"
+      group="home-latest"
+      stagger={65}
+    >
+      <FadeIn as="header" class="section-heading" order={0}>
+        <h2 class="section-title" id="latest-heading">
+          {t('home.latest')}
+        </h2>
+        <a class="section-link" href={localizePath('/articles', locale)}>
+          {t('home.allArticles')}
+          <span aria-hidden="true">→</span>
+        </a>
+      </FadeIn>
+      <ArticleList
+        emptyDescription={t('home.emptyDescription')}
+        emptyTitle={t('home.emptyTitle')}
+        headingLevel="h3"
+        posts={latest}
+      />
+    </StaggerContainer>
+  )
+}
+
+{
+  id === 'taxonomy' && (categories.length > 0 || topTags.length > 0) && (
+    <StaggerContainer
+      as="section"
+      aria-labelledby="browse-heading"
+      class="home-section"
+      group="home-browse"
+    >
+      <FadeIn as="header" class="section-heading" order={0}>
+        <h2 class="section-title" id="browse-heading">
+          {t('home.browse')}
+        </h2>
+        <span class="section-note">{t('home.browseNote')}</span>
+      </FadeIn>
+      <StaggerContainer
+        as="div"
+        class="taxonomy-grid"
+        group="home-taxonomy"
+        stagger={80}
+      >
+        <FadeIn order={0}>
+          <h3 class="taxonomy-subtitle">{t('home.categories')}</h3>
+          <CategoryList categories={categories.slice(0, 6)} />
+        </FadeIn>
+        <FadeIn order={1}>
+          <h3 class="taxonomy-subtitle">{t('home.tags')}</h3>
+          <TagList tags={topTags} />
+        </FadeIn>
+      </StaggerContainer>
+    </StaggerContainer>
+  )
+}

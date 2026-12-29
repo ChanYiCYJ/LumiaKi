@@ -4,6 +4,8 @@ export { createInsightsTools } from './insights';
 export { createMediaTools } from './media';
 export { createPageTools } from './page';
 export { createPluginTools } from './plugins';
+export { createProviderTools } from './providers';
 export { createSearchTools } from './search';
 export { createSiteTools } from './site';
+export { createStudioPageTools, STUDIO_PAGE_TOOL_NAMES } from './studio-page';
 export { createTaxonomyTools } from './taxonomy';

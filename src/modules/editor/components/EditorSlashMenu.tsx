@@ -11,7 +11,6 @@ import {
 } from '../services/editor-media-insert';
 import {
   EDITOR_MEDIA_KINDS,
-  EDITOR_MEDIA_PICKER_DESCRIPTION,
   EDITOR_MEDIA_PICKER_TITLE,
 } from './EditorMediaButton';
 
@@ -71,7 +70,6 @@ export function EditorSlashMenu({ csrfToken, canWrite }: EditorSlashMenuProps) {
         canWrite={canWrite}
         confirmLabel="插入所选素材"
         csrfToken={csrfToken}
-        description={EDITOR_MEDIA_PICKER_DESCRIPTION}
         multiple
         onClose={closePicker}
         onConfirm={handleConfirm}

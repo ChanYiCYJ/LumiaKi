@@ -13,11 +13,12 @@ Lumiaki 使用已发布的 Haklex `0.76.1` + Lexical `0.54.x`，不重新实现�
 | 服务 | `services/editor-document-service.ts` | `/api/posts` 草稿保存/发布/读取 |
 | 服务 | `services/editor-ai-service.ts` | `/api/editor/ai/:operation` 结构化编辑请求 |
 | 服务 | `services/editor-revision-service.ts` | 版本记录/差异展示数据（编辑器元数据） |
-| 组件 | `components/BlogEditor.tsx` | 编辑器组合、Agent store/provider/transport、工具栏、文章设置侧栏、保存与发布 |
+| 服务 | `src/server/services/post-page-conversion-service.ts` | 文章当前修订 → Studio 页面草稿：hero + richText；由 `POST /api/posts/:id/convert-to-page` 调用，不修改原文、不发布 |
+| 组件 | `components/BlogEditor.tsx` | 编辑器组合、Agent store/provider/transport、工具栏、Studio 式 TAB 侧栏（文章/翻译/Pilot）、保存与发布 |
 | 组件/服务 | `components/EditorMediaButton.tsx`、`EditorSlashMenu.tsx`、`services/editor-media-insert.ts` | 编辑器内共享全局媒体选择器（工具栏「媒体库」与 Slash Menu 条目），捕获光标后将所选素材插入为 Haklex 原生节点 |
 | 组件 | `nodes/lumia-audio.tsx`、`nodes/lumia-audio-headless.ts`、`nodes/lumia-litexml.ts`、`services/browser-document-codec.ts` | 音频自定义节点（编辑器节点、Worker/headless 节点、LiteXML `<audio>` 与 Markdown 回退） |
-| 组件 | `components/EditorSettingsPanel.tsx`、`EditorMediaButton.tsx` | 文章设置侧栏；封面/媒体字段使用共享 `MediaField`/`MediaPickerModal` |
-| 组件 | `components/EditorAiDock.tsx`、`ai/article-ai-context.ts` | 文章 AI 悬浮卡片（复用后台 AI 卡片结构/样式）、实时文章上下文与系统提示词、选区快捷指令与 Diff Review 摘要 |
+| 组件 | `components/EditorSettingsPanel.tsx`、`EditorMediaButton.tsx` | 文章与翻译设置分组（由侧栏 TAB 切换显示）；封面/媒体字段使用共享 `MediaField`/`MediaPickerModal` |
+| 组件 | `components/EditorAiDock.tsx`、`ai/article-ai-context.ts` | Pilot 侧栏面板（Studio 式 TAB 侧栏内的文章 AI 面板，复用后台 AI 工作区样式）、实时文章上下文与系统提示词、选区快捷指令与 Diff Review 摘要 |
 | 组件 | `components/EditorAcceptanceSaver.tsx` | 人类接受 Diff 后、Haklex 物化完成时保存新修订 |
 | 组件 | `components/ToolbarAiRewriteButton.tsx` | 选区 AI 改写按钮（真实 `AGENT_PIN_SELECTION_COMMAND`） |
 | 组件 | `components/EditorAiContext.tsx`、`EditorToolbar.tsx`、`EditorPreview.tsx` | 共享上下文/版本信息/预览/保存发布 UI |
@@ -28,7 +29,7 @@ Lumiaki 使用已发布的 Haklex `0.76.1` + Lexical `0.54.x`，不重新实现�
 
 - **Surface plugins**：`SlashMenuPlugin`、`MentionMenuPlugin`、`BlockHandlePlugin`、`ImageEditModalPlugin`、`LiteXmlPastePlugin`、`FloatingToolbarPlugin`（传入 AI Rewrite 与内置 Ask AI 动作）、`FloatingLinkEditorPlugin`、`EmbedPlugin`、`TableRowColumnHandlesPlugin`、`TableCellResizerPlugin`。
 - **Agent 插件**（当存在可用模型 provider 时）：`AgentPanelPlugin`、`AgentSelectionPinPlugin`、`AgentLoopBridge`（`useAgentLoop({ provider, store, messageEngine })`）。
-- **实时文章上下文**：`BlogEditor` 创建 `ArticleMessagesEngine`（继承 `AgentMessagesEngine`），每次 `processWithEditor` 都从最新标题、保存状态/版本、元数据、正文与选区重建当前文章系统提示词；界面上的文章 AI 卡片 `EditorAiDock` 只负责展示与交互，不直接访问 D1。
+- **实时文章上下文**：`BlogEditor` 创建 `ArticleMessagesEngine`（继承 `AgentMessagesEngine`），每次 `processWithEditor` 都从最新标题、保存状态/版本、元数据、正文与选区重建当前文章系统提示词；界面上的 Pilot 侧栏面板 `EditorAiDock` 只负责展示与交互，不直接访问 D1。
 - **Kernel 插件**：`DiffReviewOverlayPlugin`、`EditorAcceptanceSaver`。
 - 自定义节点：`AgentDiffEditNode`（Haklex 提供的 diff 节点）。
 
@@ -46,7 +47,7 @@ Lumiaki 使用已发布的 Haklex `0.76.1` + Lexical `0.54.x`，不重新实现�
 ## 3. Haklex Agent 数据流
 
 ```text
-Floating toolbar "AI Rewrite" / "Ask AI" / EditorAiDock 输入框或选区快捷指令
+Floating toolbar "AI Rewrite" / "Ask AI" / Pilot 侧栏输入框或选区快捷指令
         │  (AgentSelectionPinPlugin pins selection to AgentStore；EditorAiDock 复用同一 AgentStore)
         ▼
 BlogEditor.handleSend / runQuickPrompt / starter
@@ -137,8 +138,8 @@ ContentService.savePostDraft -> new post_revisions row (DRAFT) -> current_revisi
 
 ## 7. 预览与公开渲染
 
-- `/admin/posts/:id/edit` 用 `BlogEditor`；顶栏已移除旧的编辑器品牌标题；右侧栏仅承载文章设置（摘要/分类/标签/封面/精选），可收起/展开（`lumia-editor-rail` 记住偏好）；标题区已移除，正文画布无外边距/卡片边框并铺满顶栏与侧栏之间的工作区；当前文章标题在 64px Studio 风格顶栏内直接编辑，标题下方仅保留点状发布状态、未发布修改提示与保存错误（界面不再常驻显示版本号，版本仅用于内部保存/AI 上下文），`EditorAiDock` 上下文条展示实时标题、状态、字数与分类/标签（不显示版本号）。
-- 文章编辑助手更名为 **Pilot**，入口内嵌在编辑器格式工具栏末端（`EditorToolbar` 的纯文字「Pilot」按钮，带 `aria-expanded`/`aria-controls`，不配装饰图标），用于打开/收起浮于右下角的 `EditorAiDock` 卡片（不再渲染底部悬浮按钮）。卡片复用后台 AI 卡片的轻量结构（收紧阴影与圆角，头部以纯文字「当前文章」标识范围并带关闭按钮），上下文条与快捷指令为扁平 hairline 布局，展示当前文章标题/状态/字数与分类/标签、随「正文为空 / 有正文 / 有选区」变化的快捷指令、选区 chip、模型选择、执行轨迹、错误重试与 Diff Review 接受/拒绝卡片；无可用模型时显示 Provider 配置入口。待审核修改未处理完时禁止新建对话，避免丢失 Diff Review 状态。选区浮动工具栏的 AI Rewrite / Ask AI 保留；Studio 的文章 overlay 中同样挂载该卡片且层级位于 Studio 壳层之上。
+- `/admin/posts/:id/edit` 用 `BlogEditor`；顶栏已移除旧的编辑器品牌标题；右侧 320px 侧边栏按 Studio 属性面板的固定顶部分段 TAB 版式分为「文章 / 翻译 / Pilot」（30px 标签、5px 圆角、中性填充激活态、hairline 分区），可收起/展开（`lumia-editor-rail` 记住展开偏好，`lumia-editor-rail-tab` 在 `sessionStorage` 记住 TAB）；标题区已移除，正文画布无外边距/卡片边框并铺满顶栏与侧栏之间的工作区；当前文章标题在 64px Studio 风格顶栏内直接编辑，标题下方仅保留点状发布状态、未发布修改提示与保存错误（界面不再常驻显示版本号，版本仅用于内部保存/AI 上下文）。「文章」TAB 承载摘要/归档/封面/展示，「翻译」TAB 承载语言版本与翻译设置：头部显示已关联数量，同译文组文章可点击，未关联当前组的其他语言文章列在「其他语言文章」中（最多读取最近 200 条，最多 220px 滚动）并可直接打开；有未保存修改时切换被阻止并提示先保存。「文章」设置底部的「转为页面」按钮先保存当前修订，再调用 `POST /api/posts/:id/convert-to-page` 生成 Studio 页面草稿（标题/摘要/安全封面 → hero，正文 LiteXML → richText 模块），独立编辑页跳转 `/admin/studio?page=…`，Studio 文章浮层通过回调无刷新载入新页面；原文章保留，转换不发布新页面。该入口只对可进入 Studio 的 admin 显示。
+- 文章编辑助手更名为 **Pilot**，入口只保留侧栏 Pilot TAB；编辑器格式工具栏的 Pilot 按钮已移除（仅剩 Haklex 格式工具与媒体库入口）。选区浮动工具栏的 AI Rewrite / Ask AI 与快捷指令/发送会自动展开侧栏并切到 Pilot TAB。Pilot 面板 `EditorAiDock` 以全高 flex 布局填充侧栏（上下文头部 / 可滚动消息流 / 底部输入区），不再有覆盖画布的 420px 卡片、圆角阴影、独立关闭按钮或工具条；上下文头部左侧直接显示实时文章标题（12px、500、单行省略），右侧为 24px 新建对话图标按钮，下方保留状态/未保存提示/字数与分类标签（不显示版本号），已移除「当前文章」范围标签。空状态不再渲染标题与说明段落，只保留随「正文为空 / 有正文 / 有选区」变化的 hairline 快捷指令行；选区 chip、模型选择、执行轨迹、错误重试与 Diff Review 接受/拒绝卡片都留在同一面板内。底部输入栏与 Studio Pilot 共用 `.ai-composer*` 规则，移除编辑器遗留的 `/` 装饰与尺寸覆盖（选区 chip 也复用共享 `.ai-pending-*` 样式）。无可用模型时显示 Provider 配置入口。待审核修改未处理完时禁止新建对话，避免丢失 Diff Review 状态；Studio 的文章 overlay 中侧栏位于 Studio 壳层内，不再有高于壳层的浮层。
 - `/preview/posts/:id` 和 `/preview/pages/:id` 读取最新修订并用 `EditorPreview`/页面 renderer 渲染；预览同样通过认证（草稿不可匿名访问）。
 - 公开文章 `/posts/:slug` 只读 `published_revision_id` 的 Lexical JSON，经 `RichArticleContent`（Haklex `RichRenderer` + 真实 CodeBlock/Mermaid static renderers）SSR；图片/图库点击通过 `lumia:image-open` 由宿主打开共享 `ImageLightbox`，自定义 `LumiaAudioNode` 渲染 `AudioPlayer`。
 - 页面 `richText` 区块在服务端把 LiteXML 经 codec 转成 Lexical，再交给 `PageSchemaRenderer`/共享 Haklex renderer；浏览器不解析模型 XML，也不使用 `dangerouslySetInnerHTML` 渲染模型文本。页面与首页模块的 `mediaGallery`/`mediaShowcase`、hero 与布局背景图统一使用 `src/components/media/` 的公开展示组件。

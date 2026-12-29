@@ -310,7 +310,7 @@ export default function AccountsPanel({
             </span>
             <div>
               <p className="admin-empty-title">还没有账号</p>
-              <p className="admin-empty-description">创建第一个子账号并分配角色与附加权限。</p>
+              <p className="admin-empty-description">创建子账号并分配角色与权限。</p>
             </div>
           </div>
           <button className="admin-btn admin-btn--sm admin-btn--primary" onClick={openCreate} type="button">
@@ -417,11 +417,6 @@ export default function AccountsPanel({
       )}
 
       <AdminModal
-        description={
-          editor?.mode === 'edit'
-            ? '修改显示名称、角色、附加权限与头像；邮箱作为登录标识不可更改。'
-            : '创建子账号并分配角色与附加权限；子账号登录后可自行修改名称与头像。'
-        }
         footer={
           <>
             <button className="admin-btn" disabled={busy} onClick={closeEditor} type="button">
@@ -507,7 +502,6 @@ export default function AccountsPanel({
                 type="password"
                 value={password}
               />
-              <p className="admin-field-hint">至少 10 个字符。</p>
             </div>
           ) : null}
           <div className="admin-field">

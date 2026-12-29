@@ -163,6 +163,21 @@ export function mergeGitalkSettings(
 }
 
 /**
+ * The four OAuth/repository fields required before any Gitalk UI may render.
+ * `enabled` is checked separately because the admin settings page reports
+ * "configured" (fields complete) and "enabled" independently.
+ */
+export function isGitalkConfigComplete(settings: GitalkEffectiveSettings): boolean {
+  return Boolean(settings.clientID && settings.clientSecret && settings.repo && settings.owner);
+}
+
+/** True only when Gitalk is both enabled and fully configured. */
+export function isGitalkAvailable(env: GitalkRuntimeEnv, storedValue?: unknown): boolean {
+  const merged = mergeGitalkSettings(env, storedValue);
+  return merged.enabled && isGitalkConfigComplete(merged);
+}
+
+/**
  * Returns the browser-safe Gitalk config only when the minimum OAuth +
  * repository fields are present. Missing/partial or disabled config hides the
  * comment area entirely, keeping existing article pages unchanged.
@@ -173,15 +188,7 @@ export function resolveGitalkConfig(
   storedValue?: unknown,
 ): GitalkConfig | null {
   const merged = mergeGitalkSettings(env, storedValue);
-  if (
-    !merged.enabled ||
-    !merged.clientID ||
-    !merged.clientSecret ||
-    !merged.repo ||
-    !merged.owner
-  ) {
-    return null;
-  }
+  if (!merged.enabled || !isGitalkConfigComplete(merged)) return null;
 
   const title = post.title.trim().slice(0, 240);
   const body = post.body.trim().slice(0, 8_000);

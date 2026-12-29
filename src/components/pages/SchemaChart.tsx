@@ -7,20 +7,9 @@ export interface SchemaChartPoint {
   value: number;
 }
 
-const PALETTE = [
-  '#18181b',
-  '#4f46e5',
-  '#a1a1aa',
-  '#818cf8',
-  '#52525b',
-  '#6366f1',
-  '#d4d4d8',
-  '#4338ca',
-  '#71717a',
-  '#a5b4fc',
-  '#3f3f46',
-  '#c7d2fe',
-];
+// Resolved by SchemaChart.module.css so the series palette follows the page
+// theme (including the HTML data-theme overrides) without client JavaScript.
+const PALETTE = Array.from({ length: 12 }, (_, index) => `var(--schema-chart-${index + 1})`);
 
 const WIDTH = 640;
 const HEIGHT = 220;

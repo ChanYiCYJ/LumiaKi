@@ -48,13 +48,43 @@ export default function GitalkComments({
   locale?: Locale;
 }) {
   const t = getT(locale);
+  const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<LoadState>('loading');
   const [attempt, setAttempt] = useState(0);
+  const [inView, setInView] = useState(false);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
+  // Defer the heavy Gitalk bundle until the comment area approaches the
+  // viewport even when the island itself hydrated early (Studio page
+  // sections are rendered inside a client:load renderer). Returning from the
+  // GitHub OAuth redirect carries `?code=` and must load immediately wherever
+  // the comments sit on the page.
   useEffect(() => {
+    if (inView) return;
+    const root = rootRef.current;
+    if (!root) return;
+    const hasOAuthCode = new URLSearchParams(window.location.search).has('code');
+    if (hasOAuthCode || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '240px 0px' },
+    );
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [inView]);
+
+  useEffect(() => {
+    if (!inView) return;
     let cancelled = false;
     const container = containerRef.current;
     if (!container) return;
@@ -91,10 +121,10 @@ export default function GitalkComments({
       // left behind or duplicated.
       container.replaceChildren();
     };
-  }, [attempt, config]);
+  }, [attempt, config, inView]);
 
   return (
-    <div className="comments-island" data-gitalk-status={status}>
+    <div className="comments-island" data-gitalk-status={status} ref={rootRef}>
       {status === 'loading' && (
         <div aria-live="polite" className="comments-loading" role="status">
           <span className="sr-only">{t('comment.loading')}</span>

@@ -10,6 +10,7 @@ export const agentPostCreateSchema = z
   .object({
     title: z.string().trim().min(1).max(200),
     slug: z.string().trim().max(80).optional(),
+    locale: z.enum(['zh-CN', 'en', 'ja']).optional(),
     markdown: markdownSchema.optional(),
     litexml: litexmlSchema.optional(),
     lexicalState: z.unknown().optional(),

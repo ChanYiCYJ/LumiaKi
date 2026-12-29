@@ -7,6 +7,8 @@ import { z } from 'zod';
 export const aiTranslationRequestSchema = z
   .object({
     locale: z.enum(['zh-CN', 'en', 'ja']),
+    /** Existing target drafts are only overwritten when explicitly requested. */
+    retranslate: z.boolean().default(false),
     providerId: z.string().trim().min(1).max(80).optional(),
     modelId: z.string().trim().min(1).max(160).optional(),
     optimize: z.boolean().default(true),

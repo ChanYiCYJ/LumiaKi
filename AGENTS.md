@@ -53,8 +53,9 @@ Windows 沙箱/受限环境如果 Workerd 报临时目录 `CreateDirectory` 拒�
    - 通过注入的 ports / services 与外部交互：`ModelGateway`、`ToolServices`、`RunPersistencePort`、`ApprovalPort`、`DocumentCodecPort`。
    - 运行测试在 `tests/ai-core.test.ts`（真实 pi-agent-core + 测试 Model transport）。
 2. **浏览器永远拿不到 Provider API Key。**
-   - Secrets 只从 Worker env 读取；`model_providers` 只存 `secret_name`。
+   - Provider Key 默认从 Worker env 的 `secretName` 读取；可选的后台保存值只以 AES-256-GCM 密文存于 `provider_credentials`，主密钥 `CREDENTIALS_ENCRYPTION_KEY` 只来自 Worker env。`model_providers` 仍只存 `secret_name`。
    - 不要新增返回密钥、Base URL 之外凭据字段的接口/日志。
+   - 密钥明文只在 Worker 内解密；写接口必须 admin + CSRF + 限流，生产强制 HTTPS，审计元数据不得包含 Key。密文须绑定 Provider ID、Base URL 与 Secret 名称，变更后旧 Key 失效。
    - Provider URL 校验会拒绝内网/HTTP（除非显式本地开发标志）。
 3. **服务端 AI 主路径**：`/api/ai/chat` → `AgentRuntime` → Tool Registry/Executor/Guard → Repositories。前端只消费统一 SSE 事件。
 4. **Haklex 浏览器 Agent 路径**：浏览器执行文档工具，Worker 的 `/api/editor/ai/agent` 只做模型代理与 OpenAI SSE 转换；不要让浏览器直连 Provider。
@@ -67,9 +68,10 @@ Windows 沙箱/受限环境如果 Workerd 报临时目录 `CreateDirectory` 拒�
    - 服务器常规内容工具只创建 Draft / draft revision / generation；发布、删除与站点配置仅可通过 high_risk 工具执行，必须先获得与工具名/参数哈希/用户/会话绑定的人类审批，消费后不可重放。
    - 编辑器 AI 修改先进入 Haklex Diff Review；持久化前必须用 `projectAgentDiffNodesToFactualState`。
    - 接受才保存新 revision；拒绝不保存。不要绕过 `EditorAcceptanceSaver`。
+   - Studio Pilot 的当前页作用域是服务端强制边界：`scopePageId`、请求级 `allowedTools` 与会话 `scope_page_id` 都不能只靠前端或提示词实现；`get_current_page` / `update_current_page` / `publish_current_page` 必须忽略模型提供的页面参数，只使用 `ToolContext.scopePageId`，更新只写草稿、发布仍经审批。
 7. **所有业务写入必须经过 Repository/Service。**
    - 固定 SQL + Prepared Statement 参数绑定；禁止把用户输入拼接进 SQL。
-   - API Key 不进普通 DB/JSON 字段。
+   - API Key 明文不进普通 DB/JSON 字段；只允许通过 `provider_credentials` 的加密服务写入密文。
    - 编辑器和页面不要直接访问 D1；浏览器只通过 API。
 8. **公开站只读已发布 revision。**
    - 公开 SQL 用 `published_revision_id`，不能读 `current_revision_id`（可能含未发布草稿）。
@@ -88,8 +90,8 @@ Windows 沙箱/受限环境如果 Workerd 报临时目录 `CreateDirectory` 拒�
 
 1. 在 `src/ai/providers/provider-registry.ts` 增加非敏感默认配置（id/name/kind/baseUrl/secretName/models）。
 2. OpenAI-compatible 协议已由 `OpenAICompatibleClient` 支持；仅在协议差异无法用配置表达时扩展客户端。
-3. Provider 信息进入 `/api/ai/models`、`/api/ai/providers`，密钥只通过 Cloudflare Secrets。
-4. 加测试：可用性/缺密钥/URL 校验/不泄露密钥。参考 `tests/server-integration.test.ts`。
+3. Provider 信息进入 `/api/ai/models`、`/api/ai/providers`；密钥通过 Worker Secret 或后台加密凭据解析，二者都不得返回浏览器。
+4. 加测试：可用性/缺密钥/URL 校验/不泄露密钥。参考 `tests/server-integration.test.ts` 与 `tests/provider-credentials.test.ts`。
 
 ### 新增内置 Tool
 
@@ -142,6 +144,8 @@ npm run build
 - 后台管理（文章分页/批量、分类标签、站点设置）：`tests/admin-management.test.ts`
 - 账号角色/附加权限/头像/最后管理员保护、令牌作用域上限与实时角色校验：`tests/accounts.test.ts`
 - GitHub OAuth 登录绑定（state 签名、绑定/登录/冲突/解绑/错误映射）：`tests/github-oauth.test.ts`
+- Provider Key 服务端加密存储、绑定/失效/不回显：`tests/provider-credentials.test.ts`
+- Gitalk token 代理读取后台凭据、换码与错误映射：`tests/gitalk-token.test.ts`
 
 浏览器/E2E 验证：
 
@@ -165,7 +169,7 @@ npm run build
 - 插件 UI 描述符已建模但尚未在管理 UI 中做按描述符的通用渲染。
 - 没有真实 Provider 凭据的仓库内验证；E2E 使用测试替身。
 - 认证为单站点 bootstrap 模型，无公开注册/找回密码/账号删除/修改登录邮箱；可选 GitHub OAuth 仅用于已绑定现有账号登录（不自动注册/自动绑定，不保存 GitHub access token），子账号由管理员在 `/admin/accounts` 创建（角色与 `agent:configure` 附加权限），Skill 令牌按所属账号角色限制作用域并实时校验角色。
-- 评论数据模型/审核接口尚未提供；后台 Comments 只有真实空状态。
-- 公开前台站点身份现在由 `site_settings` 驱动（仅缺失时回退 `src/config/site.ts`）；`/admin/studio` 的全局字段通过现有 Settings API 写入同一份数据。Home 模块使用现有 `pages` 表中保留 slug `home-modules`，不新建内容表。Studio 尚未实现“设为任意页面为首页”与 AI 建议 UI。
+- 评论数据模型/审核接口尚未提供；`/admin/comments` 展示 Gitalk 接入状态、仓库入口和引导，不提供站内评论列表。可选 Gitalk 评论区可在文章编辑器按篇启停（`metadata.commentsEnabled`，缺省启用），也作为 Studio 的 `comments` 页面区块复用同一份站点配置（每页最多一个，未配置时不渲染）；评论数据仍在 GitHub Issues，其 Client Secret 按 Gitalk 设计会下发浏览器，必须使用专用 OAuth App，不能填写 PAT 或复用登录用 OAuth App。
+- 公开前台站点身份现在由 `site_settings` 驱动（仅缺失时回退 `src/config/site.ts`）；`/admin/studio` 的全局字段通过现有 Settings API 写入同一份数据。Home 模块使用现有 `pages` 表中保留 slug `home-modules`，不新建内容表。Studio 尚未实现“设为任意页面为首页”；Studio Pilot 位于右侧属性面板的「Pilot」标签，只操作当前页面 Schema，文章正文的 Diff Review 仍在文章编辑器的文章 Pilot 中完成。
 
 如果修改这些内容，请同时更新 README、ARCHITECTURE 与对应 docs。

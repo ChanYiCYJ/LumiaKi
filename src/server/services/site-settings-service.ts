@@ -3,6 +3,7 @@ import { invalidatePublicSiteConfigCache } from './public-site-config';
 import {
   asGitalkRecord,
   GITALK_DEFAULT_PROXY,
+  isGitalkConfigComplete,
   mergeGitalkSettings,
 } from '@/config/gitalk';
 import {
@@ -15,7 +16,9 @@ import {
   type SiteFocusItem,
 } from '@/config/site';
 import {
+  normalizeHomeModuleLayout,
   normalizeHiddenHomeModules,
+  type HomeDefaultLayoutItem,
   type HomeDefaultModuleId,
 } from '@/config/home-modules';
 
@@ -72,7 +75,11 @@ export interface AdminSiteSettings {
   shareImage: string;
   /** Fixed home blocks hidden in Studio: profile / featured / latest / taxonomy. */
   homeHiddenModules: HomeDefaultModuleId[];
+  /** Order and before/after slot of the fixed home blocks. */
+  homeModuleLayout: HomeDefaultLayoutItem[];
   authorName: string;
+  /** Whether the public site serves en/ja locales and translation UI. */
+  multilingualEnabled: boolean;
   language: string;
   timezone: string;
   defaultTheme: 'light' | 'dark' | 'system';
@@ -240,12 +247,7 @@ export class AdminSiteSettingsService {
         ? rawTheme
         : DEFAULT_SITE_SETTINGS.defaultTheme;
     const mergedGitalk = mergeGitalkSettings(this.env, stored.gitalk);
-    const gitalkComplete = Boolean(
-      mergedGitalk.clientID &&
-        mergedGitalk.clientSecret &&
-        mergedGitalk.repo &&
-        mergedGitalk.owner,
-    );
+    const gitalkComplete = isGitalkConfigComplete(mergedGitalk);
 
     return {
       settings: {
@@ -261,7 +263,9 @@ export class AdminSiteSettingsService {
         homeBackgroundImage: asText(stored.homeBackgroundImage, ''),
         shareImage: asText(stored.shareImage, ''),
         homeHiddenModules: normalizeHiddenHomeModules(stored.homeHiddenModules),
+        homeModuleLayout: normalizeHomeModuleLayout(stored.homeModuleLayout),
         authorName: asText(stored.authorName, ''),
+        multilingualEnabled: stored.multilingualEnabled !== false,
         language: asText(stored.language, DEFAULT_SITE_SETTINGS.language),
         timezone: asText(stored.timezone, DEFAULT_SITE_SETTINGS.timezone),
         defaultTheme,
@@ -314,6 +318,12 @@ export class AdminSiteSettingsService {
     }
     if (Array.isArray(nextPatch.focus)) {
       nextPatch.focus = normalizeFocusItems(nextPatch.focus);
+    }
+    if (Array.isArray(nextPatch.homeModuleLayout)) {
+      nextPatch.homeModuleLayout = normalizeHomeModuleLayout(nextPatch.homeModuleLayout);
+    }
+    if (Array.isArray(nextPatch.homeHiddenModules)) {
+      nextPatch.homeHiddenModules = normalizeHiddenHomeModules(nextPatch.homeHiddenModules);
     }
     const incomingLocaleSettings = asPlainRecord(patch.localeSettings);
     if (incomingLocaleSettings) {

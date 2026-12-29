@@ -16,6 +16,17 @@ import type {
  * revision, and its publication time has arrived.
  */
 const PUBLIC_FROM = `
+  FROM effective_posts p
+  JOIN post_revisions pr
+    ON pr.id = p.published_revision_id
+   AND pr.post_id = p.id
+  LEFT JOIN users u ON u.id = p.author_id
+  LEFT JOIN categories c ON c.id = p.category_id
+  LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = p.requested_locale
+`;
+
+/** Direct published rows (not group-collapsed), used by detail lookups. */
+const DIRECT_PUBLIC_FROM = `
   FROM posts p
   JOIN post_revisions pr
     ON pr.id = p.published_revision_id
@@ -23,6 +34,7 @@ const PUBLIC_FROM = `
   LEFT JOIN users u ON u.id = p.author_id
   LEFT JOIN categories c ON c.id = p.category_id
   LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = p.locale
+  LEFT JOIN posts origin ON origin.id = COALESCE(p.translation_group_id, p.id)
 `;
 
 const SUMMARY_COLUMNS = `
@@ -53,7 +65,7 @@ const SUMMARY_COLUMNS = `
       )
       FROM post_tags pt
       JOIN tags t ON t.id = pt.tag_id
-      LEFT JOIN tag_translations tt ON tt.tag_id = t.id AND tt.locale = p.locale
+      LEFT JOIN tag_translations tt ON tt.tag_id = t.id AND tt.locale = p.requested_locale
       WHERE pt.post_id = p.id
     ),
     '[]'
@@ -61,11 +73,15 @@ const SUMMARY_COLUMNS = `
   CAST(json_extract(pr.metadata_json, '$.aiTranslation') AS TEXT) AS ai_translation_json
 `;
 
+/** Summary columns for direct (not group-collapsed) rows, whose locale is p.locale. */
+const DIRECT_SUMMARY_COLUMNS = SUMMARY_COLUMNS.replaceAll('p.requested_locale', 'p.locale');
+
 export interface PublishedPostRow extends MappedPostRow {
   content_json: string;
   locale: string;
   translation_group_id: string;
   ai_translation_json: string | null;
+  comments_enabled?: number | boolean | null;
 }
 
 export interface SearchRow extends MappedPostRow {
@@ -93,19 +109,70 @@ export interface PostTagPairRow {
 }
 
 export function publicCondition(
-  now: string,
-  locale: Locale = DEFAULT_LOCALE,
+  _now: string,
+  _locale: Locale = DEFAULT_LOCALE,
 ): { sql: string; params: string[] } {
   return {
-    sql: `p.status = 'published'
-      AND p.published_revision_id IS NOT NULL
-      AND p.published_at IS NOT NULL
-      AND p.published_at <= ?
-      AND pr.status = 'published'
-      AND p.locale = ?`,
-    params: [now, locale],
+    sql: 'p.effective_rank = 1',
+    params: [],
   };
 }
+
+/**
+ * Builds the ordered public read model. Every translation group contributes
+ * exactly one published row: the requested locale when available, otherwise
+ * the original post (the row whose id owns the group), then the default
+ * locale, then any published translation. Draft and scheduled rows never enter
+ * the CTE. AI translations whose recorded source revision no longer matches
+ * the origin's published revision are excluded so the public site falls back
+ * to the original until the refreshed translation is published.
+ */
+function effectivePostsSource(
+  now: string,
+  locale: Locale,
+): { cte: string; params: string[] } {
+  return {
+    cte: `WITH effective_posts AS (
+      SELECT p.*, ? AS requested_locale,
+        ROW_NUMBER() OVER (
+          PARTITION BY COALESCE(p.translation_group_id, p.id)
+          ORDER BY
+            CASE WHEN p.locale = ? THEN 0
+                 WHEN p.id = COALESCE(p.translation_group_id, p.id) THEN 1
+                 WHEN p.locale = ? THEN 2
+                 ELSE 3 END,
+            p.published_at DESC,
+            p.id DESC
+        ) AS effective_rank
+      FROM posts p
+      JOIN post_revisions pr
+        ON pr.id = p.published_revision_id
+       AND pr.post_id = p.id
+      LEFT JOIN posts origin ON origin.id = COALESCE(p.translation_group_id, p.id)
+      WHERE p.status = 'published'
+        AND p.published_revision_id IS NOT NULL
+        AND p.published_at IS NOT NULL
+        AND p.published_at <= ?
+        AND pr.status = 'published'
+        AND (
+          json_extract(pr.metadata_json, '$.aiTranslation.sourceRevisionId') IS NULL
+          OR origin.published_revision_id IS NULL
+          OR origin.status <> 'published'
+          OR json_extract(pr.metadata_json, '$.aiTranslation.sourceRevisionId') = origin.published_revision_id
+        )
+    )`,
+    params: [locale, locale, DEFAULT_LOCALE, now],
+  };
+}
+
+/** Freshness predicate for direct (non-CTE) published translation lookups. */
+const FRESH_AI_TRANSLATION = `(
+  json_extract(pr.metadata_json, '$.aiTranslation.sourceRevisionId') IS NULL
+  OR origin.published_revision_id IS NULL
+  OR origin.status <> 'published'
+  OR json_extract(pr.metadata_json, '$.aiTranslation.sourceRevisionId') = origin.published_revision_id
+)`;
+
 
 function appendSearchConditions(
   terms: string[],
@@ -123,7 +190,7 @@ function appendSearchConditions(
         SELECT 1
         FROM post_tags spt
         JOIN tags st ON st.id = spt.tag_id
-        LEFT JOIN tag_translations stt ON stt.tag_id = st.id AND stt.locale = p.locale
+        LEFT JOIN tag_translations stt ON stt.tag_id = st.id AND stt.locale = p.requested_locale
         WHERE spt.post_id = p.id
           AND lower(COALESCE(NULLIF(stt.name, ''), st.name)) LIKE ? ESCAPE '\\'
       )
@@ -176,10 +243,11 @@ export async function listPublishedPosts(
   const page = clampInteger(options.page, 1, 1, 100_000);
   const pageSize = clampInteger(options.pageSize, 9, 1, 50);
   const filter = buildListFilter(options, now);
+  const source = effectivePostsSource(now, options.locale ?? DEFAULT_LOCALE);
 
   const countRow = await db
-    .prepare(`SELECT COUNT(*) AS total ${PUBLIC_FROM} WHERE ${filter.where}`)
-    .bind(...filter.params)
+    .prepare(`${source.cte} SELECT COUNT(*) AS total ${PUBLIC_FROM} WHERE ${filter.where}`)
+    .bind(...source.params, ...filter.params)
     .first<{ total: number }>();
   const total = Number(countRow?.total ?? 0);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -189,12 +257,12 @@ export async function listPublishedPosts(
 
   const rows = await db
     .prepare(
-      `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+      `${source.cte} SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
        WHERE ${filter.where}
        ORDER BY p.published_at ${direction}, p.id ${direction}
        LIMIT ? OFFSET ?`,
     )
-    .bind(...filter.params, pageSize, offset)
+    .bind(...source.params, ...filter.params, pageSize, offset)
     .all<MappedPostRow>();
 
   return {
@@ -213,24 +281,26 @@ export async function getFeaturedPosts(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<PostSummary[]> {
   const publicFilter = publicCondition(now, locale);
+  const source = effectivePostsSource(now, locale);
   const rows = await db
     .prepare(
-      `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+      `${source.cte} SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
        WHERE ${publicFilter.sql}
          AND COALESCE(json_extract(pr.metadata_json, '$.featured'), 0) = 1
        ORDER BY p.published_at DESC, p.id DESC
        LIMIT ?`,
     )
-    .bind(...publicFilter.params, clampInteger(limit, 1, 1, 12))
+    .bind(...source.params, clampInteger(limit, 1, 1, 12))
     .all<MappedPostRow>();
   return rows.results.map(toPostSummary);
 }
 
-const DETAIL_COLUMNS = `
-  ${SUMMARY_COLUMNS},
+const DIRECT_DETAIL_COLUMNS = `
+  ${DIRECT_SUMMARY_COLUMNS},
   p.locale,
   COALESCE(p.translation_group_id, p.id) AS translation_group_id,
-  pr.lexical_state_json AS content_json
+  pr.lexical_state_json AS content_json,
+  CASE WHEN json_extract(pr.metadata_json, '$.commentsEnabled') = 0 THEN 0 ELSE 1 END AS comments_enabled
 `;
 
 const PUBLISHED_VISIBILITY = `
@@ -247,22 +317,24 @@ export async function getPublishedPostBySlug(
   now: string,
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<PublishedPostRow | null> {
-  const publicFilter = publicCondition(now, locale);
   return db
     .prepare(
-      `SELECT ${DETAIL_COLUMNS} ${PUBLIC_FROM}
-       WHERE ${publicFilter.sql} AND p.slug = ?
+      `SELECT ${DIRECT_DETAIL_COLUMNS} ${DIRECT_PUBLIC_FROM}
+       WHERE ${PUBLISHED_VISIBILITY} AND p.locale = ? AND p.slug = ?
+         AND ${FRESH_AI_TRANSLATION}
        LIMIT 1`,
     )
-    .bind(...publicFilter.params, slug)
+    .bind(now, locale, slug)
     .first<PublishedPostRow>();
 }
 
 /**
  * Finds a published post by slug without restricting to one locale. Used only
- * for public detail fallback rendering: prefer the requested locale, then the
- * default locale, then any other published match. Drafts and scheduled posts
- * remain invisible because the same published-only predicate is applied.
+ * for public detail fallback routing: prefer the original row (so a stale or
+ * missing translation resolves back to the same source), then the requested
+ * locale, then the default locale, then any other published match. Stale AI
+ * rows are returned for routing only; the detail resolver never renders them
+ * as content. Drafts and scheduled posts remain invisible.
  */
 export async function getPublishedPostBySlugAnyLocale(
   db: D1Database,
@@ -272,9 +344,10 @@ export async function getPublishedPostBySlugAnyLocale(
 ): Promise<PublishedPostRow | null> {
   return db
     .prepare(
-      `SELECT ${DETAIL_COLUMNS} ${PUBLIC_FROM}
+      `SELECT ${DIRECT_DETAIL_COLUMNS} ${DIRECT_PUBLIC_FROM}
        WHERE ${PUBLISHED_VISIBILITY} AND p.slug = ?
-       ORDER BY CASE WHEN p.locale = ? THEN 0 WHEN p.locale = ? THEN 1 ELSE 2 END,
+       ORDER BY CASE WHEN p.id = COALESCE(p.translation_group_id, p.id) THEN 0
+                     WHEN p.locale = ? THEN 1 WHEN p.locale = ? THEN 2 ELSE 3 END,
                 p.published_at DESC, p.id DESC
        LIMIT 1`,
     )
@@ -291,13 +364,30 @@ export async function getPublishedPostByGroupAndLocale(
 ): Promise<PublishedPostRow | null> {
   return db
     .prepare(
-      `SELECT ${DETAIL_COLUMNS} ${PUBLIC_FROM}
+      `SELECT ${DIRECT_DETAIL_COLUMNS} ${DIRECT_PUBLIC_FROM}
        WHERE COALESCE(p.translation_group_id, p.id) = ?
          AND p.locale = ?
          AND ${PUBLISHED_VISIBILITY}
+         AND ${FRESH_AI_TRANSLATION}
        LIMIT 1`,
     )
     .bind(translationGroupId, locale, now)
+    .first<PublishedPostRow>();
+}
+
+/** Looks up one published post by id (used to prefer the original on fallback). */
+export async function getPublishedPostById(
+  db: D1Database,
+  id: string,
+  now: string,
+): Promise<PublishedPostRow | null> {
+  return db
+    .prepare(
+      `SELECT ${DIRECT_DETAIL_COLUMNS} ${DIRECT_PUBLIC_FROM}
+       WHERE ${PUBLISHED_VISIBILITY} AND p.id = ?
+       LIMIT 1`,
+    )
+    .bind(now, id)
     .first<PublishedPostRow>();
 }
 
@@ -308,26 +398,27 @@ export async function getAdjacentPosts(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<{ newer: PostSummary | null; older: PostSummary | null }> {
   const publicFilter = publicCondition(now, locale);
+  const source = effectivePostsSource(now, locale);
   const [newerRow, olderRow] = await Promise.all([
     db
       .prepare(
-        `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+        `${source.cte} SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
          WHERE ${publicFilter.sql}
            AND (p.published_at > ? OR (p.published_at = ? AND p.id > ?))
          ORDER BY p.published_at ASC, p.id ASC
          LIMIT 1`,
       )
-      .bind(...publicFilter.params, cursor.publishedAt, cursor.publishedAt, cursor.id)
+      .bind(...source.params, cursor.publishedAt, cursor.publishedAt, cursor.id)
       .first<MappedPostRow>(),
     db
       .prepare(
-        `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+        `${source.cte} SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
          WHERE ${publicFilter.sql}
            AND (p.published_at < ? OR (p.published_at = ? AND p.id < ?))
          ORDER BY p.published_at DESC, p.id DESC
          LIMIT 1`,
       )
-      .bind(...publicFilter.params, cursor.publishedAt, cursor.publishedAt, cursor.id)
+      .bind(...source.params, cursor.publishedAt, cursor.publishedAt, cursor.id)
       .first<MappedPostRow>(),
   ]);
 
@@ -345,9 +436,10 @@ export async function getRelatedPosts(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<PostSummary[]> {
   const publicFilter = publicCondition(now, locale);
+  const source = effectivePostsSource(now, locale);
   const conditions: string[] = [publicFilter.sql, 'p.id <> ?'];
   const matchConditions: string[] = [];
-  const baseParams: string[] = [...publicFilter.params, post.id];
+  const baseParams: string[] = [post.id];
   const matchParams: string[] = [];
 
   if (post.category) {
@@ -387,12 +479,13 @@ export async function getRelatedPosts(
 
   const rows = await db
     .prepare(
-      `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+      `${source.cte} SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
        WHERE ${conditions.join(' AND ')}
        ORDER BY ${orderBy}
        LIMIT ?`,
     )
     .bind(
+      ...source.params,
       ...baseParams,
       ...matchParams,
       ...orderParams,
@@ -410,14 +503,15 @@ export async function listAllPublishedSummaries(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<PostSummary[]> {
   const publicFilter = publicCondition(now, locale);
+  const source = effectivePostsSource(now, locale);
   const rows = await db
     .prepare(
-      `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+      `${source.cte} SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
        WHERE ${publicFilter.sql}
        ORDER BY p.published_at DESC, p.id DESC
        LIMIT ?`,
     )
-    .bind(...publicFilter.params, clampInteger(limit, 100, 1, 2000))
+    .bind(...source.params, clampInteger(limit, 100, 1, 2000))
     .all<MappedPostRow>();
   return rows.results.map(toPostSummary);
 }
@@ -429,9 +523,10 @@ export async function listPublishedPostsForCategories(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<MappedPostRow[]> {
   const publicFilter = publicCondition(now, locale);
+  const source = effectivePostsSource(now, locale);
   const result = await db
     .prepare(
-      `SELECT * FROM (
+      `${source.cte} SELECT * FROM (
          SELECT ${SUMMARY_COLUMNS},
            ROW_NUMBER() OVER (
              PARTITION BY p.category_id
@@ -443,7 +538,7 @@ export async function listPublishedPostsForCategories(
        WHERE rn <= ?
        ORDER BY category_name COLLATE NOCASE, published_at DESC, id DESC`,
     )
-    .bind(...publicFilter.params, clampInteger(perCategory, 4, 1, 12))
+    .bind(...source.params, clampInteger(perCategory, 4, 1, 12))
     .all<MappedPostRow>();
   return result.results;
 }
@@ -454,18 +549,19 @@ export async function listPublishedPostTagPairs(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<PostTagPairRow[]> {
   const publicFilter = publicCondition(now, locale);
+  const source = effectivePostsSource(now, locale);
   const result = await db
     .prepare(
-      `SELECT DISTINCT pt.post_id, pt.tag_id
+      `${source.cte} SELECT DISTINCT pt.post_id, pt.tag_id
        FROM post_tags pt
-       JOIN posts p ON p.id = pt.post_id
+       JOIN effective_posts p ON p.id = pt.post_id
        JOIN post_revisions pr
          ON pr.id = p.published_revision_id
         AND pr.post_id = p.id
        WHERE ${publicFilter.sql}
        ORDER BY pt.post_id, pt.tag_id`,
     )
-    .bind(...publicFilter.params)
+    .bind(...source.params)
     .all<PostTagPairRow>();
   return result.results;
 }
@@ -477,9 +573,10 @@ export async function listPublishedPostsForTags(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<Array<MappedPostRow & { filter_tag_id: string }>> {
   const publicFilter = publicCondition(now, locale);
+  const source = effectivePostsSource(now, locale);
   const result = await db
     .prepare(
-      `SELECT * FROM (
+      `${source.cte} SELECT * FROM (
          SELECT ${SUMMARY_COLUMNS},
            t.id AS filter_tag_id,
            ROW_NUMBER() OVER (
@@ -488,19 +585,19 @@ export async function listPublishedPostsForTags(
            ) AS rn
          FROM post_tags pt
          JOIN tags t ON t.id = pt.tag_id
-         JOIN posts p ON p.id = pt.post_id
+         JOIN effective_posts p ON p.id = pt.post_id
          JOIN post_revisions pr
            ON pr.id = p.published_revision_id
           AND pr.post_id = p.id
          LEFT JOIN users u ON u.id = p.author_id
          LEFT JOIN categories c ON c.id = p.category_id
-         LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = p.locale
+         LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = p.requested_locale
          WHERE ${publicFilter.sql}
        ) ranked
        WHERE rn <= ?
        ORDER BY filter_tag_id, published_at DESC, id DESC`,
     )
-    .bind(...publicFilter.params, clampInteger(perTag, 3, 1, 12))
+    .bind(...source.params, clampInteger(perTag, 3, 1, 12))
     .all<MappedPostRow & { filter_tag_id: string }>();
   return result.results;
 }
@@ -517,14 +614,15 @@ export async function searchPublishedPosts(
   const conditions: string[] = [];
   const params: string[] = [];
   const publicFilter = publicCondition(now, locale);
+  const source = effectivePostsSource(now, locale);
   conditions.push(publicFilter.sql);
   params.push(...publicFilter.params);
   appendSearchConditions(terms, conditions, params);
   const where = conditions.join(' AND ');
 
   const totalRow = await db
-    .prepare(`SELECT COUNT(*) AS total ${PUBLIC_FROM} WHERE ${where}`)
-    .bind(...params)
+    .prepare(`${source.cte} SELECT COUNT(*) AS total ${PUBLIC_FROM} WHERE ${where}`)
+    .bind(...source.params, ...params)
     .first<{ total: number }>();
 
   const firstTermLower = terms[0]!.toLocaleLowerCase();
@@ -535,7 +633,7 @@ export async function searchPublishedPosts(
 
   const rows = await db
     .prepare(
-      `SELECT ${SUMMARY_COLUMNS},
+      `${source.cte} SELECT ${SUMMARY_COLUMNS},
          substr(
            COALESCE(pr.markdown, ''),
            max(instr(lower(COALESCE(pr.markdown, '')), ?) - 80, 1),
@@ -554,6 +652,7 @@ export async function searchPublishedPosts(
        LIMIT ? OFFSET ?`,
     )
     .bind(
+      ...source.params,
       firstTermLower,
       ...params,
       titlePattern,
@@ -572,9 +671,10 @@ export async function listCategoryCounts(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<CategoryCountRow[]> {
   const publicFilter = publicCondition(now, locale);
+  const source = effectivePostsSource(now, locale);
   const result = await db
     .prepare(
-      `SELECT c.id, c.slug,
+      `${source.cte} SELECT c.id, c.slug,
          COALESCE(NULLIF(ct.name, ''), c.name) AS name,
          COALESCE(NULLIF(ct.description, ''), c.description, '') AS description,
          COUNT(DISTINCT p.id) AS post_count
@@ -585,7 +685,7 @@ export async function listCategoryCounts(
        HAVING COUNT(DISTINCT p.id) > 0
        ORDER BY name COLLATE NOCASE`,
     )
-    .bind(...publicFilter.params)
+    .bind(...source.params)
     .all<CategoryCountRow>();
   return result.results.map((row) => ({ ...row, post_count: Number(row.post_count) }));
 }
@@ -596,24 +696,25 @@ export async function listTagCounts(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<TagCountRow[]> {
   const publicFilter = publicCondition(now, locale);
+  const source = effectivePostsSource(now, locale);
   const result = await db
     .prepare(
-      `SELECT t.id, t.slug,
+      `${source.cte} SELECT t.id, t.slug,
          COALESCE(NULLIF(tt.name, ''), t.name) AS name,
          COUNT(DISTINCT p.id) AS post_count
        FROM tags t
        JOIN post_tags pt ON pt.tag_id = t.id
-       JOIN posts p ON p.id = pt.post_id
+       JOIN effective_posts p ON p.id = pt.post_id
        JOIN post_revisions pr
          ON pr.id = p.published_revision_id
         AND pr.post_id = p.id
-       LEFT JOIN tag_translations tt ON tt.tag_id = t.id AND tt.locale = p.locale
+       LEFT JOIN tag_translations tt ON tt.tag_id = t.id AND tt.locale = p.requested_locale
        WHERE ${publicFilter.sql}
        GROUP BY t.id, t.slug, COALESCE(NULLIF(tt.name, ''), t.name)
        HAVING COUNT(DISTINCT p.id) > 0
        ORDER BY post_count DESC, name COLLATE NOCASE`,
     )
-    .bind(...publicFilter.params)
+    .bind(...source.params)
     .all<TagCountRow>();
   return result.results.map((row) => ({ ...row, post_count: Number(row.post_count) }));
 }
@@ -623,6 +724,8 @@ export interface PublishedTranslationRow {
   locale: Locale;
   slug: string;
   updated_at: string;
+  /** True for the group's original row (the source-language content). */
+  is_original: boolean;
 }
 
 /** Published post rows across all locales, used for sitemap and alternates. */
@@ -633,16 +736,19 @@ export async function listPublishedTranslationRows(
   const result = await db
     .prepare(
       `SELECT COALESCE(p.translation_group_id, p.id) AS translation_group_id, p.locale, p.slug,
-              COALESCE(p.updated_at, p.published_at) AS updated_at
+              COALESCE(p.updated_at, p.published_at) AS updated_at,
+              CASE WHEN p.id = COALESCE(p.translation_group_id, p.id) THEN 1 ELSE 0 END AS is_original
        FROM posts p
        JOIN post_revisions pr
          ON pr.id = p.published_revision_id
         AND pr.post_id = p.id
+       LEFT JOIN posts origin ON origin.id = COALESCE(p.translation_group_id, p.id)
        WHERE p.status = 'published'
          AND p.published_revision_id IS NOT NULL
          AND p.published_at IS NOT NULL
          AND p.published_at <= ?
          AND pr.status = 'published'
+         AND ${FRESH_AI_TRANSLATION}
        ORDER BY translation_group_id, p.locale`,
     )
     .bind(now)
@@ -651,12 +757,14 @@ export async function listPublishedTranslationRows(
       locale: string;
       slug: string;
       updated_at: string;
+      is_original: number;
     }>();
   return (result.results ?? []).map((row) => ({
     translation_group_id: row.translation_group_id,
     locale: isLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
     slug: row.slug,
     updated_at: row.updated_at,
+    is_original: Number(row.is_original) === 1,
   }));
 }
 
@@ -672,6 +780,7 @@ export async function getPublishedTranslationsForPost(
        JOIN post_revisions pr
          ON pr.id = p.published_revision_id
         AND pr.post_id = p.id
+       LEFT JOIN posts origin ON origin.id = COALESCE(p.translation_group_id, p.id)
        WHERE COALESCE(p.translation_group_id, p.id) = (
            SELECT COALESCE(translation_group_id, id) FROM posts WHERE id = ? LIMIT 1
          )
@@ -680,6 +789,7 @@ export async function getPublishedTranslationsForPost(
          AND p.published_at IS NOT NULL
          AND p.published_at <= ?
          AND pr.status = 'published'
+         AND ${FRESH_AI_TRANSLATION}
        ORDER BY p.locale`,
     )
     .bind(postId, now)
@@ -705,12 +815,14 @@ export async function getPublishedTranslationsForGroup(
        JOIN post_revisions pr
          ON pr.id = p.published_revision_id
         AND pr.post_id = p.id
+       LEFT JOIN posts origin ON origin.id = COALESCE(p.translation_group_id, p.id)
        WHERE COALESCE(p.translation_group_id, p.id) = ?
          AND p.status = 'published'
          AND p.published_revision_id IS NOT NULL
          AND p.published_at IS NOT NULL
          AND p.published_at <= ?
          AND pr.status = 'published'
+         AND ${FRESH_AI_TRANSLATION}
        ORDER BY p.locale`,
     )
     .bind(translationGroupId, now)

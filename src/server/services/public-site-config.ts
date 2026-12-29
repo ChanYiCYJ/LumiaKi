@@ -10,7 +10,12 @@ import {
   type SiteThemeMode,
 } from '@/config/site';
 import { DEFAULT_LOCALE, localizePath, type Locale } from '@/i18n/config';
-import { normalizeHiddenHomeModules, type HomeDefaultModuleId } from '@/config/home-modules';
+import {
+  normalizeHiddenHomeModules,
+  normalizeHomeModuleLayout,
+  type HomeDefaultLayoutItem,
+  type HomeDefaultModuleId,
+} from '@/config/home-modules';
 import { LOCALIZED_SITE_DEFAULTS } from '@/i18n/site-defaults';
 import { SiteSettingsRepository } from '../db/site-settings-repository';
 
@@ -48,8 +53,12 @@ export interface PublicSiteConfig {
   shareImage: string;
   /** Fixed home blocks hidden in Studio. */
   homeHiddenModules: HomeDefaultModuleId[];
+  /** Order and before/after slot of the fixed home blocks. */
+  homeModuleLayout: HomeDefaultLayoutItem[];
   defaultTheme: SiteThemeMode;
   backgroundTint: string;
+  /** False when multilingual output is disabled in admin Settings. */
+  multilingualEnabled: boolean;
   socialLinks: PublicSocialLink[];
   navigation: PublicNavigationItem[];
 }
@@ -156,6 +165,11 @@ export function buildPublicSiteConfig(
   const overrideFocus = override && Array.isArray(override.focus) ? normalizePublicFocus(override.focus) : [];
   const overrideNavigation =
     override && Array.isArray(override.navigation) ? normalizePublicNavigation(override.navigation) : [];
+  // An explicitly stored (even empty) locale list means "use the built-in
+  // locale defaults". A missing locale list inherits a customized global list
+  // so pages added to the default navigation stay reachable in every language.
+  const hasLocaleNavigation = Boolean(override && Array.isArray(override.navigation));
+  const hasLocaleFocus = Boolean(override && Array.isArray(override.focus));
   const baseName = text(stored.siteName) ?? site.name;
   const name = text(override?.siteName) ?? baseName;
   const brand = deriveBrand(name);
@@ -174,7 +188,11 @@ export function buildPublicSiteConfig(
         : normalizePublicNavigation(navItems)
     : overrideNavigation.length > 0
       ? overrideNavigation
-      : defaults.navigation.map((item) => ({ label: item.label, href: item.href }));
+      : hasLocaleNavigation
+        ? defaults.navigation.map((item) => ({ label: item.label, href: item.href }))
+        : own(stored, 'navigation')
+          ? normalizePublicNavigation(stored.navigation)
+          : defaults.navigation.map((item) => ({ label: item.label, href: item.href }));
   const navigation = localizeNavigation(navigationSource, locale);
 
   const focus = isDefault
@@ -185,7 +203,11 @@ export function buildPublicSiteConfig(
         : site.focus
     : overrideFocus.length > 0
       ? overrideFocus
-      : defaults.focus.map((label) => ({ label }));
+      : hasLocaleFocus
+        ? defaults.focus.map((label) => ({ label }))
+        : own(stored, 'focus')
+          ? normalizePublicFocus(stored.focus)
+          : defaults.focus.map((label) => ({ label }));
 
   const githubLink = links.find(
     (link) => link.label.toLowerCase() === 'github' || link.icon === 'github',
@@ -227,8 +249,10 @@ export function buildPublicSiteConfig(
     homeBackgroundImage: text(stored.homeBackgroundImage) ?? '',
     shareImage: text(stored.shareImage) ?? '',
     homeHiddenModules: normalizeHiddenHomeModules(stored.homeHiddenModules),
+    homeModuleLayout: normalizeHomeModuleLayout(stored.homeModuleLayout),
     defaultTheme: themeMode(stored.defaultTheme),
     backgroundTint: normalizeBackgroundTint(stored.backgroundTint),
+    multilingualEnabled: stored.multilingualEnabled !== false,
     socialLinks: links,
     navigation,
   };
@@ -290,4 +314,12 @@ export async function getPublicSiteConfig(
 
 export function visibleSocialLinks(config: Pick<PublicSiteConfig, 'socialLinks'>): PublicSocialLink[] {
   return config.socialLinks.filter((link) => link.visible !== false);
+}
+
+/**
+ * Multilingual output is on by default. A disabled site keeps every stored
+ * translation, but only serves the default locale and hides language UI.
+ */
+export async function isMultilingualEnabled(env: { DB: D1Database }): Promise<boolean> {
+  return (await getPublicSiteConfig(env, DEFAULT_LOCALE)).multilingualEnabled;
 }

@@ -10,6 +10,7 @@ import { recordAudit } from '@/server/services/audit-helper';
 import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
 import { aiTranslationRequestSchema } from '@/server/validation/translation';
 import { LOCALE_META } from '@/i18n/config';
+import { requireMultilingual } from '@/server/services/multilingual';
 
 export const POST: APIRoute = withApi(
   async (context, rawAuth) => {
@@ -19,6 +20,7 @@ export const POST: APIRoute = withApi(
     if (!id) throw new NotFoundError('页面不存在');
     const input = await parseJsonBody(context.request, aiTranslationRequestSchema);
     const env = getEnv();
+    await requireMultilingual(env);
     const repo = new PageRepository(env.DB);
     const source = await repo.getCurrentById(id);
     if (!source) throw new NotFoundError('页面不存在');

@@ -21,6 +21,7 @@ const isMobile = variant === 'mobile';
         <summary>
           <span>{t('post.toc')}</span>
           <span class="toc-count">{t('post.tocCount', { n: toc.length })}</span>
+          <span aria-hidden="true" class="toc-toggle-icon"></span>
         </summary>
         <nav aria-label={t('post.tocAria')}>
           <ul class="toc-list">

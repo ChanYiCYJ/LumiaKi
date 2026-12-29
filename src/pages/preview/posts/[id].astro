@@ -47,6 +47,7 @@ const previewArticle: ArticleDetail = {
   tags: taxonomy.tags,
   content: post.lexicalState as SerializedEditorState,
   toc: [],
+  commentsEnabled: metadata.commentsEnabled !== false,
   aiTranslation: parseAiTranslation(metadata.aiTranslation),
 };
 const initialPreviewTheme = initialThemeStateFromCookie(

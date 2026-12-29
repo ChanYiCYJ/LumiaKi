@@ -16,6 +16,8 @@ import {
 } from '@/server/services/attachment-context';
 import type { AgentEvent } from '@/ai/types/events';
 import { normalizeAgentError } from '@/ai/agent/agent-response';
+import { STUDIO_PAGE_TOOL_NAMES } from '@/ai/tools/builtin/studio-page';
+import { studioPilotSystemPrompt } from '@/ai/prompts/studio-pilot';
 
 const schema = z
   .object({
@@ -37,6 +39,7 @@ const schema = z
     modelId: z.string().trim().min(1).max(160).optional(),
     postId: z.string().trim().min(1).max(80).optional(),
     pageId: z.string().trim().min(1).max(80).optional(),
+    scopePageId: z.string().uuid().optional(),
     approvalId: z.string().trim().min(1).max(80).optional(),
   })
   .strict()
@@ -63,6 +66,10 @@ export const POST: APIRoute = withApi(
     if (permission === 'write' && auth.user.role === 'viewer') {
       throw new ForbiddenError('只读账号不能请求写入模式');
     }
+    const scopePageId = input.scopePageId;
+    if (scopePageId && auth.user.role !== 'admin') {
+      throw new ForbiddenError('Studio Pilot 仅管理员可用');
+    }
 
     const stack = await buildAiStack({
       env,
@@ -72,7 +79,12 @@ export const POST: APIRoute = withApi(
         ...(input.providerId ? { providerId: input.providerId } : {}),
         ...(input.modelId ? { modelId: input.modelId } : {}),
       },
+      ...(scopePageId ? { allowedTools: STUDIO_PAGE_TOOL_NAMES } : {}),
     });
+    const scopedPage = scopePageId ? await stack.pages.getPage(scopePageId) : null;
+    if (scopePageId && !scopedPage) {
+      throw new NotFoundError('当前 Studio 页面不存在');
+    }
 
     const attachments: MessageAttachment[] = [];
     for (const item of input.attachments ?? []) {
@@ -94,10 +106,14 @@ export const POST: APIRoute = withApi(
       if (!existing || existing.userId !== auth.user.id) {
         throw new NotFoundError('对话不存在');
       }
+      if ((existing.scopePageId ?? null) !== (scopePageId ?? null)) {
+        throw new NotFoundError('对话不存在');
+      }
     } else {
       const conversation = await stack.conversationRepo.create({
         userId: auth.user.id,
         title: input.message.slice(0, 60) || '附件对话',
+        ...(scopePageId ? { scopePageId } : {}),
       });
       conversationId = conversation.id;
     }
@@ -215,7 +231,20 @@ export const POST: APIRoute = withApi(
           actor: { id: auth.user.id, email: auth.user.email, role: auth.user.role },
           requestId: context.locals.requestId,
           ...(input.postId ? { postId: input.postId } : {}),
-          ...(input.pageId ? { pageId: input.pageId } : {}),
+          ...(scopePageId
+            ? { pageId: scopePageId, scopePageId }
+            : input.pageId
+              ? { pageId: input.pageId }
+              : {}),
+          ...(scopePageId && scopedPage
+            ? {
+                extraSystemPrompt: studioPilotSystemPrompt({
+                  pageId: scopedPage.id,
+                  title: scopedPage.title,
+                  slug: scopedPage.slug,
+                }),
+              }
+            : {}),
           ...(input.approvalId ? { approvalId: input.approvalId } : {}),
           signal: context.request.signal,
           history,

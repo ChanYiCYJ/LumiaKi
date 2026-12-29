@@ -1,7 +1,7 @@
 ---
 import AdminLayout from '@/layouts/AdminLayout.astro';
 import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
-import MediaManager from '@/components/admin/MediaManager';
+import MediaBrowser from '@/components/media/MediaBrowser';
 import { getEnv } from '@/server/env';
 import { createMediaService } from '@/server/services/media-factory';
 
@@ -11,16 +11,14 @@ const canWrite = auth.user.role !== 'viewer';
 ---
 
 <AdminLayout description="管理 Lumiaki 全站图片、视频、音频与文档媒体资源" fluid title="媒体">
-  <AdminPageHeader
-    description="统一管理全站媒体：搜索、分类、上传、替换与删除。"
-    title="媒体"
-  />
-  <MediaManager
+  <AdminPageHeader title="媒体" />
+  <MediaBrowser
     canWrite={canWrite}
     client:load
     csrfToken={auth.csrfToken}
     initialFacets={initial.facets}
     initialMedia={initial.media}
     initialTotal={initial.total}
+    mode="manage"
   />
 </AdminLayout>

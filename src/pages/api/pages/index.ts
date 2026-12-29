@@ -8,6 +8,7 @@ import { PageService } from '@/server/services/page-service';
 import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
 import { recordAudit } from '@/server/services/audit-helper';
 import { pageCreateSchema as schema, resolvePageCreateSchema } from '@/server/validation/page';
+import { assertLocaleWriteAllowed } from '@/server/services/multilingual';
 
 export const GET: APIRoute = withApi(
   async (context, rawAuth) => {
@@ -32,6 +33,7 @@ export const POST: APIRoute = withApi(
     if (auth.user.role === 'viewer') throw new ForbiddenError('只读账号不能创建页面');
     const env = getEnv();
     const input = await parseJsonBody(context.request, schema);
+    await assertLocaleWriteAllowed(env, input.locale);
     const repo = new PageRepository(env.DB);
     const pageService = new PageService(repo, getDocumentCodec());
     // PageRepository.createDraft accepts a slug, but PageService intentionally

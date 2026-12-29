@@ -12,14 +12,12 @@ interface MediaPickerModalProps {
   multiple?: boolean;
   initialSelectedIds?: string[];
   title?: string;
-  description?: string;
   confirmLabel?: string;
 }
 
 /**
- * Global media picker dialog. Reuses the same browser surface as the admin
- * media center, so search, filters, upload, preview and metadata editing are
- * identical everywhere the library is opened.
+ * Global media picker dialog. Reuses the shared media grid, search, filters
+ * and upload queue; detail/edit stays on the admin media center page.
  */
 export default function MediaPickerModal({
   open,
@@ -30,14 +28,12 @@ export default function MediaPickerModal({
   accept,
   multiple = false,
   initialSelectedIds,
-  title = '从媒体库选择素材',
-  description = '搜索或按分类、类型筛选已有素材，也可以直接上传新文件；再次打开时始终显示最新媒体库。',
+  title = '选择素材',
   confirmLabel,
 }: MediaPickerModalProps) {
   return (
     <AdminModal
       bodyClassName="media-picker-modal-body"
-      description={description}
       onClose={onClose}
       open={open}
       size="xl"

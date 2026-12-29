@@ -3,12 +3,37 @@ import { getEnv } from '@/server/env';
 import { withApi, jsonResponse, parseJsonBody, requireAuth } from '@/server/http/api';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@/server/http/errors';
 import { PostRepository } from '@/server/db/post-repository';
-import { AuditRepository } from '@/server/db/audit-repository';
+import { TranslationJobRepository } from '@/server/db/translation-job-repository';
 import { ContentService, postToDocument } from '@/server/services/content-service';
-import { buildAiStack } from '@/server/services/ai-stack';
-import { recordAudit } from '@/server/services/audit-helper';
 import { aiTranslationRequestSchema } from '@/server/validation/translation';
 import { LOCALE_META } from '@/i18n/config';
+import {
+  enqueuePostTranslationJob,
+  listTranslationJobs,
+  runPostTranslationJob,
+} from '@/server/services/translation-job-service';
+import { requireMultilingual } from '@/server/services/multilingual';
+
+export const GET: APIRoute = withApi(
+  async (context, rawAuth) => {
+    requireAuth(rawAuth);
+    const id = context.params.id;
+    if (!id) throw new NotFoundError('文章不存在');
+    const env = getEnv();
+    const repo = new PostRepository(env.DB);
+    const post = await repo.getCurrentById(id);
+    if (!post) throw new NotFoundError('文章不存在');
+    const result = await listTranslationJobs(env, id);
+    return jsonResponse(
+      {
+        groupId: result.groupId,
+        jobs: result.jobs,
+      },
+      context,
+    );
+  },
+  { auth: 'required', csrf: false },
+);
 
 export const POST: APIRoute = withApi(
   async (context, rawAuth) => {
@@ -18,117 +43,66 @@ export const POST: APIRoute = withApi(
     if (!id) throw new NotFoundError('文章不存在');
     const input = await parseJsonBody(context.request, aiTranslationRequestSchema);
     const env = getEnv();
+    await requireMultilingual(env);
     const repo = new PostRepository(env.DB);
     const source = await repo.getCurrentById(id);
     if (!source) throw new NotFoundError('文章不存在');
     if (source.locale === input.locale) {
       throw new BadRequestError(`目标语言不能与当前文章语言相同（${LOCALE_META[input.locale].label}）`);
     }
-    const existing = await repo.getCurrentByGroupAndLocale(
-      source.translationGroupId ?? source.id,
-      input.locale,
-    );
-    if (existing) {
+    const groupId = source.translationGroupId ?? source.id;
+    const existing = await repo.getCurrentByGroupAndLocale(groupId, input.locale);
+    if (existing && !input.retranslate) {
       throw new ConflictError(
-        `该文章已存在 ${LOCALE_META[input.locale].label} 版本，请先编辑现有译文。`,
+        `该文章已存在 ${LOCALE_META[input.locale].label} 版本，请打开现有译文；如需用原文重新生成，请使用“重新翻译”。`,
       );
     }
 
-    const stack = await buildAiStack({
-      env,
-      user: auth.user,
-      requestId: context.locals.requestId,
-      selection: {
-        ...(input.providerId ? { providerId: input.providerId } : {}),
-        ...(input.modelId ? { modelId: input.modelId } : {}),
-      },
-    });
-    const excerpt =
-      typeof source.metadata.excerpt === 'string' ? source.metadata.excerpt : undefined;
-    const coverAlt =
-      typeof source.metadata.coverAlt === 'string' ? source.metadata.coverAlt : undefined;
-    const result = await stack.translationGenerator.translatePost({
-      sourceLocale: source.locale,
+    const job = await enqueuePostTranslationJob(env, {
+      sourcePostId: id,
       targetLocale: input.locale,
-      title: source.title,
-      ...(excerpt !== undefined ? { excerpt } : {}),
-      ...(coverAlt !== undefined ? { coverAlt } : {}),
-      litexml: source.litexml,
+      trigger: 'manual',
+      actorId: auth.user.id,
+      ...(input.providerId ? { providerId: input.providerId } : {}),
+      ...(input.modelId ? { modelId: input.modelId } : {}),
       optimize: input.optimize,
       useSearch: input.useSearch,
       ...(input.instructions ? { instructions: input.instructions } : {}),
       ...(input.searchQuery ? { searchQuery: input.searchQuery } : {}),
-      signal: context.request.signal,
     });
+    if (!job) throw new NotFoundError('原文不存在，无法翻译');
 
-    const service = new ContentService(repo);
-    const created = await service.createPostTranslation(source.id, input.locale, auth.user.id);
-    if (!created) throw new NotFoundError('文章不存在');
-    if (!created.created) {
+    if (job.status === 'queued') {
+      // Manual requests are synchronous so the editor can open the fresh draft;
+      // the same runner is used by background automatic jobs.
+      await runPostTranslationJob(env, job.id);
+    }
+    const finished = await new TranslationJobRepository(env.DB).getById(job.id);
+    if (!finished || finished.status !== 'completed' || !finished.targetPostId) {
       throw new ConflictError(
-        `该文章已存在 ${LOCALE_META[input.locale].label} 版本，请先编辑现有译文。`,
+        finished?.status === 'running'
+          ? '翻译任务正在进行中，请稍后刷新查看。'
+          : finished?.errorMessage || '翻译任务未完成，请稍后重试。',
       );
     }
-    const metadata: Record<string, unknown> = {
-      ...source.metadata,
-      excerpt: result.excerpt,
-      aiTranslation: {
-        sourcePostId: source.id,
-        sourceLocale: source.locale,
-        providerId: stack.resolved.provider.id,
-        modelId: stack.resolved.model.id,
-        translatedAt: new Date().toISOString(),
-      },
-    };
-    if (result.coverAlt !== undefined) metadata.coverAlt = result.coverAlt;
-    const updated = await service.updatePostDraft({
-      id: created.record.id,
-      title: result.title,
-      document: result.document,
-      metadata,
-      actorId: auth.user.id,
-    });
-    if (!updated) throw new BadRequestError('写入 AI 译文草稿失败');
-    const fresh = await service.getCurrentPost(created.record.id);
-    const taxonomy = await service.getTaxonomy(created.record.id);
 
-    await recordAudit(new AuditRepository(env.DB), {
-      requestId: context.locals.requestId,
-      actorId: auth.user.id,
-      action: 'post.ai_translate',
-      resourceType: 'post',
-      resourceId: created.record.id,
-      metadata: {
-        sourcePostId: source.id,
-        locale: input.locale,
-        providerId: stack.resolved.provider.id,
-        modelId: stack.resolved.model.id,
-        optimize: input.optimize,
-        useSearch: input.useSearch,
-        search: result.search ?? null,
-        usage: result.usage,
-        warnings: result.warnings?.length ?? 0,
-        created: true,
-      },
-    });
+    const fresh = await repo.getCurrentById(finished.targetPostId);
+    if (!fresh) throw new NotFoundError('译文草稿不存在');
+    const service = new ContentService(repo);
+    const taxonomy = await service.getTaxonomy(fresh.id);
 
     return jsonResponse(
       {
         post: {
-          ...postToDocument(fresh ?? created.record),
+          ...postToDocument(fresh),
           taxonomy,
         },
-        created: true,
-        translation: {
-          providerId: stack.resolved.provider.id,
-          modelId: stack.resolved.model.id,
-          usage: result.usage,
-          warnings: result.warnings ?? [],
-          search: result.search ?? null,
-        },
+        created: !existing,
+        retranslated: Boolean(existing),
+        job: finished,
       },
       context,
-      { status: 201 },
+      { status: existing ? 200 : 201 },
     );
   },
   {

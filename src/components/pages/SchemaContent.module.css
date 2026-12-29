@@ -20,22 +20,22 @@
 }
 
 .callout[data-tone='tip'] {
-  border-left-color: #059669;
-  background: color-mix(in oklab, #059669 8%, var(--rc-bg-primary, #fff));
+  border-left-color: var(--rc-alert-tip);
+  background: color-mix(in oklab, var(--rc-alert-tip) 8%, var(--rc-bg));
 }
 
 .callout[data-tone='warning'] {
-  border-left-color: #d97706;
-  background: color-mix(in oklab, #d97706 9%, var(--rc-bg-primary, #fff));
+  border-left-color: var(--rc-alert-warning);
+  background: color-mix(in oklab, var(--rc-alert-warning) 9%, var(--rc-bg));
 }
 
 .callout[data-tone='success'] {
-  border-left-color: #16a34a;
-  background: color-mix(in oklab, #16a34a 8%, var(--rc-bg-primary, #fff));
+  border-left-color: var(--rc-alert-tip);
+  background: color-mix(in oklab, var(--rc-alert-tip) 8%, var(--rc-bg));
 }
 
 .callout[data-tone='info'] {
-  border-left-color: #4f46e5;
+  border-left-color: var(--rc-alert-info);
 }
 
 .calloutBody {
@@ -71,7 +71,7 @@
   height: 28px;
   border-radius: 999px;
   background: var(--rc-text, #18181b);
-  color: var(--rc-bg-primary, #fff);
+  color: var(--rc-bg, #fff);
   font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.02em;

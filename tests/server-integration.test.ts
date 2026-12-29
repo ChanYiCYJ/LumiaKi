@@ -273,7 +273,7 @@ describe('ProviderService + Model Gateway', () => {
     const missing = await withoutKey.createSearchGateway();
     const missingState = missing.getAvailability();
     expect(missingState.available).toBe(false);
-    expect(missingState.reason).toBe('缺少 Worker Secret: DEEPSEEK_API_KEY');
+    expect(missingState.reason).toBe('缺少 API Key: DEEPSEEK_API_KEY');
 
     const secret = 'deepseek-super-secret-value';
     const withKeyEnv = {

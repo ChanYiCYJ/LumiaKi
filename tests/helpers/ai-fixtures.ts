@@ -25,6 +25,7 @@ import type {
   ArticleGenerationPort,
   PageGenerationPort,
   ContentImportPort,
+  ProviderAdminPort,
 } from '@/ai/types/tool';
 import type { WebSearchPort } from '@/ai/types/search';
 import type { ModelUsage } from '@/ai/types/provider';
@@ -274,11 +275,23 @@ export function createFakeServices(overrides: Partial<ToolServices> = {}): ToolS
     async getPageSchemaSpec() {
       return createPageSchemaSpec();
     },
+    async listPages() {
+      return [];
+    },
     async getPage() {
       return null;
     },
+    async createPage() {
+      throw new Error('not implemented in this fixture');
+    },
     async savePageDraft() {
       throw new Error('not implemented in this fixture');
+    },
+    async setPageSlug() {
+      return null;
+    },
+    async deletePage() {
+      return false;
     },
     async getPagePreview() {
       return null;
@@ -293,6 +306,12 @@ export function createFakeServices(overrides: Partial<ToolServices> = {}): ToolS
     },
     async getMedia() {
       return null;
+    },
+    async updateMediaMetadata() {
+      return null;
+    },
+    async deleteMediaChecked() {
+      return false;
     },
   };
   const site: SiteConfigPort = {
@@ -312,6 +331,12 @@ export function createFakeServices(overrides: Partial<ToolServices> = {}): ToolS
     async getPlugin() {
       return null;
     },
+    async setEnabled() {
+      return null;
+    },
+    async registerDeclarative() {
+      throw new Error('not implemented in this fixture');
+    },
   };
   const taxonomy: TaxonomyServicePort = {
     async listCategories() {
@@ -319,6 +344,12 @@ export function createFakeServices(overrides: Partial<ToolServices> = {}): ToolS
     },
     async listTags() {
       return [];
+    },
+    async getCategoryById() {
+      return null;
+    },
+    async getTagById() {
+      return null;
     },
     async createCategory({ name, slug, description }) {
       return {
@@ -336,6 +367,32 @@ export function createFakeServices(overrides: Partial<ToolServices> = {}): ToolS
         slug: slug ?? name.toLowerCase().replace(/\s+/g, '-'),
         postCount: 0,
       };
+    },
+    async updateCategory() {
+      return null;
+    },
+    async updateTag() {
+      return null;
+    },
+    async deleteCategory() {
+      return false;
+    },
+    async deleteTag() {
+      return false;
+    },
+  };
+  const providers: ProviderAdminPort = overrides.providers ?? {
+    async listCatalog() {
+      return { providers: [], models: [] };
+    },
+    async getProviderInfo() {
+      return null;
+    },
+    async upsertProvider() {
+      throw new Error('not implemented in this fixture');
+    },
+    async setEnabled() {
+      return false;
     },
   };
   const insights: ContentInsightsPort = {
@@ -377,6 +434,7 @@ export function createFakeServices(overrides: Partial<ToolServices> = {}): ToolS
     media,
     site,
     plugins,
+    providers,
     taxonomy,
     insights,
     articleGenerator,

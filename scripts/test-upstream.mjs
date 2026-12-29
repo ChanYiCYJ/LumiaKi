@@ -146,6 +146,24 @@ function mockPage(title, userText) {
 }
 
 function noToolsResponse(systemText, lastUserText) {
+  // Localization requests return a valid translation-shaped body so the
+  // translation job pipeline can be exercised end to end. This test double
+  // deliberately uses recognizable test text, never a real model's output.
+  if (
+    systemText.includes('bilingual editor and localization specialist') &&
+    lastUserText.includes('Source LiteXML:')
+  ) {
+    const target =
+      /Target language: .*?\(([^)]+)\)/.exec(lastUserText)?.[1]?.trim() ?? 'target';
+    const sourceTitle = /Source title:\s*(.+)/.exec(lastUserText)?.[1]?.trim() || '本地测试文章';
+    const title = `[本地测试译文 ${target}] ${sourceTitle}`.slice(0, 200);
+    return JSON.stringify({
+      title,
+      excerpt: `本地测试译文摘要（${target}）。这不是真实模型输出。`,
+      coverAlt: `本地测试封面说明（${target}）`,
+      litexml: `<doc><h1>${xmlEscape(title)}</h1><p>这是本地测试上游为翻译任务生成的目标语言草稿，用于验证首次翻译、重新翻译与回退链路。</p></doc>`,
+    });
+  }
   if (systemText.includes('senior editor for Lumiaki') || lastUserText.includes('Return the complete LiteXML document now')) {
     const topic = /Topic:\s*(.+)/i.exec(lastUserText)?.[1]?.trim() ?? 'Lumia 本地测试文章';
     return mockArticle(topic.slice(0, 120));
@@ -199,6 +217,24 @@ function chooseAction(body) {
 
   const makeCall = (name, args) => ({ type: 'tool', name, args });
   const has = (name) => names.includes(name);
+
+  // Studio Pilot current-page actions (local verification only).
+  if (has('get_current_page') && /读取当前页面|current page/i.test(lastUserText)) {
+    return makeCall('get_current_page', {});
+  }
+  if (
+    has('update_current_page') &&
+    /(当前页面|current page)/i.test(lastUserText) &&
+    /(标题|title)/i.test(lastUserText)
+  ) {
+    const title =
+      /(?:改为|修改为|改成|title\s*[:：]?)\s*[“"']?([^"”'\n]+)/i.exec(lastUserText)?.[1]?.trim() ||
+      'Pilot 更新的页面标题';
+    return makeCall('update_current_page', { title });
+  }
+  if (has('publish_current_page') && /发布当前页面|publish current page/i.test(lastUserText)) {
+    return makeCall('publish_current_page', {});
+  }
 
   if (has('generate_article') && /(生成|写一篇|generate|draft).*(文章|article)|文章.*(生成|草稿)/i.test(lastUserText)) {
     const topic = lastUserText.replace(/^.*?(关于|主题[:：]?|topic[:：]?)/i, '').trim() || lastUserText;

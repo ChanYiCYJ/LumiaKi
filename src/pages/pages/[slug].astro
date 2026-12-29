@@ -6,8 +6,15 @@ import { getEnv } from '@/server/env';
 import { PageRepository } from '@/server/db/page-repository';
 import { PageService } from '@/server/services/page-service';
 import { pageSchemaToRenderModel } from '@/server/services/page-render';
+import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
+import {
+  resolveCommentsSiteUrl,
+  resolvePublicCommentsConfig,
+} from '@/server/services/public-comments';
+import type { GitalkConfig } from '@/config/gitalk';
 import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
 import { DEFAULT_LOCALE, LOCALES, localizePath, type Locale } from '@/i18n/config';
+import { initialThemeStateFromCookie } from '@/lib/theme-preference';
 
 const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 const slug = Astro.params.slug;
@@ -20,9 +27,29 @@ if (!resolved) return Astro.rewrite('/404');
 if (resolved.redirectSlug && resolved.redirectSlug !== slug) {
   return Astro.redirect(localizePath(`/pages/${resolved.redirectSlug}`, locale), 302);
 }
-const { page, fallbackLocale } = resolved;
+const { page } = resolved;
+const multilingualEnabled = Astro.locals.siteConfig?.multilingualEnabled !== false;
+const fallbackLocale = multilingualEnabled ? resolved.fallbackLocale : null;
 const contentLocale = fallbackLocale ?? locale;
 const model = await pageSchemaToRenderModel(page.schema, codec);
+const initialTheme = initialThemeStateFromCookie(
+  Astro.cookies.get('lumia-theme')?.value,
+  (Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale)).defaultTheme,
+).resolved;
+const studioMode =
+  Astro.url.searchParams.get('studio') === '1' && Astro.locals.auth?.user.role === 'admin';
+let commentsConfig: GitalkConfig | null = null;
+if (model.sections.some((section) => section.type === 'comments' && section.visible !== false)) {
+  const site = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
+  commentsConfig = await resolvePublicCommentsConfig(env, {
+    path: localizePath(`/pages/${page.slug}`, locale),
+    title: page.title,
+    description: model.description,
+    locale,
+    siteName: site.name,
+    siteUrl: resolveCommentsSiteUrl(env, Astro.url.origin),
+  });
+}
 
 const alternates: Partial<Record<Locale, string>> = {};
 const localeLinks: Partial<Record<Locale, string>> = {};
@@ -57,5 +84,12 @@ for (const target of LOCALES) {
       </div>
     )
   }
-  <PageSchemaRenderer client:load locale={contentLocale} model={model} />
+  <PageSchemaRenderer
+    client:load
+    commentsConfig={commentsConfig}
+    initialTheme={initialTheme}
+    locale={contentLocale}
+    model={model}
+    studio={studioMode}
+  />
 </PublicLayout>

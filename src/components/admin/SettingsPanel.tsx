@@ -31,7 +31,7 @@ const sections: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: '基本' },
   { id: 'locales', label: '多语言' },
   { id: 'navigation', label: '导航与社交' },
-  { id: 'writing', label: '写作与语言' },
+  { id: 'writing', label: '写作与格式' },
   { id: 'gitalk', label: '评论' },
   { id: 'ai', label: 'AI' },
 ];
@@ -49,6 +49,7 @@ const editableKeys = [
   'homeBackgroundImage',
   'shareImage',
   'authorName',
+  'multilingualEnabled',
   'language',
   'timezone',
   'defaultTheme',
@@ -77,7 +78,6 @@ function validationMessage(value: AdminSiteSettings): string | null {
   if (!/^#[0-9a-f]{6}$/i.test(value.backgroundTint.trim())) {
     return '背景渐变色必须是 6 位十六进制颜色，例如 #2563eb。';
   }
-  if (value.language.trim().length < 2) return '语言代码至少需要 2 个字符。';
   if (!value.timezone.trim()) return '请输入时区。';
   for (const [key, label] of [
     ['logoUrl', 'Logo 地址'],
@@ -169,8 +169,9 @@ function validationMessage(value: AdminSiteSettings): string | null {
 }
 
 /**
- * Five concise settings sections backed only by real site_settings keys.
- * SEO preview and deployment facts are derived; no unconsumed fields exist.
+ * Six concise settings sections backed only by real site_settings keys.
+ * Groups use hairlines rather than cards; embedded provider management uses
+ * the same form scale as the rest of Settings.
  */
 export default function SettingsPanel({
   initialSettings,
@@ -479,10 +480,6 @@ export default function SettingsPanel({
 
   return (
     <div className="admin-settings-layout">
-      <p className="admin-settings-guide">
-        也可以直接在 <a href="/admin/studio">Studio</a> 编辑前台，或用{' '}
-        <a href="/admin/skill">Skill 令牌</a> 让 Agent 代为修改。
-      </p>
       <nav aria-label="设置分区" className="admin-settings-nav">
         <div
           aria-label="设置分区"
@@ -538,7 +535,7 @@ export default function SettingsPanel({
                     />
                     {siteNameSource !== 'database' && (
                       <p className="admin-field-hint">
-                        当前使用{sourceLabels[siteNameSource]}；保存后会写入 D1。
+                        当前使用{sourceLabels[siteNameSource]}；保存后写入 D1。
                       </p>
                     )}
                   </label>
@@ -787,7 +784,6 @@ export default function SettingsPanel({
                         </button>
                       ))}
                     </div>
-                    <p className="admin-field-hint">公开页面跟随该偏好。</p>
                   </div>
                   <div className="admin-field">
                     <label className="admin-field-label" htmlFor={`${uid}-background-tint`}>
@@ -849,7 +845,6 @@ export default function SettingsPanel({
                         </button>
                       ))}
                     </div>
-                    <p className="admin-field-hint">6 位十六进制颜色值。</p>
                   </div>
                 </div>
               </div>
@@ -866,14 +861,37 @@ export default function SettingsPanel({
           >
             <div className="admin-settings-head">
               <h2 className="admin-settings-title">多语言</h2>
-              <p className="admin-settings-description">留空字段沿用内置译文。</p>
+              <p className="admin-settings-description">
+                默认原文语言为简体中文；多语言开启时站点同时提供 English、日本語。留空字段沿用内置译文。
+              </p>
             </div>
             <div className="admin-settings-stack">
               <div className="admin-settings-group">
                 <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">多语言输出</h3>
+                  <p className="admin-settings-group-description">
+                    关闭后公开站只保留简体中文：/en、/ja 跳回默认路径，语言切换与 hreflang 隐藏；已保存的译文不会被删除，重新开启即可恢复。关闭期间不能创建译文，文章发布也不会自动翻译。
+                  </p>
+                </div>
+                <label className="admin-checkbox-label">
+                  <input
+                    checked={draft.multilingualEnabled}
+                    className="admin-checkbox"
+                    disabled={!canEdit}
+                    onChange={(event) => update('multilingualEnabled', event.target.checked)}
+                    type="checkbox"
+                  />
+                  启用多语言（English / 日本語）
+                </label>
+              </div>
+
+              {draft.multilingualEnabled && (
+                <>
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
                   <h3 className="admin-settings-group-title">编辑语言</h3>
                   <p className="admin-settings-group-description">
-                    切换要维护的语言；切换语言不会丢失未保存的修改。
+                    切换要维护的语言，未保存的修改不会丢失。
                   </p>
                 </div>
                 <div aria-label="设置语言" className="admin-segmented" role="radiogroup">
@@ -892,7 +910,7 @@ export default function SettingsPanel({
                   ))}
                 </div>
                 <p className="admin-field-hint">
-                  默认语言内容在「基本」与「导航与社交」中维护；切换公开站点语言会自动读取对应语言的设置。
+                  简体中文在「基本」与「导航与社交」维护；缺少译文时回退原文。
                 </p>
               </div>
 
@@ -900,7 +918,7 @@ export default function SettingsPanel({
                 <div className="admin-settings-group-head">
                   <h3 className="admin-settings-group-title">{LOCALE_META[localeTab].label} 文案</h3>
                   <p className="admin-settings-group-description">
-                    用于该语言的页面标题、首页简介、页脚与 SEO/RSS。
+                    用于该语言的页面标题、简介、页脚与 SEO/RSS。
                   </p>
                 </div>
                 <div className="admin-settings-form">
@@ -973,13 +991,13 @@ export default function SettingsPanel({
                 <div className="admin-settings-group-head">
                   <h3 className="admin-settings-group-title">{LOCALE_META[localeTab].label} 导航菜单</h3>
                   <p className="admin-settings-group-description">
-                    内置默认：{localeDefaults.navigation.map((item) => item.label).join(' / ')}。未自定义时自动使用并本地化链接。
+                    内置默认：{localeDefaults.navigation.map((item) => item.label).join(' / ')}。
                   </p>
                 </div>
                 <div className="admin-settings-form">
                   {localeCopy.navigation.length === 0 ? (
                     <>
-                      <p className="admin-field-hint">当前沿用内置导航，链接会自动添加对应语言前缀。</p>
+                      <p className="admin-field-hint">当前沿用内置导航，链接自动加语言前缀。</p>
                       <div>
                         <button
                           className="admin-btn admin-btn--sm"
@@ -1062,7 +1080,7 @@ export default function SettingsPanel({
                       </div>
                     </>
                   )}
-                  <p className="admin-field-hint">链接可填 / 站内路径、# 锚点、http(s):// 或 mailto:。</p>
+                  <p className="admin-field-hint">支持 / 路径、# 锚点、http(s):// 或 mailto:。</p>
                 </div>
               </div>
 
@@ -1070,13 +1088,13 @@ export default function SettingsPanel({
                 <div className="admin-settings-group-head">
                   <h3 className="admin-settings-group-title">{LOCALE_META[localeTab].label} 写作主题</h3>
                   <p className="admin-settings-group-description">
-                    内置默认：{localeDefaults.focus.join(' / ')}。未自定义时沿用内置主题。
+                    内置默认：{localeDefaults.focus.join(' / ')}。
                   </p>
                 </div>
                 <div className="admin-settings-form">
                   {localeCopy.focus.length === 0 ? (
                     <>
-                      <p className="admin-field-hint">当前沿用内置写作主题。</p>
+                      <p className="admin-field-hint">当前沿用内置主题。</p>
                       <div>
                         <button
                           className="admin-btn admin-btn--sm"
@@ -1163,6 +1181,8 @@ export default function SettingsPanel({
                   <p className="admin-field-hint">Logo 优先于图标。</p>
                 </div>
               </div>
+                </>
+              )}
             </div>
           </section>
         )}
@@ -1243,9 +1263,7 @@ export default function SettingsPanel({
                       添加导航项
                     </button>
                   </div>
-                  <p className="admin-field-hint">
-                    链接可填 / 路径、# 锚点、http(s):// 或 mailto:。
-                  </p>
+                  <p className="admin-field-hint">支持 / 路径、# 锚点、http(s):// 或 mailto:。</p>
                 </div>
               </div>
 
@@ -1315,9 +1333,7 @@ export default function SettingsPanel({
                       添加链接
                     </button>
                   </div>
-                  <p className="admin-field-hint">
-                    URL 可以是站内路径（如 /rss.xml）、# 锚点、http(s):// 或 mailto:。
-                  </p>
+                  <p className="admin-field-hint">支持 / 路径、# 锚点、http(s):// 或 mailto:。</p>
                 </div>
               </div>
             </div>
@@ -1332,7 +1348,10 @@ export default function SettingsPanel({
             role="tabpanel"
           >
             <div className="admin-settings-head">
-              <h2 className="admin-settings-title">写作与语言</h2>
+              <h2 className="admin-settings-title">写作与格式</h2>
+              <p className="admin-settings-description">
+                作者署名与时区；内容语言在「多语言」维护。
+              </p>
             </div>
             <div className="admin-settings-form">
               <label className="admin-field">
@@ -1349,22 +1368,6 @@ export default function SettingsPanel({
               </label>
               <div className="admin-form-row">
                 <label className="admin-field">
-                  <span className="admin-field-label">语言</span>
-                  <input
-                    autoCapitalize="none"
-                    autoComplete="off"
-                    className="admin-input"
-                    disabled={!canEdit}
-                    maxLength={20}
-                    minLength={2}
-                    onChange={(event) => update('language', event.target.value)}
-                    placeholder="zh-CN"
-                    spellCheck={false}
-                    type="text"
-                    value={draft.language}
-                  />
-                </label>
-                <label className="admin-field">
                   <span className="admin-field-label">时区</span>
                   <input
                     autoCapitalize="none"
@@ -1380,7 +1383,6 @@ export default function SettingsPanel({
                   />
                 </label>
               </div>
-              <p className="admin-field-hint">使用 IANA 语言与时区名称，例如 zh-CN、Asia/Hong_Kong。</p>
             </div>
           </section>
         )}
@@ -1394,15 +1396,14 @@ export default function SettingsPanel({
           >
             <div className="admin-settings-head">
               <h2 className="admin-settings-title">评论</h2>
-              <p className="admin-settings-description">文章详情页底部的 GitHub Issues 评论区。</p>
+              <p className="admin-settings-description">文章详情页的 GitHub Issues 评论区。</p>
             </div>
             <div className="admin-settings-stack">
               <div className="admin-settings-group">
                 <div className="admin-settings-group-head">
                   <h3 className="admin-settings-group-title">启用与仓库</h3>
                   <p className="admin-settings-group-description">
-                    需要一个公开且启用 Issues 的 GitHub 仓库，以及一个专用 GitHub OAuth App。回调 URL
-                    填写本站点根地址（例如 https://你的域名/）。
+                    需公开且启用 Issues 的 GitHub 仓库与专用 OAuth App，回调 URL 填本站根地址。
                   </p>
                 </div>
                 <div className="admin-settings-form">
@@ -1449,6 +1450,10 @@ export default function SettingsPanel({
                         type="password"
                         value={draft.gitalk.clientSecret}
                       />
+                      <p className="admin-field-hint">
+                        Gitalk 的 Client Secret 会下发到浏览器，请只使用专用 OAuth App；不要填写
+                        GitHub PAT，也不要复用 GitHub 登录用的 OAuth App。
+                      </p>
                     </label>
                   </div>
 
@@ -1504,7 +1509,6 @@ export default function SettingsPanel({
               <div className="admin-settings-group">
                 <div className="admin-settings-group-head">
                   <h3 className="admin-settings-group-title">展示与代理</h3>
-                  <p className="admin-settings-group-description">Issue 标签、界面语言与 OAuth Token 代理地址。</p>
                 </div>
                 <div className="admin-settings-form">
                   <div className="admin-form-row">
@@ -1552,7 +1556,7 @@ export default function SettingsPanel({
                       value={draft.gitalk.proxy}
                     />
                     <p className="admin-field-hint">
-                      留空时使用本站 /api/comments/gitalk/token；也可以填写自定义 https 代理。
+                      留空使用默认代理；可填自定义 https 代理。
                     </p>
                   </label>
 
@@ -1572,7 +1576,7 @@ export default function SettingsPanel({
               <p className="admin-form-note">
                 {draft.gitalk.enabled
                   ? gitalkDraftComplete
-                    ? '保存后文章页将显示评论区。'
+                    ? '保存后文章页显示评论区。'
                     : '启用前请补全 Client ID、Secret 与仓库信息。'
                   : '未启用，文章页不显示评论区。'}
               </p>
@@ -1589,26 +1593,38 @@ export default function SettingsPanel({
           >
             <div className="admin-settings-head">
               <h2 className="admin-settings-title">AI</h2>
-              <p className="admin-settings-description">
-                模型与 Provider。密钥只配置在 Worker Secrets，页面只保存变量名。
-              </p>
             </div>
-            <AiProvidersPanel csrfToken={csrfToken} isAdmin={canEdit} />
-            <div className="admin-settings-links">
-              <a className="admin-link-row" href="/admin/skill">
-                <span>
-                  <span className="admin-link-row-title">Skill 令牌</span>
-                  <span className="admin-link-row-meta">给外部 Agent 的访问凭据与作用域</span>
-                </span>
-                <AdminIcon name="arrow-up-right" size={14} />
-              </a>
-              <a className="admin-link-row" href="/admin?panel=plugins">
-                <span>
-                  <span className="admin-link-row-title">插件与工具</span>
-                  <span className="admin-link-row-meta">启用或停用 Agent 可调用的能力</span>
-                </span>
-                <AdminIcon name="arrow-up-right" size={14} />
-              </a>
+            <div className="admin-settings-stack">
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">模型 Provider</h3>
+                  <p className="admin-settings-group-description">
+                    API Key 可在模型列表中点击“配置 Key”加密保存，也可配置在 Worker Secrets 或本地 .dev.vars；此处仅保存变量名。
+                  </p>
+                </div>
+                <AiProvidersPanel csrfToken={csrfToken} isAdmin={canEdit} />
+              </div>
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">扩展入口</h3>
+                </div>
+                <div className="admin-settings-links">
+                  <a className="admin-link-row" href="/admin/skill">
+                    <span>
+                      <span className="admin-link-row-title">Skill 令牌</span>
+                      <span className="admin-link-row-meta">给外部 Agent 的访问凭据与作用域</span>
+                    </span>
+                    <AdminIcon name="arrow-up-right" size={14} />
+                  </a>
+                  <a className="admin-link-row" href="/admin?panel=plugins">
+                    <span>
+                      <span className="admin-link-row-title">插件与工具</span>
+                      <span className="admin-link-row-meta">启用或停用 Agent 可调用的能力</span>
+                    </span>
+                    <AdminIcon name="arrow-up-right" size={14} />
+                  </a>
+                </div>
+              </div>
             </div>
           </section>
         )}
@@ -1639,7 +1655,7 @@ export default function SettingsPanel({
 
         {!canEdit && (
           <p className="admin-form-note admin-settings-readonly">
-            只有管理员可以修改站点设置。你可以查看当前配置。
+            只有管理员可以修改站点设置。
           </p>
         )}
       </div>

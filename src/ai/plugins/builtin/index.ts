@@ -8,8 +8,10 @@ import {
   createMediaTools,
   createPageTools,
   createPluginTools,
+  createProviderTools,
   createSearchTools,
   createSiteTools,
+  createStudioPageTools,
   createTaxonomyTools,
 } from '../../tools/builtin';
 
@@ -21,7 +23,7 @@ const contentPlugin: AgentPlugin = {
     'Search, read, create, update, publish and delete blog posts. High-risk publish/delete actions require human approval.',
   priority: 10,
   builtin: true,
-  permissions: ['content:read', 'content:write'],
+  permissions: ['content:read', 'content:write', 'admin:manage'],
   settingsSchema: z.object({
     defaultStatus: z.literal('draft').default('draft'),
   }),
@@ -51,12 +53,13 @@ const pagesPlugin: AgentPlugin = {
   description: 'Schema-driven page generation and draft page editing.',
   priority: 20,
   builtin: true,
-  permissions: ['page:read', 'page:write'],
+  permissions: ['page:read', 'page:write', 'admin:manage'],
   tools: createPageTools(),
   promptLines: () =>
     [
       `- Call get_page_schema before generating or updating a page. Allowed sections: ${PAGE_SECTION_TYPES.join(', ')}. Prefer starting from a template (article/guide/about) or the schema example; use steps/callout/faq for structured article blocks and bookList/friendLinks/cardList for lists and cards; richText uses Haklex LiteXML.`,
       '- publish_page is high-risk and requires explicit human approval; never claim it succeeded without a confirming tool result.',
+      '- list_pages/get_page can inspect existing pages. create_page creates a new draft from a template or schema; delete_page is high-risk and admin-only.',
     ].join('\n'),
 };
 
@@ -67,9 +70,10 @@ const mediaPlugin: AgentPlugin = {
   description: 'Search uploaded images/files and read media metadata.',
   priority: 30,
   builtin: true,
-  permissions: ['media:read'],
+  permissions: ['media:read', 'media:write', 'admin:manage'],
   tools: createMediaTools(),
-  promptLines: () => '- Use search_media/get_media_info for uploaded assets; never invent media URLs.',
+  promptLines: () =>
+    '- Use search_media/get_media_info for uploaded assets; never invent media URLs. update_media_metadata edits metadata; delete_media is high-risk and admin-only.',
 };
 
 const sitePlugin: AgentPlugin = {
@@ -92,9 +96,10 @@ const pluginsPlugin: AgentPlugin = {
   description: 'Inspect registered agent plugins, tools and permissions.',
   priority: 50,
   builtin: true,
-  permissions: ['plugins:read'],
+  permissions: ['plugins:read', 'plugins:manage', 'admin:manage'],
   tools: createPluginTools(),
-  promptLines: () => '- Use list_plugins/get_plugin_info to explain what capabilities are installed and enabled.',
+  promptLines: () =>
+    '- Use list_plugins/get_plugin_info to explain what capabilities are installed and enabled. enable_plugin/disable_plugin and register_declarative_plugin are high-risk admin actions.',
 };
 
 const insightsPlugin: AgentPlugin = {
@@ -121,10 +126,10 @@ const taxonomyPlugin: AgentPlugin = {
   description: 'List and create categories and tags for blog organization.',
   priority: 65,
   builtin: true,
-  permissions: ['content:read', 'content:write'],
+  permissions: ['content:read', 'content:write', 'admin:manage'],
   tools: createTaxonomyTools(),
   promptLines: () =>
-    '- Use list_taxonomy before assigning categories/tags through update_post metadata; create_category/create_tag create real taxonomy rows.',
+    '- Use list_taxonomy before assigning categories/tags through update_post metadata; create/update/delete category or tag tools manage real taxonomy rows. Deletion is high-risk and admin-only.',
 };
 
 const searchPlugin: AgentPlugin = {
@@ -144,6 +149,37 @@ const searchPlugin: AgentPlugin = {
     ].join('\n'),
 };
 
+const providersPlugin: AgentPlugin = {
+  id: 'providers',
+  name: 'Model Providers',
+  version: '1.0.0',
+  description:
+    'Read, save and toggle model Provider metadata. API key values are never readable or writable here.',
+  priority: 75,
+  builtin: true,
+  permissions: ['providers:manage', 'admin:manage'],
+  tools: createProviderTools(),
+  promptLines: () =>
+    [
+      '- Use list_providers to inspect provider metadata and availability.',
+      '- save_provider and toggle_provider are high-risk admin actions. Only secretName is stored by these tools; the actual API key must be configured by a human in Worker Secrets or the admin-encrypted key panel.',
+    ].join('\n'),
+};
+
+const studioPagePlugin: AgentPlugin = {
+  id: 'studio-page',
+  name: 'Studio Page Pilot',
+  version: '1.0.0',
+  description:
+    'Page-scoped Studio Pilot tools. They only operate on the server-bound current Studio page.',
+  priority: 80,
+  builtin: true,
+  permissions: ['page:read', 'page:write', 'admin:manage'],
+  tools: createStudioPageTools(),
+  promptLines: () =>
+    '- These tools are only exposed inside the Studio Pilot page scope. The current page id is bound by the server; never ask for or invent another page id.',
+};
+
 export function createBuiltinPlugins(): AgentPlugin[] {
   return [
     contentPlugin,
@@ -154,5 +190,7 @@ export function createBuiltinPlugins(): AgentPlugin[] {
     insightsPlugin,
     taxonomyPlugin,
     searchPlugin,
+    providersPlugin,
+    studioPagePlugin,
   ];
 }

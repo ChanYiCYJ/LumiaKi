@@ -3,8 +3,11 @@ import AdminLayout from '@/layouts/AdminLayout.astro';
 import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
 import AdminBadge from '@/components/admin/AdminBadge.astro';
 import AdminEmptyState from '@/components/admin/AdminEmptyState.astro';
+import { AdminIcon } from '@/components/admin/AdminIcon';
 import NewPostButton from '@/components/admin/NewPostButton';
+import { hasAccountPermission } from '@/config/account-permissions';
 import { getEnv } from '@/server/env';
+import { ApiTokenRepository } from '@/server/db/api-token-repository';
 import { PostRepository } from '@/server/db/post-repository';
 import { PageRepository } from '@/server/db/page-repository';
 import { MediaRepository } from '@/server/db/media-repository';
@@ -14,20 +17,31 @@ const auth = Astro.locals.auth!;
 const env = getEnv();
 const canWrite = auth.user.role !== 'viewer';
 const isAdmin = auth.user.role === 'admin';
+const canConfigureAgent = hasAccountPermission(auth.user, 'agent:configure');
 
 const postRepo = new PostRepository(env.DB);
 const pageRepo = new PageRepository(env.DB);
 const mediaRepo = new MediaRepository(env.DB);
 const taxonomyRepo = new TaxonomyRepository(env.DB);
+const tokenRepo = new ApiTokenRepository(env.DB);
+// Match the Skill page: admins see every token, other agent:configure accounts see their own.
+const tokensPromise = canConfigureAgent
+  ? isAdmin
+    ? tokenRepo.list()
+    : tokenRepo.listByCreator(auth.user.id)
+  : Promise.resolve([]);
 
-const [postCounts, pageCounts, mediaTotal, categories, tags, recentPosts] = await Promise.all([
+const [postCounts, pageCounts, mediaTotal, categories, tags, recentPosts, tokens] = await Promise.all([
   postRepo.countByStatus(),
   pageRepo.countByStatus(),
   mediaRepo.count(),
   taxonomyRepo.listCategories(),
   taxonomyRepo.listTags(),
   postRepo.listAdmin({ page: 1, pageSize: 5 }),
+  tokensPromise,
 ]);
+const hasApiTokens = tokens.length > 0;
+const agentGuideLabel = hasApiTokens ? '接入agent工具' : '接入agent工具（建议）';
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
@@ -47,9 +61,29 @@ const pageMeta = [
 ---
 
 <AdminLayout description="查看 Lumiaki 的站点内容概况" title="总览">
-  <AdminPageHeader description="站点内容概况。" title="总览">
+  <AdminPageHeader title="总览">
     {canWrite && (
       <NewPostButton canWrite={canWrite} client:load csrfToken={auth.csrfToken} />
+    )}
+    {isAdmin && (
+      <a class="admin-btn" data-astro-reload href="/admin/studio?new=1">
+        <AdminIcon name="sparkles" size={15} />
+        使用Studio创建Page
+      </a>
+    )}
+    {canConfigureAgent && (
+      <a
+        class={`admin-btn${hasApiTokens ? '' : ' admin-btn--danger-soft'}`}
+        href="/admin/skill"
+        title={
+          hasApiTokens
+            ? '前往 Skill 页面查看接入引导'
+            : '尚未创建 API 令牌，建议前往 Skill 页面创建令牌并接入外部 Agent'
+        }
+      >
+        <AdminIcon name="bot" size={15} />
+        {agentGuideLabel}
+      </a>
     )}
   </AdminPageHeader>
 
@@ -77,7 +111,7 @@ const pageMeta = [
     <a class="admin-stat" href="/admin/media">
       <span class="admin-stat-label">媒体</span>
       <span class="admin-stat-value">{mediaTotal}</span>
-      <span class="admin-stat-meta">图片、PDF 与 Markdown 资源</span>
+      <span class="admin-stat-meta">图片 · 视频 · 音频 · 文档</span>
     </a>
 
     <a class="admin-stat" href="/admin/categories">
@@ -91,13 +125,12 @@ const pageMeta = [
     <div class="admin-section-head">
       <div>
         <h2 class="admin-section-title" id="recent-posts-title">最近文章</h2>
-        <p class="admin-section-description">最近编辑或创建的 5 篇文章。</p>
       </div>
       <a class="admin-section-link" href="/admin/posts">全部文章</a>
     </div>
     {recentPosts.items.length === 0 ? (
       <AdminEmptyState
-        description={canWrite ? '创建第一篇草稿后，它会出现在这里。' : '当前没有可查看的文章。'}
+        description={canWrite ? '创建第一篇草稿' : undefined}
         icon="file-text"
         title="还没有文章"
       >

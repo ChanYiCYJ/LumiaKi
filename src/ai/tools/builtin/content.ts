@@ -201,7 +201,7 @@ const publishPost = defineTool({
   pluginId: 'content',
   inputSchema: z.object({ postId: z.string().trim().min(1).max(80) }).strict(),
   risk: 'high_risk',
-  permissions: ['content:read', 'content:write'],
+  permissions: ['content:read', 'content:write', 'admin:manage'],
   ui: { type: 'post-draft', title: 'Published post' },
   execute: async (input, ctx) => {
     const existing = await ctx.services.content.getPost(input.postId);
@@ -227,7 +227,7 @@ const deletePost = defineTool({
   pluginId: 'content',
   inputSchema: z.object({ postId: z.string().trim().min(1).max(80) }).strict(),
   risk: 'high_risk',
-  permissions: ['content:read', 'content:write'],
+  permissions: ['content:read', 'content:write', 'admin:manage'],
   ui: { type: 'post-draft', title: 'Deleted post' },
   execute: async (input, ctx) => {
     const existing = await ctx.services.content.getPost(input.postId);
@@ -242,6 +242,62 @@ const deletePost = defineTool({
   },
 });
 
+const batchPosts = defineTool({
+  name: 'batch_posts',
+  label: '批量处理文章',
+  description:
+    'Publish or delete up to 50 posts by exact ids. HIGH RISK: requires explicit human approval. Returns per-id success/failure; do not claim success for failed ids.',
+  pluginId: 'content',
+  inputSchema: z
+    .object({
+      action: z.enum(['publish', 'delete']),
+      ids: z.array(z.string().trim().min(1).max(80)).min(1).max(50),
+    })
+    .strict(),
+  risk: 'high_risk',
+  permissions: ['content:read', 'content:write', 'admin:manage'],
+  ui: { type: 'post-list', title: 'Batch post operation' },
+  execute: async (input, ctx) => {
+    const ids = [...new Set(input.ids)];
+    const succeeded: string[] = [];
+    const failed: Array<{ id: string; reason: string }> = [];
+    for (const id of ids) {
+      const existing = await ctx.services.content.getPost(id);
+      if (!existing) {
+        failed.push({ id, reason: '文章不存在' });
+        continue;
+      }
+      if (input.action === 'publish') {
+        if (!existing.title.trim() || !existing.litexml?.trim()) {
+          failed.push({ id, reason: '文章标题或正文为空，不能发布' });
+          continue;
+        }
+        const published = await ctx.services.content.publishPost(id);
+        if (published) succeeded.push(id);
+        else failed.push({ id, reason: '发布失败' });
+      } else {
+        const deleted = await ctx.services.content.deletePost(id);
+        if (deleted) succeeded.push(id);
+        else failed.push({ id, reason: '删除失败' });
+      }
+    }
+    const data = { action: input.action, succeeded, failed };
+    return okResult(
+      `Batch ${input.action}: ${succeeded.length} succeeded, ${failed.length} failed.`,
+      data,
+    );
+  },
+});
+
 export function createContentTools(): ToolDefinition[] {
-  return [searchPosts, getPost, createPost, updatePost, generateArticle, publishPost, deletePost];
+  return [
+    searchPosts,
+    getPost,
+    createPost,
+    updatePost,
+    generateArticle,
+    publishPost,
+    deletePost,
+    batchPosts,
+  ];
 }

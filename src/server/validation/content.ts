@@ -6,6 +6,7 @@ export const postMetadataInputSchema = z
     coverImage: z.string().max(2_000).optional(),
     coverAlt: z.string().max(300).optional(),
     featured: z.boolean().optional(),
+    commentsEnabled: z.boolean().optional(),
     readingMinutes: z.number().int().min(1).max(1_000).optional(),
     category: z.string().trim().max(80).nullable().optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),

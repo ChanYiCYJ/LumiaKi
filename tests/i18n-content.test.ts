@@ -90,7 +90,9 @@ function seededDb() {
     status: 'draft',
     publishedAt: null,
     bodyText: 'Draft body',
-    translationGroupId: 'grp-1',
+    // A separate translation group: the unique (group, locale) constraint
+    // keeps one persisted row per language, while drafts stay unlisted.
+    translationGroupId: 'grp-1-draft',
   });
   return db;
 }

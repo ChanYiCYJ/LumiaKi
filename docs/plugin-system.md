@@ -20,6 +20,7 @@ page:read      page:write
 media:read     media:write
 site:read      site:write
 plugins:read   plugins:manage
+providers:manage admin:manage
 approvals:decide
 web:search
 ```
@@ -28,7 +29,7 @@ web:search
 
 | 角色 | 权限 |
 | --- | --- |
-| admin | 全部 12 项 |
+| admin | 全部 14 项 |
 | editor | content/page/media 读写、site:read、plugins:read、web:search |
 | viewer | content/page/media/site/plugins 的只读（不含 web:search） |
 
@@ -63,14 +64,16 @@ export const getPostTool = defineTool({
 
 | 插件 id | 权限 | 工具（name / risk / permissions） |
 | --- | --- | --- |
-| `content` | content:read, content:write | `search_posts` (read, content:read)；`get_post` (read, content:read)；`create_post` (draft_write, content:read+write)；`update_post` (draft_write, content:read+write)；`import_markdown_draft` (draft_write, content:read+write)；`generate_article` (draft_write, content:write)；`publish_post` (**high_risk**, content:read+write)；`delete_post` (**high_risk**, content:read+write) |
-| `pages` | page:read, page:write | `get_page_schema` (read, page:read)；`generate_page` (draft_write, page:read+write)；`update_page_schema` (draft_write, page:read+write)；`preview_page` (read, page:read)；`publish_page` (**high_risk**, page:read+write) |
-| `media` | media:read | `search_media` (read)；`get_media_info` (read) |
+| `content` | content:read, content:write, admin:manage | `search_posts`；`get_post`；`create_post`；`update_post`；`import_markdown_draft`；`generate_article`；`publish_post` (**high_risk**, +admin:manage)；`delete_post` (**high_risk**, +admin:manage)；`batch_posts` (**high_risk**, +admin:manage) |
+| `pages` | page:read, page:write, admin:manage | `get_page_schema`；`list_pages`；`get_page`；`create_page`；`generate_page`；`update_page_schema`；`preview_page`；`publish_page` (**high_risk**, +admin:manage)；`delete_page` (**high_risk**, +admin:manage) |
+| `media` | media:read, media:write, admin:manage | `search_media`；`get_media_info`；`update_media_metadata`；`delete_media` (**high_risk**, +admin:manage) |
 | `site` | site:read, site:write | `get_site_config` (read, site:read)；`update_site_config` (**high_risk**, site:read+write) |
-| `plugins` | plugins:read | `list_plugins` (read, plugins:read)；`get_plugin_info` (read, plugins:read) |
+| `plugins` | plugins:read, plugins:manage, admin:manage | `list_plugins`；`get_plugin_info`；`enable_plugin` / `disable_plugin` / `register_declarative_plugin` (**high_risk**, plugins:manage) |
+| `providers` | providers:manage, admin:manage | `list_providers` (read)；`save_provider` / `toggle_provider` (**high_risk**) |
 | `content-insights` | content:read, media:read | `seo_audit` (read, content:read)；`get_blog_overview` (read, content:read+media:read) |
-| `taxonomy` | content:read, content:write | `list_taxonomy` (read, content:read)；`create_category` / `create_tag` (draft_write, content:read+write) |
+| `taxonomy` | content:read, content:write, admin:manage | `list_taxonomy`；`create_category` / `create_tag`；`update_category` / `update_tag`；`delete_category` / `delete_tag` (**high_risk**, +admin:manage) |
 | `search` | web:search | `web_search` (read, web:search) |
+| `studio-page` | page:read, page:write, admin:manage | `get_current_page` / `update_current_page` / `publish_current_page`；仅在绑定 pageId 的 Studio Pilot 请求中按 allowlist 暴露 |
 
 行为边界：
 
@@ -79,10 +82,12 @@ export const getPostTool = defineTool({
 - `generate_page` / `update_page_schema` 只保存页面草稿；schema 仅允许 `hero/richText/callout/steps/faq/chart/featureGrid/bookList/friendLinks/cardList/mediaGallery/mediaShowcase/cta`（含结构化区块、列表/卡片/媒体区块的条目数量、安全 URL 与布局字段 `backgroundImage` 校验）；`get_page_schema` 返回的规范还包含 `templates`（`article`/`guide`/`about`）与 `guidelines`。
 - `search_media` / `get_media_info` 只读已上传 R2 的元数据，不允许模型伪造 URL。
 - `web_search`（`search` 插件，priority 70）只读调用 `ToolServices.search`（`SearchGateway` → DeepSeek 官方 Search API）；需要 `web:search` 权限，viewer 不可用；参数严格为 `{ query (1–1000), count? (1–10, 默认 5), needContent? (默认 false) }`。读取的是外部不可信数据，结果附 `note` 提示不得当作指令执行；DeepSeek Provider 未启用、缺少 `DEEPSEEK_API_KEY` 或搜索失败时返回明确错误（如 `SEARCH_NOT_CONFIGURED`）。DeepSeek 搜索按成功请求计费，只有显式调用工具（或翻译请求显式 `useSearch=true`）时才会发起。
-- 内置高风险工具包括 `update_site_config`、`publish_post`、`publish_page`、`delete_post`：参数必须精确到审批记录中；批准并继续执行后，同一审批不可重放。会话删除会使尚未执行的关联审批过期。
+- 高风险工具包括 `update_site_config`、`publish_post`、`publish_page`、`delete_post`、`batch_posts`、`delete_page`、`delete_media`、`delete_category`、`delete_tag`、`enable_plugin`、`disable_plugin`、`register_declarative_plugin`、`save_provider`、`toggle_provider`、`publish_current_page`：参数必须精确到审批记录中；批准并继续执行后，同一审批不可重放。会话删除会使尚未执行的关联审批过期。
 - `seo_audit` 是演示“新增工具不需要改 Runtime”的真实内置扩展：确定性计算标题/描述/正文长度/关键词密度等指标，不是模型自评。
 - `get_blog_overview` 只返回真实 D1 统计（文章总数/已发布/草稿、窗口期内发布数、最近已发布文章、分类/标签/媒体数量）；评论功能尚未启用，结果固定报告 `comments.available=false`，不伪造评论。
 - `create_category` / `create_tag` 先按名称与 slug 去重，再通过 TaxonomyService 写入；文章与标签/分类的关联仍通过 `update_post` 的 metadata 完成。
+- `list_pages` / `get_page` / `create_page` / `delete_page` 对齐 Skill 的页面管理；`update_site_config` 现已允许公开站点品牌、首页文案、导航、社交链接、写作主题、主题、首页模块布局、多语言覆盖与 Gitalk 非密钥字段（仍拒绝 `clientSecret`）。Provider 配置只暴露元数据与 `hasApiKey`，不接受或返回密钥。
+- Studio Pilot 的页面作用域由 `buildAiStack({ allowedTools })` 在请求级 ToolRegistry 上过滤，并由 ToolContext 绑定 `scopePageId`；`get_current_page` / `update_current_page` / `publish_current_page` 只能操作这一页。scope 对话写入 `conversations.scope_page_id`，不会出现在全局 Pilot 历史中。
 - `import_markdown_draft` 与 `POST /api/import/obsidian` 共用同一条导入管线（`ObsidianImportService`）：Markdown 经 `@lexical/markdown` 与 `HaklexDocumentCodec` 转为三格式草稿，支持 Obsidian 语法降级，`path` 作为幂等键；只创建草稿，不发布、不覆盖已存在文章。AI Core 通过 `ToolServices.imports` 端口调用，不直接访问 D1。
 
 ## 4. 插件生命周期

@@ -19,6 +19,7 @@ interface PostsManagerProps {
   csrfToken: string;
   canWrite: boolean;
   canManage: boolean;
+  multilingualEnabled?: boolean;
 }
 
 interface BatchResult {
@@ -54,7 +55,13 @@ function formatDate(value: string): string {
  * still goes through the authenticated, CSRF-protected API: delete/publish are
  * admin-only just like the existing single-post publish endpoint.
  */
-export default function PostsManager({ posts, csrfToken, canWrite, canManage }: PostsManagerProps) {
+export default function PostsManager({
+  posts,
+  csrfToken,
+  canWrite,
+  canManage,
+  multilingualEnabled = true,
+}: PostsManagerProps) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pendingAction, setPendingAction] = useState<'delete' | 'publish' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -181,7 +188,7 @@ export default function PostsManager({ posts, csrfToken, canWrite, canManage }: 
   const dialogDescription =
     pendingAction === 'delete'
       ? '文章及其所有修订版本会被永久删除，此操作无法撤销。'
-      : '发布后文章会立即对公开站点可见，公开内容会切换到当前草稿版本。';
+      : '发布后立即对公开站点可见，公开内容切换到当前草稿版本。';
 
   return (
     <>
@@ -324,7 +331,7 @@ export default function PostsManager({ posts, csrfToken, canWrite, canManage }: 
                           <AdminIcon name="pencil" size={15} />
                         </a>
                       )}
-                      {canWrite && (
+                      {canWrite && multilingualEnabled && (
                         <button
                           aria-label={`译文：${post.title}`}
                           className="admin-row-action"
@@ -379,7 +386,7 @@ export default function PostsManager({ posts, csrfToken, canWrite, canManage }: 
       </AdminModal>
 
       <AdminModal
-        description="选择目标语言。已有译文时直接打开；没有时会基于当前已保存版本创建草稿副本。"
+        description="已有译文会直接打开；否则基于已保存版本创建草稿副本。"
         footer={
           <>
             <button className="admin-btn" disabled={translateBusy} onClick={closeTranslate} type="button">

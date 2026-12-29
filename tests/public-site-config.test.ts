@@ -104,6 +104,35 @@ describe('public site config from existing site_settings', () => {
     ).toEqual(['profile', 'latest']);
   });
 
+  it('normalizes default home block order and before/after slots without losing blocks', () => {
+    const defaults = buildPublicSiteConfig({}).homeModuleLayout;
+    expect(defaults).toEqual([
+      { id: 'profile', position: 'before' },
+      { id: 'featured', position: 'after' },
+      { id: 'latest', position: 'after' },
+      { id: 'taxonomy', position: 'after' },
+    ]);
+
+    const reordered = buildPublicSiteConfig({
+      homeModuleLayout: [
+        { id: 'latest', position: 'after' },
+        { id: 'profile', position: 'after' },
+        { id: 'latest', position: 'before' },
+        { id: 'unknown', position: 'before' },
+        { id: 'taxonomy', position: 'before' },
+      ],
+    }).homeModuleLayout;
+    expect(reordered).toEqual([
+      { id: 'latest', position: 'after' },
+      { id: 'profile', position: 'after' },
+      { id: 'taxonomy', position: 'before' },
+      { id: 'featured', position: 'after' },
+    ]);
+    expect(reordered.map((item) => item.id).sort()).toEqual(
+      ['featured', 'latest', 'profile', 'taxonomy'],
+    );
+  });
+
   it('respects an explicitly cleared social list and navigation list', () => {
     const config = buildPublicSiteConfig({ socialLinks: [], navigation: [] });
     expect(config.socialLinks).toEqual([]);

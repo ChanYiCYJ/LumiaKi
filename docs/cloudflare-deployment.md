@@ -113,7 +113,19 @@ npm run db:seed:local   # 本地 D1 导入
 npx wrangler secret put ADMIN_BOOTSTRAP_TOKEN   # 足够长的随机值；只用于首位管理员初始化，成功后可移除/轮换
 ```
 
-按需配置模型 Provider 的密钥（变量名必须与 Provider 的 `secretName` 一致）：
+推荐先配置一次性的 Provider Key 加密主密钥，然后在后台 `/admin?panel=providers` 点击 **配置 Key** 粘贴模型 Key：
+
+```bash
+# 生成 32 字节随机主密钥，然后把它粘贴到 wrangler secret put 的提示中
+openssl rand -base64 32
+npx wrangler secret put CREDENTIALS_ENCRYPTION_KEY
+```
+
+后台保存的 Key 只以 AES-256-GCM 密文存于 D1 `provider_credentials`，密文绑定 Provider ID、Base URL 与 Secret 名称；修改 Base URL 或 Secret 名称后旧 Key 自动失效，需要重新保存。`CREDENTIALS_ENCRYPTION_KEY` 丢失或轮换后，已保存的 Key 无法解密（状态显示为“无法解密”），只能重新填写。不要将主密钥放入 vars 或仓库。
+
+加密存储可以降低 D1 或备份被单独读取时的风险，但不能抵御已登录管理员会话或 Worker 运行环境被攻破：这类攻击者仍可能消耗模型额度（API 不会返回 Key）。请限制管理员数量、使用强密码并定期轮换主密钥。
+
+也可以继续使用 Worker Secret 配置模型 Key（变量名必须与 Provider 的 `secretName` 一致）；后台保存的 Key 优先，移除后回退到同名 Worker Secret：
 
 ```bash
 npx wrangler secret put OPENAI_API_KEY
@@ -123,9 +135,9 @@ npx wrangler secret put DASHSCOPE_API_KEY
 npx wrangler secret put ZHIPU_API_KEY
 ```
 
-自定义 OpenAI-compatible Provider 可使用任意合法 Secret 名（如 `CUSTOM_OPENAI_API_KEY`）。密钥不会出现在 `/api/ai/models`、`/api/ai/providers` 或 D1；`model_providers` 只保存 `secret_name`。`hasApiKey` 仅表示 Worker env 是否存在非空值。
+自定义 OpenAI-compatible Provider 可使用任意合法 Secret 名（如 `CUSTOM_OPENAI_API_KEY`）。密钥明文不会出现在 `/api/ai/models`、`/api/ai/providers`、日志或审计中；`model_providers` 只保存 `secret_name`，可选的后台 Key 仅存于 `provider_credentials` 的密文中。`hasApiKey` 表示当前存在可用的 Worker Secret 或后台加密 Key，`credentialSource` 标明来源（`environment`/`database`/`none`），`storedCredentialStatus` 标明后台密文状态（`active`/`locked`/`stale`/`none`）。后台保存接口要求管理员登录 + CSRF + 限流，生产环境必须 HTTPS。
 
-启用 `kind=deepseek` 的内置 DeepSeek Provider 并配置 `DEEPSEEK_API_KEY` 后，同一密钥也会用于 DeepSeek 官方 Search API（`POST {baseUrl}/tools/search`），供 `web_search` 工具与 AI 翻译的可选 `useSearch=true` 使用；`GET /api/ai/models` 的 `search` 字段返回可用性（未配置/禁用/缺 Secret 时给出原因）。搜索不会自动触发，仅在显式调用时发生；官方按成功请求计费（5 元/1000 次），不需要额外搜索密钥，也不会把密钥返回给浏览器。
+启用 `kind=deepseek` 的内置 DeepSeek Provider 并配置可用 Key（`DEEPSEEK_API_KEY` 或后台保存）后，同一密钥也会用于 DeepSeek 官方 Search API（`POST {baseUrl}/tools/search`），供 `web_search` 工具与 AI 翻译的可选 `useSearch=true` 使用；`GET /api/ai/models` 的 `search` 字段返回可用性（未配置/禁用/缺 Key 时给出原因）。搜索不会自动触发，仅在显式调用时发生；官方按成功请求计费（5 元/1000 次），不需要额外搜索密钥，也不会把密钥返回给浏览器。
 
 ### 可选：GitHub 登录绑定
 
@@ -140,18 +152,18 @@ npx wrangler secret put GITHUB_OAUTH_CLIENT_ID
 npx wrangler secret put GITHUB_OAUTH_CLIENT_SECRET
 ```
 
-本地开发写入 `.dev.vars`（变量名相同，见 `.env.example`）后重启 dev server。登录后进入 `/admin/account` 点击「绑定 GitHub 账号」完成绑定，之后登录页会出现「使用 GitHub 登录」。OAuth `state` 使用 Client Secret 做 HMAC-SHA256 签名（10 分钟有效），bind 模式还要求当前登录会话与发起绑定的账号一致；GitHub access token 只在回调请求内用于读取用户资料，不写入 D1/KV/日志。审计动作：`auth.github.bind`、`auth.github.unbind`、`auth.github.login`、`auth.github.login.denied`。
+本地开发写入 `.dev.vars`（变量名相同，见 `.env.example`）后重启 dev server。登录后进入 `/admin/account` 或 `/admin/comments`，点击「一键绑定 GitHub」完成绑定，之后登录页会出现「使用 GitHub 登录」；未完成 OAuth App 配置时这两个页面会显示回调 URL 与配置步骤。OAuth `state` 使用 Client Secret 做 HMAC-SHA256 签名（10 分钟有效），bind 模式还要求当前登录会话与发起绑定的账号一致；GitHub access token 只在回调请求内用于读取用户资料，不写入 D1/KV/日志。审计动作：`auth.github.bind`、`auth.github.unbind`、`auth.github.login`、`auth.github.login.denied`。
 
 ### 可选：Gitalk 评论区
 
-不配置时文章页不会出现评论区。推荐在后台 **Settings → Gitalk** 配置并启停（保存在 D1 `site_settings.gitalk`，环境变量作为兜底）。配置步骤、GitHub OAuth App/回调 URL 要求、专用 OAuth App 的安全注意与排障见 [Gitalk 评论区接入](gitalk-comments.md)。若偏好部署级配置，生产至少需要：
+不配置时文章页、Studio 的 `comments` 页面区块与首页模块都不会出现评论区，文章编辑器的「启用评论区」开关也不可用。推荐在后台 **设置 → 评论**（`/admin/settings?tab=gitalk`）配置并启停（保存在 D1 `site_settings.gitalk`，环境变量作为兜底）；`/admin/comments` 会展示当前状态、前置条件与评论仓库入口。配置完成后仍可在每篇文章的编辑器中单独关闭评论区，或由 Studio 添加「评论区」组件（每页最多一个）。配置步骤、GitHub OAuth App/回调 URL 要求、专用 OAuth App 的安全注意与排障见 [Gitalk 评论区接入](gitalk-comments.md)。若偏好部署级配置，生产至少需要：
 
 ```bash
 npx wrangler secret put GITALK_CLIENT_ID
 npx wrangler secret put GITALK_CLIENT_SECRET
 ```
 
-并在 Worker vars 中设置 `GITALK_REPO`、`GITALK_OWNER`（以及可选 `GITALK_ADMIN`/`GITALK_LABELS`/`GITALK_LANGUAGE`/`GITALK_PROXY`）。同源 OAuth 交换路由 `/api/comments/gitalk/token` 会使用 Worker 中的 Client ID/Secret；Gitalk 组件本身也会在浏览器持有 OAuth App 凭据，这是该组件的设计，务必使用专用 OAuth App。未配置 Gitalk 时该路由返回 503。
+并在 Worker vars 中设置 `GITALK_REPO`、`GITALK_OWNER`（以及可选 `GITALK_ADMIN`/`GITALK_LABELS`/`GITALK_LANGUAGE`/`GITALK_PROXY`）。同源 OAuth 交换路由 `/api/comments/gitalk/token` 使用与评论区相同的 effective 配置：后台 Settings 保存的 Client ID/Secret 优先，env 作为兜底，因此仅在后台保存凭据时也能正常换码；Gitalk 组件本身会在浏览器持有 OAuth App 凭据，这是该组件的设计，务必使用专用 OAuth App，不要填写 PAT 或复用登录用 OAuth App。未配置完整、凭据缺失或 Gitalk 被禁用时该路由返回 503。
 
 其他可选环境变量：
 
@@ -160,6 +172,7 @@ npx wrangler secret put GITALK_CLIENT_SECRET
 | `ADMIN_EMAIL` | 本地/示例文档中记录的默认管理员邮箱提示；bootstrap API 的邮箱由请求体决定 |
 | `SITE_NAME`, `SITE_URL`, `ENVIRONMENT` | 站点元数据/环境（vars） |
 | `ALLOW_INSECURE_PROVIDER_URLS` | **仅本地开发**；设为 `true` 才允许 `http://127.0.0.1` 等内网 Provider。生产不要设置 |
+| `CREDENTIALS_ENCRYPTION_KEY` | 可选但推荐；32 字节 base64/base64url 或 64 位 hex，用于后台保存模型 Key 的 AES-256-GCM 加密。建议通过 `wrangler secret put` 配置 |
 
 本地 `.dev.vars` 可复制 `.env.example`：它只用于 `astro dev`/Wrangler 本地环境，不要提交。
 

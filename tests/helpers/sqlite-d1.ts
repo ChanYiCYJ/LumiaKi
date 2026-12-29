@@ -117,6 +117,7 @@ interface InsertPostOptions {
   revisionStatus?: 'draft' | 'published' | 'superseded';
   publishedAt?: string | null;
   featured?: boolean;
+  commentsEnabled?: boolean;
   bodyText?: string;
   contentText?: string;
   readingMinutes?: number;
@@ -196,6 +197,7 @@ export function insertPost(db: TestD1, options: InsertPostOptions) {
     coverImage: options.coverImage,
     readingMinutes: options.readingMinutes ?? 3,
     featured: options.featured ?? false,
+    ...(options.commentsEnabled !== undefined ? { commentsEnabled: options.commentsEnabled } : {}),
     ...(options.aiTranslation ? { aiTranslation: options.aiTranslation } : {}),
   });
   db.database

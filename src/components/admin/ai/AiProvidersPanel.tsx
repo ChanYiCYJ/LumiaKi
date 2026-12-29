@@ -1,4 +1,4 @@
-import { Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { KeyRound, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
 import { ApiClientError, apiJson } from '@/lib/sse-client';
 
@@ -21,8 +21,15 @@ interface ProviderView {
   enabled: boolean;
   builtin: boolean;
   hasApiKey: boolean;
+  credentialSource?: 'environment' | 'database' | 'none';
+  storedCredentialStatus?: 'none' | 'active' | 'locked' | 'stale';
   unavailableReason?: string;
   models: ProviderModelView[];
+}
+
+interface KeyStorageStatus {
+  available: boolean;
+  reason?: 'missing' | 'invalid';
 }
 
 interface ModelForm {
@@ -140,6 +147,26 @@ function statusOf(provider: ProviderView): string {
   return '可用';
 }
 
+function credentialSourceLabel(provider: ProviderView): string {
+  if (provider.credentialSource === 'database') return '后台加密保存';
+  if (provider.credentialSource === 'environment') return 'Worker Secret';
+  return '未配置';
+}
+
+function credentialWarning(provider: ProviderView): string {
+  if (provider.storedCredentialStatus === 'stale') {
+    return provider.credentialSource === 'environment'
+      ? 'Base URL 或 Secret 名称已变更，旧的后台 Key 已停用；当前继续使用 Worker Secret'
+      : 'Base URL 或 Secret 名称已变更，后台保存的 Key 已停用，请重新保存';
+  }
+  if (provider.storedCredentialStatus === 'locked') {
+    return provider.credentialSource === 'environment'
+      ? '后台保存的 Key 无法解密，当前继续使用 Worker Secret'
+      : '后台保存的 Key 无法解密，请检查 CREDENTIALS_ENCRYPTION_KEY 或重新保存';
+  }
+  return '';
+}
+
 export default function AiProvidersPanel({
   csrfToken,
   isAdmin,
@@ -148,9 +175,16 @@ export default function AiProvidersPanel({
   isAdmin: boolean;
 }) {
   const [providers, setProviders] = useState<ProviderView[]>([]);
+  const [keyStorage, setKeyStorage] = useState<KeyStorageStatus>({
+    available: false,
+    reason: 'missing',
+  });
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [keyTargetId, setKeyTargetId] = useState<string | null>(null);
+  const [apiKey, setApiKey] = useState('');
+  const [keyBusy, setKeyBusy] = useState(false);
   const [form, setForm] = useState<ProviderForm>(blankForm);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -160,8 +194,12 @@ export default function AiProvidersPanel({
     setLoading(true);
     setError(null);
     try {
-      const data = await apiJson<{ providers: ProviderView[] }>('/api/ai/providers');
+      const data = await apiJson<{
+        providers: ProviderView[];
+        keyStorage?: KeyStorageStatus;
+      }>('/api/ai/providers');
       setProviders(data.providers);
+      setKeyStorage(data.keyStorage ?? { available: false, reason: 'missing' });
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
@@ -172,6 +210,12 @@ export default function AiProvidersPanel({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const keyTarget = providers.find((provider) => provider.id === keyTargetId) ?? null;
+  const keyStorageMessage =
+    keyStorage.reason === 'invalid'
+      ? 'CREDENTIALS_ENCRYPTION_KEY 格式无效'
+      : '尚未配置 CREDENTIALS_ENCRYPTION_KEY';
 
   function patchForm(patch: Partial<ProviderForm>) {
     setForm((current) => ({ ...current, ...patch }));
@@ -188,6 +232,8 @@ export default function AiProvidersPanel({
 
   function startCreate() {
     setEditingId(null);
+    setKeyTargetId(null);
+    setApiKey('');
     setForm(blankForm());
     setNotice(null);
     setError(null);
@@ -196,6 +242,8 @@ export default function AiProvidersPanel({
 
   function startEdit(provider: ProviderView) {
     setEditingId(provider.id);
+    setKeyTargetId(null);
+    setApiKey('');
     setForm(toForm(provider));
     setNotice(null);
     setError(null);
@@ -211,6 +259,89 @@ export default function AiProvidersPanel({
     setForm(blankForm());
     setNotice(null);
     setError(null);
+  }
+
+  function openKeyEditor(provider: ProviderView) {
+    if (!isAdmin) return;
+    setFormOpen(false);
+    setEditingId(null);
+    setKeyTargetId(provider.id);
+    setApiKey('');
+    setError(null);
+    setNotice(null);
+  }
+
+  function closeKeyEditor() {
+    if (keyBusy) return;
+    setKeyTargetId(null);
+    setApiKey('');
+  }
+
+  async function handleKeySubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isAdmin || keyBusy || !keyTarget) return;
+    const trimmed = apiKey.trim();
+    if (trimmed.length < 8 || trimmed.length > 512) {
+      setError('API Key 长度需在 8 到 512 个字符之间。');
+      return;
+    }
+    if (!keyStorage.available) {
+      setError(`无法加密保存：${keyStorageMessage}。仍可通过 Worker Secret 配置。`);
+      return;
+    }
+    setKeyBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiJson<{ provider: ProviderView }>(
+        `/api/ai/providers/${encodeURIComponent(keyTarget.id)}/credential`,
+        {
+          method: 'PUT',
+          csrfToken,
+          body: JSON.stringify({ apiKey: trimmed }),
+        },
+      );
+      setApiKey('');
+      setKeyTargetId(null);
+      await load();
+      setNotice(`已加密保存 ${keyTarget.name} 的 API Key；页面不再回显该 Key。`);
+      window.dispatchEvent(new CustomEvent('lumia:models-changed'));
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setKeyBusy(false);
+    }
+  }
+
+  async function removeKey(provider: ProviderView) {
+    if (!isAdmin || keyBusy) return;
+    if (
+      !window.confirm(
+        `移除后台保存的 ${provider.name} API Key？如仍配置同名 Worker Secret，将继续使用它。`,
+      )
+    ) {
+      return;
+    }
+    setKeyBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiJson(`/api/ai/providers/${encodeURIComponent(provider.id)}/credential`, {
+        method: 'DELETE',
+        csrfToken,
+      });
+      setApiKey('');
+      setKeyTargetId(null);
+      await load();
+      setNotice(
+        `已移除 ${provider.name} 后台保存的 API Key；如配置了同名 Worker Secret 会继续使用。`,
+      );
+      window.dispatchEvent(new CustomEvent('lumia:models-changed'));
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setKeyBusy(false);
+    }
   }
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
@@ -231,7 +362,7 @@ export default function AiProvidersPanel({
       setNotice(
         result.provider.hasApiKey
           ? '已保存，现在可用于对话。'
-          : `已保存。仍需在 Worker Secrets 配置 ${result.provider.secretName}。`,
+          : `已保存。可点击“配置 Key”在后台加密保存 API Key，或在 Worker Secrets 配置 ${result.provider.secretName}。`,
       );
       window.dispatchEvent(new CustomEvent('lumia:models-changed'));
     } catch (caught) {
@@ -303,6 +434,12 @@ export default function AiProvidersPanel({
           {notice}
         </p>
       )}
+      {!keyStorage.available && (
+        <p className="ai-panel-state">
+          后台加密保存 API Key 暂不可用：{keyStorageMessage}。仍可通过 Worker Secret 配置；在
+          Worker Secret 中配置 32 字节主密钥并重新部署后刷新本页即可保存，主密钥格式见部署文档。
+        </p>
+      )}
 
       {formOpen ? (
         <form className="ai-provider-form" onSubmit={handleSubmit}>
@@ -358,7 +495,7 @@ export default function AiProvidersPanel({
                   const next = event.target.value.toUpperCase();
                   event.target.setCustomValidity(
                     next.length > 0 && !/^[A-Z][A-Z0-9_]*$/.test(next)
-                      ? '这里填写 Worker Secret 的变量名，例如 DEEPSEEK_API_KEY；不要粘贴 API Key 本身。API Key 请通过 wrangler secret put 或 .dev.vars 配置。'
+                      ? '这里填写 Worker Secret 的变量名，例如 DEEPSEEK_API_KEY；不要粘贴 API Key 本身。API Key 可在保存后点击“配置 Key”，或通过 wrangler secret put / .dev.vars 配置。'
                       : '',
                   );
                   patchForm({ secretName: next });
@@ -368,7 +505,7 @@ export default function AiProvidersPanel({
                   input.setCustomValidity(
                     input.value.length === 0
                       ? '请填写 Worker Secret 的变量名，例如 DEEPSEEK_API_KEY。'
-                      : '这里填写 Worker Secret 的变量名，例如 DEEPSEEK_API_KEY；不要粘贴 API Key 本身。API Key 请通过 wrangler secret put 或 .dev.vars 配置。',
+                      : '这里填写 Worker Secret 的变量名，例如 DEEPSEEK_API_KEY；不要粘贴 API Key 本身。API Key 可在保存后点击“配置 Key”，或通过 wrangler secret put / .dev.vars 配置。',
                   );
                 }}
                 pattern="[A-Z][A-Z0-9_]*"
@@ -379,7 +516,7 @@ export default function AiProvidersPanel({
                 value={form.secretName}
               />
               <small className="ai-provider-hint" id="ai-provider-secret-hint">
-                只填变量名，不填密钥。
+                只填变量名，不填密钥；API Key 可在保存 Provider 后在列表中配置。
               </small>
             </label>
             <label className="ai-provider-wide">
@@ -546,9 +683,24 @@ export default function AiProvidersPanel({
                   <p className="ai-panel-row-meta">
                     {provider.kind} · {provider.models.length} 个模型 · {provider.secretName}
                   </p>
+                  <p className="ai-panel-row-sub ai-provider-credential-status">
+                    API Key：{credentialSourceLabel(provider)}
+                    {credentialWarning(provider) ? ` · ${credentialWarning(provider)}` : ''}
+                  </p>
                 </div>
                 {isAdmin && (
                   <div className="ai-panel-row-actions">
+                    <button
+                      className="ai-panel-action"
+                      disabled={busy || keyBusy}
+                      onClick={() => openKeyEditor(provider)}
+                      type="button"
+                    >
+                      <KeyRound aria-hidden="true" size={12} />
+                      {provider.storedCredentialStatus && provider.storedCredentialStatus !== 'none'
+                        ? '更新 Key'
+                        : '配置 Key'}
+                    </button>
                     <button
                       className="ai-panel-action"
                       disabled={busy}
@@ -571,6 +723,76 @@ export default function AiProvidersPanel({
               <p className="ai-panel-row-sub ai-provider-url" title={provider.baseUrl}>
                 {provider.baseUrl}
               </p>
+              {keyTarget?.id === provider.id && (
+                <form className="ai-provider-key-form" onSubmit={handleKeySubmit}>
+                  <div className="ai-provider-key-head">
+                    <div>
+                      <h4>
+                        <ShieldCheck aria-hidden="true" size={13} />
+                        {provider.name} 的 API Key
+                      </h4>
+                      <p className="ai-provider-hint">
+                        对应 Secret 名称 {provider.secretName}。密钥只在服务端加密保存；页面和 API
+                        都不会回显。
+                      </p>
+                    </div>
+                  </div>
+                  {!keyStorage.available && (
+                    <p className="ai-panel-state ai-panel-state--error" role="alert">
+                      {keyStorageMessage}。请先配置 32 字节的 CREDENTIALS_ENCRYPTION_KEY，或继续使用
+                      Worker Secret 配置。
+                    </p>
+                  )}
+                  <label>
+                    <span>API Key</span>
+                    <input
+                      autoComplete="new-password"
+                      disabled={!keyStorage.available || keyBusy}
+                      maxLength={512}
+                      onChange={(event) => setApiKey(event.target.value)}
+                      placeholder="粘贴 API Key，保存后不会回显"
+                      required
+                      spellCheck={false}
+                      type="password"
+                      value={apiKey}
+                    />
+                  </label>
+                  <p className="ai-provider-hint">
+                    保存时会用 AES-256-GCM 加密，并绑定当前 Provider、Base URL 与 Secret
+                    名称；修改地址或名称后旧 Key 自动停用，需要重新保存。请确保站点使用 HTTPS。
+                  </p>
+                  <div className="ai-provider-form-actions">
+                    {provider.storedCredentialStatus &&
+                      provider.storedCredentialStatus !== 'none' && (
+                        <button
+                          className="ai-panel-action"
+                          disabled={keyBusy}
+                          onClick={() => void removeKey(provider)}
+                          type="button"
+                        >
+                          移除已保存 Key
+                        </button>
+                      )}
+                    <button
+                      className="ai-panel-action"
+                      disabled={keyBusy}
+                      onClick={closeKeyEditor}
+                      type="button"
+                    >
+                      取消
+                    </button>
+                    <button
+                      className="ai-panel-action ai-panel-action--primary"
+                      disabled={
+                        keyBusy || !keyStorage.available || apiKey.trim().length < 8
+                      }
+                      type="submit"
+                    >
+                      {keyBusy ? '正在保存…' : '保存 Key'}
+                    </button>
+                  </div>
+                </form>
+              )}
             </li>
           ))}
         </ul>

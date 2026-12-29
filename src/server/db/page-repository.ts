@@ -195,21 +195,27 @@ export class PageRepository {
       ? await allocateUniqueSlug(this.db, 'pages', source.slug, targetLocale)
       : source.slug;
 
-    await this.db.batch([
-      this.db
-        .prepare(
-          `INSERT INTO pages
-            (id, author_id, slug, status, current_revision_id, created_at, updated_at, locale, translation_group_id)
-           VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?)`,
-        )
-        .bind(id, actorId ?? source.authorId, slug, revisionId, now, now, targetLocale, groupId),
-      this.db
-        .prepare(
-          `INSERT INTO page_revisions (id, page_id, version, title, schema_json, status, created_by, created_at)
-           VALUES (?, ?, 1, ?, ?, 'draft', ?, ?)`,
-        )
-        .bind(revisionId, id, sourceRevision.title, sourceRevision.schema_json, actorId, now),
-    ]);
+    try {
+      await this.db.batch([
+        this.db
+          .prepare(
+            `INSERT INTO pages
+              (id, author_id, slug, status, current_revision_id, created_at, updated_at, locale, translation_group_id)
+             VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?)`,
+          )
+          .bind(id, actorId ?? source.authorId, slug, revisionId, now, now, targetLocale, groupId),
+        this.db
+          .prepare(
+            `INSERT INTO page_revisions (id, page_id, version, title, schema_json, status, created_by, created_at)
+             VALUES (?, ?, 1, ?, ?, 'draft', ?, ?)`,
+          )
+          .bind(revisionId, id, sourceRevision.title, sourceRevision.schema_json, actorId, now),
+      ]);
+    } catch (error) {
+      const raced = await this.getCurrentByGroupAndLocale(groupId, targetLocale);
+      if (raced) return { record: raced, created: false };
+      throw error;
+    }
     const record = await this.getCurrentById(id);
     if (!record) return null;
     return { record, created: true };
@@ -270,13 +276,15 @@ export class PageRepository {
       locale: Locale;
       slug: string;
       updated_at: string;
+      is_original: boolean;
     }>
   > {
     const { results } = await this.db
       .prepare(
         `SELECT COALESCE(p.translation_group_id, p.id) AS translation_group_id, p.locale, p.slug,
-                COALESCE(p.published_at, p.updated_at) AS updated_at
-         FROM pages p
+                COALESCE(p.published_at, p.updated_at) AS updated_at,
+                CASE WHEN p.id = COALESCE(p.translation_group_id, p.id) THEN 1 ELSE 0 END AS is_original
+          FROM pages p
          JOIN page_revisions r ON r.id = p.published_revision_id
          WHERE p.status = 'published'
            AND p.published_revision_id IS NOT NULL
@@ -288,12 +296,14 @@ export class PageRepository {
         locale: string;
         slug: string;
         updated_at: string;
+        is_original: number;
       }>();
     const rows: Array<{
       translation_group_id: string;
       locale: Locale;
       slug: string;
       updated_at: string;
+      is_original: boolean;
     }> = [];
     for (const row of results ?? []) {
       if (isLocale(row.locale)) {
@@ -302,6 +312,7 @@ export class PageRepository {
           locale: row.locale,
           slug: row.slug,
           updated_at: row.updated_at,
+          is_original: Number(row.is_original) === 1,
         });
       }
     }
@@ -353,8 +364,9 @@ export class PageRepository {
 
   /**
    * Published page lookup without a locale restriction, for public detail
-   * fallback. Prefers the requested locale, then the default locale, then the
-   * most recently updated published page; drafts never match.
+   * fallback routing. Prefers the original page row, then the requested
+   * locale, then the default locale, then any published match; drafts never
+   * match.
    */
   async getPublishedBySlugAnyLocale(
     slug: string,
@@ -366,7 +378,8 @@ export class PageRepository {
          WHERE p.slug = ?
            AND p.status = 'published'
            AND p.published_revision_id IS NOT NULL
-         ORDER BY CASE WHEN p.locale = ? THEN 0 WHEN p.locale = ? THEN 1 ELSE 2 END,
+         ORDER BY CASE WHEN p.id = COALESCE(p.translation_group_id, p.id) THEN 0
+                       WHEN p.locale = ? THEN 1 WHEN p.locale = ? THEN 2 ELSE 3 END,
                   p.updated_at DESC, p.id DESC
          LIMIT 1`,
       )

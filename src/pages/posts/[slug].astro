@@ -21,6 +21,7 @@ interface ReadingData {
 
 const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 const t = getT(locale);
+const multilingualEnabled = Astro.locals.siteConfig?.multilingualEnabled !== false;
 const slug = Astro.params.slug ?? '';
 let article: ArticleDetail | null = null;
 let resolvedArticle: ResolvedArticle | null = null;
@@ -35,8 +36,11 @@ try {
   }
   if (resolvedArticle) {
     article = resolvedArticle.article;
-    fallbackLocale = resolvedArticle.fallback ? resolvedArticle.contentLocale : null;
-    readingData = await getArticleReadingData(article, resolvedArticle.contentLocale);
+    fallbackLocale =
+      multilingualEnabled && resolvedArticle.fallback ? resolvedArticle.contentLocale : null;
+    // Navigate within the requested locale's view; missing translations fall
+    // back to their originals inside the repository.
+    readingData = await getArticleReadingData(article, locale);
   }
 } catch (error) {
   console.error('[posts/:slug]', error);

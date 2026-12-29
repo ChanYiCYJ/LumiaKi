@@ -129,7 +129,19 @@ export const siteSettingsUpdateSchema = z
     homeBackgroundImage: assetUrlSchema.optional(),
     shareImage: assetUrlSchema.optional(),
     homeHiddenModules: z.array(z.enum(HOME_DEFAULT_MODULE_IDS)).max(8).optional(),
+    homeModuleLayout: z
+      .array(
+        z
+          .object({
+            id: z.enum(HOME_DEFAULT_MODULE_IDS),
+            position: z.enum(['before', 'after']),
+          })
+          .strict(),
+      )
+      .max(8)
+      .optional(),
     authorName: z.string().trim().max(80).optional(),
+    multilingualEnabled: z.boolean().optional(),
     defaultTheme: z.enum(['light', 'dark', 'system']).optional(),
     backgroundTint: z
       .string()

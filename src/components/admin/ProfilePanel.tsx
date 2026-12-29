@@ -24,6 +24,7 @@ interface ProfilePanelProps {
   initialUser: ProfileUser;
   csrfToken: string;
   githubOAuthAvailable?: boolean;
+  githubCallbackUrl?: string;
 }
 
 function formatBoundTime(value: string | null): string {
@@ -37,6 +38,7 @@ export default function ProfilePanel({
   initialUser,
   csrfToken,
   githubOAuthAvailable = false,
+  githubCallbackUrl = '/api/auth/github/callback',
 }: ProfilePanelProps) {
   const [user, setUser] = useState(initialUser);
   const [name, setName] = useState(initialUser.name);
@@ -55,7 +57,7 @@ export default function ProfilePanel({
     if (!status) return;
     if (status === 'bound') {
       setError(null);
-      setFlash('GitHub 账号绑定成功，下次可以直接使用 GitHub 登录。');
+      setFlash('GitHub 账号绑定成功。');
     } else if (status === 'unavailable') {
       setError('站点尚未配置 GitHub 登录，请联系管理员设置 GitHub OAuth 应用。');
     } else if (status === 'error') {
@@ -220,7 +222,7 @@ export default function ProfilePanel({
             type="text"
             value={name}
           />
-          <p className="admin-field-hint">显示在后台侧栏与账号列表中，最多 80 个字符。</p>
+          <p className="admin-field-hint">显示在后台侧栏与账号列表中。</p>
         </div>
         <div className="admin-field">
           <span className="admin-field-label">头像</span>
@@ -252,7 +254,7 @@ export default function ProfilePanel({
               GitHub 登录
             </h2>
             <p className="admin-field-hint">
-              绑定 GitHub 账号后，可以直接在登录页使用 GitHub 登录当前账号；不会自动创建新账号。
+              绑定后可用 GitHub 登录当前账号，不会自动创建新账号。
             </p>
           </div>
           {user.githubLogin ? (
@@ -269,7 +271,7 @@ export default function ProfilePanel({
                 已绑定{' '}
                 <a
                   href={`https://github.com/${encodeURIComponent(user.githubLogin)}`}
-                  rel="noopener noreferrer"
+                 rel="noopener noreferrer"
                   target="_blank"
                 >
                   @{user.githubLogin}
@@ -298,11 +300,42 @@ export default function ProfilePanel({
                 href={`/api/auth/github/bind?next=${encodeURIComponent('/admin/account')}`}
               >
                 <GitHubMark size={14} />
-                绑定 GitHub 账号
+                一键绑定 GitHub
               </a>
+            ) : user.role === 'admin' ? (
+              <div className="admin-profile-github-setup">
+                <p className="admin-field-hint">
+                  站点还差一次性的 GitHub OAuth App 配置，完成后这里就会出现“一键绑定 GitHub”。
+                </p>
+                <ol>
+                  <li>
+                    <a
+                      href="https://github.com/settings/applications/new"
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      打开 GitHub → New OAuth App
+                    </a>
+                    ，Homepage URL 填本站地址。
+                  </li>
+                  <li>
+                    Authorization callback URL 填{' '}
+                    <code>{githubCallbackUrl || '/api/auth/github/callback'}</code>。
+                  </li>
+                  <li>
+                    把 Client ID / Client Secret 配为 Worker Secret{' '}
+                    <code>GITHUB_OAUTH_CLIENT_ID</code> 与{' '}
+                    <code>GITHUB_OAUTH_CLIENT_SECRET</code>，重新部署后刷新本页。
+                  </li>
+                </ol>
+                <p className="admin-field-hint">
+                  请使用独立的 OAuth App，不要复用 Gitalk 的 OAuth App；Gitalk 的 Client
+                  Secret 会下发到浏览器。
+                </p>
+              </div>
             ) : (
               <p className="admin-field-hint">
-                站点尚未配置 GitHub OAuth 应用（GITHUB_OAUTH_CLIENT_ID / GITHUB_OAUTH_CLIENT_SECRET），暂时无法绑定。
+                站点尚未配置 GitHub 登录，请联系管理员启用后再绑定。
               </p>
             )}
           </div>

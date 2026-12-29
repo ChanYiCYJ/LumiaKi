@@ -13,9 +13,8 @@ export type CubicBezier = [number, number, number, number];
 
 export const MOTION = {
   duration: {
-    /** Cross-page body exit and entry. */
-    pageExit: 0.2,
-    pageEnter: 0.4,
+    /** Incoming ClientRouter View Transition snapshot. */
+    pageEnter: 0.32,
     /** Above-the-fold intro, list reveal and modal choreography. */
     intro: 0.56,
     hero: 0.64,
@@ -28,7 +27,6 @@ export const MOTION = {
   },
   distance: {
     intro: 12,
-    card: 12,
     hero: 18,
     tooltip: 3,
     leave: 6,
@@ -56,7 +54,6 @@ export function cubicBezierCss(value: readonly number[]): string {
 export function motionRootStyle(): string {
   const variables: Record<string, string | number> = {
     '--motion-duration-page-enter': `${MOTION.duration.pageEnter}s`,
-    '--motion-duration-page-exit': `${MOTION.duration.pageExit}s`,
     '--motion-duration-intro': `${MOTION.duration.intro}s`,
     '--motion-duration-hero': `${MOTION.duration.hero}s`,
     '--motion-duration-reveal': `${MOTION.duration.reveal}s`,
@@ -65,7 +62,6 @@ export function motionRootStyle(): string {
     '--motion-duration-modal': `${MOTION.duration.modal}s`,
     '--motion-duration-theme': `${MOTION.duration.theme}s`,
     '--motion-distance-intro': `${MOTION.distance.intro}px`,
-    '--motion-distance-card': `${MOTION.distance.card}px`,
     '--motion-distance-hero': `${MOTION.distance.hero}px`,
     '--motion-distance-leave': `${MOTION.distance.leave}px`,
     '--motion-stagger': `${MOTION.stagger.item * 1000}ms`,

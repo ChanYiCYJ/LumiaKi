@@ -41,6 +41,72 @@ const getMediaInfo = defineTool({
   },
 });
 
+const updateMediaMetadata = defineTool({
+  name: 'update_media_metadata',
+  label: '修改媒体信息',
+  description:
+    'Update metadata for an uploaded media asset: filename, altText, description, category or tags. Read-only image bytes are not changed.',
+  pluginId: 'media',
+  inputSchema: z
+    .object({
+      mediaId: z.string().trim().min(1).max(80),
+      filename: z.string().trim().min(1).max(200).optional(),
+      altText: z.string().trim().max(500).nullable().optional(),
+      description: z.string().trim().max(2_000).nullable().optional(),
+      category: z.string().trim().max(40).optional(),
+      tags: z.array(z.string().trim().min(1).max(24)).max(12).optional(),
+    })
+    .strict()
+    .refine(
+      (value) =>
+        value.filename !== undefined ||
+        value.altText !== undefined ||
+        value.description !== undefined ||
+        value.category !== undefined ||
+        value.tags !== undefined,
+      { message: '至少提供一个要更新的字段' },
+    ),
+  risk: 'draft_write',
+  permissions: ['media:read', 'media:write'],
+  ui: { type: 'media-list', title: 'Updated media' },
+  execute: async (input, ctx) => {
+    const { mediaId, ...patch } = input;
+    const media = await ctx.services.media.updateMediaMetadata(mediaId, patch);
+    if (!media) return errorResult('MEDIA_NOT_FOUND', `媒体不存在: ${mediaId}`);
+    return okResult(safeJson(media), media);
+  },
+});
+
+const deleteMedia = defineTool({
+  name: 'delete_media',
+  label: '删除媒体',
+  description:
+    'Delete a media asset from D1 and R2. HIGH RISK: requires explicit human approval and admin scope. Fails if the asset is still referenced unless force is true.',
+  pluginId: 'media',
+  inputSchema: z
+    .object({
+      mediaId: z.string().trim().min(1).max(80),
+      force: z.boolean().optional(),
+    })
+    .strict(),
+  risk: 'high_risk',
+  permissions: ['media:read', 'media:write', 'admin:manage'],
+  ui: { type: 'media-list', title: 'Deleted media' },
+  execute: async (input, ctx) => {
+    const existing = await ctx.services.media.getMedia(input.mediaId);
+    if (!existing) return errorResult('MEDIA_NOT_FOUND', `媒体不存在: ${input.mediaId}`);
+    const deleted = await ctx.services.media.deleteMediaChecked(
+      input.mediaId,
+      input.force !== undefined ? { force: input.force } : undefined,
+    );
+    if (!deleted) return errorResult('MEDIA_DELETE_FAILED', `无法删除媒体: ${input.mediaId}`);
+    return okResult(`Deleted media "${existing.filename}" (id=${existing.id}).`, {
+      deleted: true,
+      id: existing.id,
+    });
+  },
+});
+
 export function createMediaTools(): ToolDefinition[] {
-  return [searchMedia, getMediaInfo];
+  return [searchMedia, getMediaInfo, updateMediaMetadata, deleteMedia];
 }

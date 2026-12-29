@@ -82,9 +82,12 @@ const sharedFontVars: Record<string, string> = {
 const sharedAdminVars: Record<string, string> = {
   '--admin-font-sans': fonts.fontFamilySans,
   '--admin-font-mono': fonts.fontMono,
+  // Studio's control scale: 4px for buttons, inputs and rows; 8px only for
+  // overlays (modal, menus). Keeping the aliases in sync lets the admin
+  // primitives share the exact geometry of src/styles/studio.css.
   '--admin-radius-sm': articleLayout.borderRadius.sm,
-  '--admin-radius-md': articleLayout.borderRadius.md,
-  '--admin-radius-lg': articleLayout.borderRadius.lg,
+  '--admin-radius-md': articleLayout.borderRadius.sm,
+  '--admin-radius-lg': '8px',
   '--admin-max-width': ADMIN_MAX_WIDTH,
   '--admin-sidebar-width': ADMIN_SIDEBAR_WIDTH,
   '--admin-sidebar-rail': ADMIN_SIDEBAR_RAIL,

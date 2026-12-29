@@ -13,6 +13,8 @@ export interface SearchGatewayOptions {
   providers: ProviderConfig[];
   /** Usually Cloudflare `env`; only string secret entries are read. */
   secrets: Record<string, unknown>;
+  /** Optional server-decrypted keys keyed by Provider id; precedence over env. */
+  providerSecrets?: ReadonlyMap<string, string>;
   defaultTimeoutMs?: number;
   fetchImpl?: typeof fetch;
 }
@@ -128,9 +130,9 @@ function searchHttpError(status: number): AiCoreError {
   };
   const failureMessage: Record<number, string> = {
     400: 'DeepSeek 搜索请求参数无效',
-    401: 'DeepSeek 搜索鉴权失败，请检查 Worker Secret 配置',
+    401: 'DeepSeek 搜索鉴权失败，请检查 API Key 配置',
     402: 'DeepSeek 账户余额不足，无法使用官方搜索服务',
-    403: 'DeepSeek 搜索无权访问，请检查 Provider 与 Worker Secret 配置',
+    403: 'DeepSeek 搜索无权访问，请检查 Provider 与 API Key 配置',
     408: 'DeepSeek 搜索请求超时',
     413: 'DeepSeek 搜索查询内容过长',
     429: 'DeepSeek 搜索请求过于频繁，请稍后重试',
@@ -156,14 +158,22 @@ function searchHttpError(status: number): AiCoreError {
 export class SearchGateway implements WebSearchPort {
   private readonly providers: ProviderConfig[];
   private readonly secrets: Record<string, unknown>;
+  private readonly providerSecrets: ReadonlyMap<string, string>;
   private readonly defaultTimeoutMs: number;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: SearchGatewayOptions) {
     this.providers = options.providers;
     this.secrets = options.secrets;
+    this.providerSecrets = options.providerSecrets ?? new Map();
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_SEARCH_TIMEOUT_MS;
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  }
+
+  private resolveApiKey(provider: ProviderConfig): string | undefined {
+    const stored = this.providerSecrets.get(provider.id)?.trim();
+    if (stored) return stored;
+    return resolveEnvSecret(this.secrets, provider.secretName);
   }
 
   private deepSeekProviders(): ProviderConfig[] {
@@ -184,12 +194,12 @@ export class SearchGateway implements WebSearchPort {
       });
     }
     for (const provider of enabled) {
-      const apiKey = resolveEnvSecret(this.secrets, provider.secretName);
+      const apiKey = this.resolveApiKey(provider);
       if (apiKey) return { provider, apiKey };
     }
     throw new AiCoreError(
       'SEARCH_NOT_CONFIGURED',
-      `DeepSeek Provider 缺少 Worker Secret: ${enabled[0]!.secretName}`,
+      `DeepSeek Provider 缺少 API Key: ${enabled[0]!.secretName}`,
       { status: 400 },
     );
   }
@@ -210,7 +220,7 @@ export class SearchGateway implements WebSearchPort {
       };
     }
     for (const provider of enabled) {
-      if (resolveEnvSecret(this.secrets, provider.secretName)) {
+      if (this.resolveApiKey(provider)) {
         return {
           available: true,
           providerId: provider.id,
@@ -223,7 +233,7 @@ export class SearchGateway implements WebSearchPort {
       available: false,
       providerId: provider.id,
       providerName: provider.name,
-      reason: `缺少 Worker Secret: ${provider.secretName}`,
+      reason: `缺少 API Key: ${provider.secretName}`,
     };
   }
 

@@ -27,6 +27,9 @@ declare global {
       DASHSCOPE_API_KEY?: string;
       ZHIPU_API_KEY?: string;
       CUSTOM_OPENAI_API_KEY?: string;
+      // 32-byte base64/base64url or 64-char hex key used to encrypt optional
+      // provider API keys saved from the admin UI (AES-256-GCM).
+      CREDENTIALS_ENCRYPTION_KEY?: string;
       // Optional dedicated GitHub OAuth App for admin login binding.
       // Callback URL must be <SITE_URL>/api/auth/github/callback.
       GITHUB_OAUTH_CLIENT_ID?: string;

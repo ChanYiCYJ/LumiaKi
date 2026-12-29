@@ -4,8 +4,6 @@ import {
   ChevronDown,
   Code2,
   Copy,
-  Eye,
-  EyeOff,
   ExternalLink,
   FilePlus2,
   GripVertical,
@@ -37,20 +35,71 @@ import { FOCUS_ICON_OPTIONS } from '@/config/site';
 import {
   HOME_DEFAULT_MODULE_IDS,
   HOME_DEFAULT_MODULES,
+  normalizeHomeModuleOrder,
+  orderHomeComponents,
+  type HomeComponentEntry,
   type HomeDefaultModuleId,
+  type HomeModuleOrderItem,
 } from '@/config/home-modules';
 import { DEFAULT_LOCALE, LOCALES, LOCALE_META, localizePath, type Locale } from '@/i18n/config';
 import { LOCALIZED_SITE_DEFAULTS } from '@/i18n/site-defaults';
 import type { PageSchema } from '@/lib/page-schema';
 import { mediaIdFromUrl, type MediaKind } from '@/lib/media';
-import PageGeneratorPanel from '@/components/admin/PageGeneratorPanel';
 import MediaField from '@/components/media/MediaField';
 import AdminThemeToggle from '@/components/admin/AdminThemeToggle';
 import { readThemeModeFromRoot, THEME_EVENT } from '@/lib/theme-preference';
+import { selectOtherLanguageDocs } from '@/lib/multilingual-docs';
 import StudioSectionEditor from './StudioSectionEditor';
+import StudioPilotPanel from './StudioPilotPanel';
 
 const HOME_MODULES_SLUG = 'home-modules';
 const HOME_MODULES_TITLE = 'Homepage content';
+
+type PanelTab = 'page' | 'site' | 'components' | 'pilot';
+const PANEL_TABS: ReadonlyArray<{ id: PanelTab; label: string }> = [
+  { id: 'page', label: '页面' },
+  { id: 'site', label: '站点' },
+  { id: 'components', label: '组件' },
+  { id: 'pilot', label: 'Pilot' },
+];
+const STUDIO_PANEL_TAB_KEY = 'lumia-studio-panel-tab-v1';
+const STUDIO_VIEW_MEMORY_KEY = 'lumia-studio-view-v1';
+
+interface StudioViewMemory {
+  pageId: string | null;
+  windowX: number;
+  windowY: number;
+  bodyTop: number;
+  panelTop: number;
+  canvasTop: number;
+  canvasLeft: number;
+  iframeX: number;
+  iframeY: number;
+}
+
+function readStudioViewMemory(): StudioViewMemory | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(STUDIO_VIEW_MEMORY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StudioViewMemory>;
+    const number = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
+    return {
+      pageId: typeof parsed.pageId === 'string' ? parsed.pageId : null,
+      windowX: number(parsed.windowX),
+      windowY: number(parsed.windowY),
+      bodyTop: number(parsed.bodyTop),
+      panelTop: number(parsed.panelTop),
+      canvasTop: number(parsed.canvasTop),
+      canvasLeft: number(parsed.canvasLeft),
+      iframeX: number(parsed.iframeX),
+      iframeY: number(parsed.iframeY),
+    };
+  } catch {
+    return null;
+  }
+}
 
 const SETTING_KEYS = [
   'siteName',
@@ -65,6 +114,7 @@ const SETTING_KEYS = [
   'homeBackgroundImage',
   'shareImage',
   'homeHiddenModules',
+  'homeModuleLayout',
   'socialLinks',
   'navigation',
   'focus',
@@ -100,6 +150,7 @@ type FriendLinksSection = Extract<PageSchema['sections'][number], { type: 'frien
 type CardListSection = Extract<PageSchema['sections'][number], { type: 'cardList' }>;
 type MediaGallerySection = Extract<PageSchema['sections'][number], { type: 'mediaGallery' }>;
 type MediaShowcaseSection = Extract<PageSchema['sections'][number], { type: 'mediaShowcase' }>;
+type CommentsSection = Extract<PageSchema['sections'][number], { type: 'comments' }>;
 type ListSection = BookListSection | FriendLinksSection | CardListSection;
 type ResizableSection =
   | RichSection
@@ -110,7 +161,8 @@ type ResizableSection =
   | FaqSection
   | ListSection
   | MediaGallerySection
-  | MediaShowcaseSection;
+  | MediaShowcaseSection
+  | CommentsSection;
 type PageSection = PageSchema['sections'][number];
 type LayoutWidth = NonNullable<RichSection['width']>;
 
@@ -201,14 +253,6 @@ interface EditorPostApi {
   publishedRevisionId: string | null;
   taxonomy: EditorPostData['taxonomy'];
   translations?: EditorPostData['translations'];
-}
-
-interface AvailableModel {
-  providerId: string;
-  providerName: string;
-  modelId: string;
-  label: string;
-  available: boolean;
 }
 
 function toTranslateModelKey(model: Pick<EditorAvailableModel, 'providerId' | 'modelId'>): string {
@@ -312,6 +356,7 @@ const MODULE_TYPES = [
   { id: 'cardList', label: '卡片列表', title: '卡片列表' },
   { id: 'mediaGallery', label: '媒体图集', title: '媒体图集' },
   { id: 'mediaShowcase', label: '媒体展示', title: '作品展示' },
+  { id: 'comments', label: '评论区', title: '评论区' },
   { id: 'mixed', label: '图文混排', title: '图文混排' },
   { id: 'code', label: '代码展示', title: '代码展示' },
   { id: 'quote', label: '引用内容', title: '引用内容' },
@@ -441,7 +486,8 @@ function isResizableSection(section: PageSection): section is ResizableSection {
     section.type === 'friendLinks' ||
     section.type === 'cardList' ||
     section.type === 'mediaGallery' ||
-    section.type === 'mediaShowcase'
+    section.type === 'mediaShowcase' ||
+    section.type === 'comments'
   );
 }
 
@@ -474,6 +520,8 @@ function sectionLabel(section: PageSection): string {
       return section.title?.trim() || '媒体图集';
     case 'mediaShowcase':
       return section.title?.trim() || '作品展示';
+    case 'comments':
+      return section.title?.trim() || '评论区';
     case 'callout':
       return section.title?.trim() || '提示块';
     case 'steps':
@@ -489,6 +537,10 @@ function sectionLabel(section: PageSection): string {
     default:
       return '未命名模块';
   }
+}
+
+function homeDefaultLabel(id: HomeDefaultModuleId): string {
+  return HOME_DEFAULT_MODULES.find((item) => item.id === id)?.label ?? id;
 }
 
 function effectiveWidthPercent(section: { width?: LayoutWidth; widthPercent?: number }): number {
@@ -661,6 +713,16 @@ function ModuleThumb({ kind }: { kind: string }) {
           <path d="M2.5 8.5h7M2.5 11h5" opacity=".55" />
         </svg>
       );
+    case 'comments':
+      return (
+        <svg {...common}>
+          <rect height="12" rx="2.5" width="22" x="2" y="1.5" opacity=".45" />
+          <path d="M7 13.5l-2.5 3v-3" opacity=".5" />
+          <circle cx="7.5" cy="7.5" r="1" fill="currentColor" opacity=".65" stroke="none" />
+          <circle cx="13" cy="7.5" r="1" fill="currentColor" opacity=".65" stroke="none" />
+          <circle cx="18.5" cy="7.5" r="1" fill="currentColor" opacity=".65" stroke="none" />
+        </svg>
+      );
     case 'custom':
       return (
         <svg {...common}>
@@ -831,6 +893,71 @@ function ModuleDetailActions({
   );
 }
 
+function homeComponentKey(entry: HomeComponentEntry): string {
+  return entry.kind === 'default' ? `default:${entry.id}` : `section:${entry.index}`;
+}
+
+/** Visible components for the current page, default blocks included on the home page. */
+function studioHomeComponents(
+  schema: PageSchema,
+  settings: AdminSiteSettings | null,
+  isHome: boolean,
+): HomeComponentEntry[] {
+  if (!isHome) return schema.sections.map((_, index) => ({ kind: 'section', index }));
+  const order = normalizeHomeModuleOrder(
+    schema.homeOrder,
+    schema.sections.length,
+    settings?.homeModuleLayout,
+  );
+  return orderHomeComponents(
+    schema.sections.length,
+    order,
+    schema.homeHidden ?? settings?.homeHiddenModules ?? [],
+  );
+}
+
+/**
+ * Older empty home pages have neither schema sections nor homeOrder, which
+ * fails the "at least one module" schema rule even though default components
+ * still render. Materialize the fallback order in the in-memory draft so those
+ * pages can be saved/published and edited without adding a placeholder module.
+ */
+function normalizeStudioHomeSchema(
+  schema: PageSchema,
+  slug: string | undefined,
+  settings: AdminSiteSettings | null,
+): PageSchema {
+  if (
+    slug !== HOME_MODULES_SLUG ||
+    schema.sections.length > 0 ||
+    (Array.isArray(schema.homeOrder) && schema.homeOrder.length > 0)
+  ) {
+    return schema;
+  }
+  return {
+    ...schema,
+    homeOrder: normalizeHomeModuleOrder(undefined, 0, settings?.homeModuleLayout),
+  };
+}
+
+function moveHomeComponentEntries(
+  entries: HomeComponentEntry[],
+  draggedKey: string,
+  targetKey: string,
+  after: boolean,
+): { entries: HomeComponentEntry[]; dragged: HomeComponentEntry } | null {
+  if (draggedKey === targetKey) return null;
+  const draggedIndex = entries.findIndex((entry) => homeComponentKey(entry) === draggedKey);
+  if (draggedIndex < 0) return null;
+  const dragged = entries[draggedIndex];
+  if (!dragged) return null;
+  const next = entries.filter((_, index) => index !== draggedIndex);
+  const targetIndex = next.findIndex((entry) => homeComponentKey(entry) === targetKey);
+  if (targetIndex < 0) return null;
+  next.splice(after ? targetIndex + 1 : targetIndex, 0, dragged);
+  return { entries: next, dragged };
+}
+
 function StudioApp({ csrfToken }: { csrfToken: string }) {
   const [savedSettings, setSavedSettings] = useState<AdminSiteSettings | null>(null);
   const [draftSettings, setDraftSettings] = useState<AdminSiteSettings | null>(null);
@@ -848,18 +975,28 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
   const [device, setDevice] = useState<Device>('desktop');
   const [mode, setMode] = useState<'edit' | 'preview'>('edit');
   const [reloadToken, setReloadToken] = useState(0);
+  const [iframeReady, setIframeReady] = useState(false);
   const [historyTick, setHistoryTick] = useState(0);
   const [addModuleOpen, setAddModuleOpen] = useState(false);
   const [moduleEditor, setModuleEditor] = useState<{ index: number; isNew: boolean } | null>(null);
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [panelTab, setPanelTab] = useState<PanelTab>(() => {
+    if (typeof window === 'undefined') return 'page';
+    try {
+      const stored = window.sessionStorage.getItem(STUDIO_PANEL_TAB_KEY);
+      return stored === 'page' || stored === 'site' || stored === 'components' || stored === 'pilot'
+        ? stored
+        : 'page';
+    } catch {
+      return 'page';
+    }
+  });
   const [createOpen, setCreateOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newSlug, setNewSlug] = useState('');
   const [newLocale, setNewLocale] = useState<Locale>(DEFAULT_LOCALE);
   const [newTemplate, setNewTemplate] = useState<PageTemplateOption>('blank');
   const [createBusy, setCreateBusy] = useState(false);
-  const [generatorOpen, setGeneratorOpen] = useState(false);
-  const [generatorModels, setGeneratorModels] = useState<AvailableModel[]>([]);
   const [translateModels, setTranslateModels] = useState<EditorAvailableModel[]>([]);
   const [searchAvailability, setSearchAvailability] = useState<WebSearchAvailability>({
     available: false,
@@ -893,8 +1030,17 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
   const [postLoading, setPostLoading] = useState<string | null>(null);
   const [postError, setPostError] = useState<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const canvasRef = useRef<HTMLElement>(null);
+  const iframeScrollRef = useRef({ x: 0, y: 0 });
+  const pendingIframeScrollRef = useRef<{ x: number; y: number } | null>(null);
+  const iframeScrollCleanupRef = useRef<(() => void) | null>(null);
+  const viewRestoredRef = useRef(false);
+  const scrollPersistFrameRef = useRef<number | null>(null);
   const headerRef = useRef<HTMLElement>(null);
   const pageSwitchRef = useRef<HTMLDivElement>(null);
+  const openCreateOnLoadRef = useRef(false);
   const historyRef = useRef<{ items: Snapshot[]; index: number }>({ items: [], index: -1 });
   const draftSettingsRef = useRef<AdminSiteSettings | null>(null);
   const savedSettingsRef = useRef<AdminSiteSettings | null>(null);
@@ -932,9 +1078,114 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
       if (autoSaveTimerRef.current !== null) {
         window.clearTimeout(autoSaveTimerRef.current);
       }
+      iframeScrollCleanupRef.current?.();
+      if (scrollPersistFrameRef.current !== null) {
+        window.cancelAnimationFrame(scrollPersistFrameRef.current);
+      }
     },
     [],
   );
+
+  /** Removes the static server shell once real Studio data is ready. */
+  useEffect(() => {
+    if (!loading) document.getElementById('studio-boot')?.remove();
+  }, [loading]);
+
+  const persistStudioView = useCallback(
+    (pageIdOverride?: string | null) => {
+      if (typeof window === 'undefined') return;
+      try {
+        const iframeWindow = iframeRef.current?.contentWindow;
+        if (iframeWindow) {
+          iframeScrollRef.current = {
+            x: Number.isFinite(iframeWindow.scrollX) ? Math.max(0, iframeWindow.scrollX) : 0,
+            y: Number.isFinite(iframeWindow.scrollY) ? Math.max(0, iframeWindow.scrollY) : 0,
+          };
+        }
+      } catch {
+        // Cross-document access can throw briefly while the preview navigates.
+      }
+      const memory: StudioViewMemory = {
+        pageId: pageIdOverride ?? activePageRef.current?.id ?? null,
+        windowX: window.scrollX,
+        windowY: window.scrollY,
+        bodyTop: bodyRef.current?.scrollTop ?? 0,
+        panelTop: panelRef.current?.scrollTop ?? 0,
+        canvasTop: canvasRef.current?.scrollTop ?? 0,
+        canvasLeft: canvasRef.current?.scrollLeft ?? 0,
+        iframeX: iframeScrollRef.current.x,
+        iframeY: iframeScrollRef.current.y,
+      };
+      window.sessionStorage.setItem(STUDIO_VIEW_MEMORY_KEY, JSON.stringify(memory));
+    },
+    [],
+  );
+
+  const schedulePersistStudioView = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (scrollPersistFrameRef.current !== null) return;
+    scrollPersistFrameRef.current = window.requestAnimationFrame(() => {
+      scrollPersistFrameRef.current = null;
+      persistStudioView();
+    });
+  }, [persistStudioView]);
+
+  const resetStudioViewForPage = useCallback((pageId: string) => {
+    if (panelRef.current) panelRef.current.scrollTop = 0;
+    if (canvasRef.current) {
+      canvasRef.current.scrollTop = 0;
+      canvasRef.current.scrollLeft = 0;
+    }
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    iframeScrollRef.current = { x: 0, y: 0 };
+    pendingIframeScrollRef.current = { x: 0, y: 0 };
+    window.scrollTo(0, 0);
+    try {
+      window.sessionStorage.setItem(
+        STUDIO_VIEW_MEMORY_KEY,
+        JSON.stringify({
+          pageId,
+          windowX: 0,
+          windowY: 0,
+          bodyTop: 0,
+          panelTop: 0,
+          canvasTop: 0,
+          canvasLeft: 0,
+          iframeX: 0,
+          iframeY: 0,
+        } satisfies StudioViewMemory),
+      );
+    } catch {
+      // Session storage is optional.
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(STUDIO_PANEL_TAB_KEY, panelTab);
+    } catch {
+      // Session storage is optional.
+    }
+  }, [panelTab]);
+
+  useEffect(() => {
+    if (selection.kind === 'module') setPanelTab('components');
+    else if (
+      selection.kind === 'field' ||
+      selection.kind === 'social' ||
+      selection.kind === 'focus' ||
+      selection.kind === 'navigation'
+    ) {
+      setPanelTab('site');
+    } else if (selection.kind === 'page') {
+      setPanelTab('page');
+    }
+  }, [selection]);
+
+  useEffect(() => {
+    if (panelTab !== 'page' || loading || !activePage) return;
+    setSelection((current) => (current.kind === 'blank' ? { kind: 'page' } : current));
+  }, [activePage, loading, panelTab]);
 
   const activeLocale = activePage ? activePage.locale ?? DEFAULT_LOCALE : DEFAULT_LOCALE;
   const activeLocaleKey = activeLocale === 'en' || activeLocale === 'ja' ? activeLocale : null;
@@ -1004,6 +1255,10 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
     : '/';
   const iframeSrc = `${canvasPath}${canvasPath.includes('?') ? '&' : '?'}studio=1&r=${reloadToken}`;
 
+  useEffect(() => {
+    setIframeReady(false);
+  }, [canvasPath, reloadToken]);
+
   const loadPage = useCallback(async (id: string): Promise<PageApi | null> => {
     if (autoSaveTimerRef.current !== null) {
       window.clearTimeout(autoSaveTimerRef.current);
@@ -1014,8 +1269,12 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
     setError(null);
     try {
       const result = await apiJson<{ page: PageApi }>(`/api/pages/${encodeURIComponent(id)}`);
-      const page = result.page;
-      const schema = clone(page.schema);
+      const schema = normalizeStudioHomeSchema(
+        clone(result.page.schema),
+        result.page.slug,
+        draftSettingsRef.current,
+      );
+      const page = { ...result.page, schema };
       activePageRef.current = page;
       savedSchemaRef.current = schema;
       draftSchemaRef.current = clone(schema);
@@ -1034,6 +1293,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
       setSelection({ kind: 'blank' });
       setReloadToken((token) => token + 1);
       window.history.replaceState(null, '', `/admin/studio?page=${encodeURIComponent(id)}`);
+      resetStudioViewForPage(page.id);
       return page;
     } catch (caught) {
       setError(messageOf(caught));
@@ -1041,7 +1301,38 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
     } finally {
       setPageLoading(null);
     }
-  }, []);
+  }, [resetStudioViewForPage]);
+
+  const refreshAfterPilotChange = useCallback(async () => {
+    const current = activePageRef.current;
+    if (!current) return;
+    await loadPage(current.id);
+    try {
+      const pagesResult = await apiJson<{ pages: PageSummary[] }>('/api/pages?limit=100');
+      setPages(pagesResult.pages);
+    } catch {
+      // The Studio page reload is still useful even if the page list refresh fails.
+    }
+  }, [loadPage]);
+
+  const openConvertedPage = useCallback(
+    async (pageId: string) => {
+      setPostEditor(null);
+      setPostError(null);
+      const page = await loadPage(pageId);
+      if (!page) {
+        window.location.assign(`/admin/studio?page=${encodeURIComponent(pageId)}`);
+        return;
+      }
+      try {
+        const pagesResult = await apiJson<{ pages: PageSummary[] }>('/api/pages?limit=100');
+        setPages(pagesResult.pages);
+      } catch {
+        // The converted page is already open; refreshing the page list is optional.
+      }
+    },
+    [loadPage],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -1071,6 +1362,19 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
       setLoading(true);
       setError(null);
       try {
+        const searchParams = new URLSearchParams(window.location.search);
+        const requested = searchParams.get('page');
+        const wantsCreate = searchParams.get('new') === '1';
+        if (wantsCreate) {
+          openCreateOnLoadRef.current = true;
+          searchParams.delete('new');
+          const nextSearch = searchParams.toString();
+          window.history.replaceState(
+            null,
+            '',
+            `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`,
+          );
+        }
         const [settingsResult, pagesResult] = await Promise.all([
           apiJson<{ settings: AdminSiteSettings }>('/api/admin/settings'),
           apiJson<{ pages: PageSummary[] }>('/api/pages?limit=100'),
@@ -1081,7 +1385,6 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         setSavedSettings(settingsResult.settings);
         setDraftSettings(settingsResult.settings);
         setPages(pagesResult.pages);
-        const requested = new URLSearchParams(window.location.search).get('page');
         const requestedPage = requested
           ? pagesResult.pages.find((page) => page.id === requested)
           : null;
@@ -1093,7 +1396,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
           ) ??
           pagesResult.pages.find((page) => page.slug === HOME_MODULES_SLUG) ??
           null;
-        if (!homeModulesPage && !requestedPage) {
+        if (!homeModulesPage && !requestedPage && !wantsCreate) {
           // Fresh deployments have no reserved homepage page yet. Create an
           // empty draft on first open so Studio always lands on homepage editing.
           try {
@@ -1124,11 +1427,16 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         }
         const detail = await apiJson<{ page: PageApi }>(`/api/pages/${encodeURIComponent(target.id)}`);
         if (cancelled) return;
-        const schema = clone(detail.page.schema);
-        activePageRef.current = detail.page;
+        const schema = normalizeStudioHomeSchema(
+          clone(detail.page.schema),
+          detail.page.slug,
+          settingsResult.settings,
+        );
+        const page = { ...detail.page, schema };
+        activePageRef.current = page;
         savedSchemaRef.current = schema;
         draftSchemaRef.current = clone(schema);
-        setActivePage(detail.page);
+        setActivePage(page);
         setSavedSchema(schema);
         setDraftSchema(clone(schema));
         historyRef.current = { items: [{ settings: settingsResult.settings, schema }], index: 0 };
@@ -1146,6 +1454,52 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
       cancelled = true;
     };
   }, [csrfToken]);
+
+  /**
+   * A Studio refresh used to land at the top of the panel, canvas and preview
+   * iframe. Restore the last positions for the page being reopened, then keep
+   * writing positions as the user scrolls (including preview iframe reloads
+   * triggered by autosave).
+   */
+  useLayoutEffect(() => {
+    if (loading || viewRestoredRef.current) return;
+    viewRestoredRef.current = true;
+    const memory = readStudioViewMemory();
+    if (!memory) return;
+    if (memory.pageId !== (activePageRef.current?.id ?? null)) return;
+    if (panelRef.current) panelRef.current.scrollTop = memory.panelTop;
+    if (canvasRef.current) {
+      canvasRef.current.scrollTop = memory.canvasTop;
+      canvasRef.current.scrollLeft = memory.canvasLeft;
+    }
+    if (bodyRef.current) bodyRef.current.scrollTop = memory.bodyTop;
+    window.scrollTo(memory.windowX, memory.windowY);
+    iframeScrollRef.current = { x: memory.iframeX, y: memory.iframeY };
+    pendingIframeScrollRef.current = { x: memory.iframeX, y: memory.iframeY };
+  }, [loading]);
+
+  useEffect(() => {
+    if (loading) return;
+    const onChange = () => schedulePersistStudioView();
+    const onPageHide = () => persistStudioView();
+    window.addEventListener('scroll', onChange, { passive: true });
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onPageHide);
+    const body = bodyRef.current;
+    const panel = panelRef.current;
+    const canvas = canvasRef.current;
+    body?.addEventListener('scroll', onChange, { passive: true });
+    panel?.addEventListener('scroll', onChange, { passive: true });
+    canvas?.addEventListener('scroll', onChange, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onChange);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onPageHide);
+      body?.removeEventListener('scroll', onChange);
+      panel?.removeEventListener('scroll', onChange);
+      canvas?.removeEventListener('scroll', onChange);
+    };
+  }, [loading, persistStudioView, schedulePersistStudioView]);
 
   const dirtySettings = useMemo(
     () => (savedSettings && draftSettings ? Object.keys(settingsPatch(savedSettings, draftSettings)).length > 0 : false),
@@ -1200,11 +1554,16 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
   );
 
   const applyPageResult = useCallback((page: PageApi) => {
-    const schema = clone(page.schema);
-    activePageRef.current = page;
+    const schema = normalizeStudioHomeSchema(
+      clone(page.schema),
+      page.slug,
+      draftSettingsRef.current,
+    );
+    const nextPage = { ...page, schema };
+    activePageRef.current = nextPage;
     savedSchemaRef.current = schema;
     draftSchemaRef.current = clone(schema);
-    setActivePage(page);
+    setActivePage(nextPage);
     setSavedSchema(schema);
     setDraftSchema(clone(schema));
     setPages((list) =>
@@ -1420,15 +1779,127 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
   const toggleHomeDefaultModule = useCallback(
     (id: HomeDefaultModuleId) => {
       if (!draftSettings) return;
-      const hidden = new Set(draftSettings.homeHiddenModules);
-      if (hidden.has(id)) hidden.delete(id);
-      else hidden.add(id);
-      commitSettings({
-        ...draftSettings,
-        homeHiddenModules: HOME_DEFAULT_MODULE_IDS.filter((item) => hidden.has(item)),
+      const isHome = activePage?.slug === HOME_MODULES_SLUG;
+      const hidden = new Set(
+        isHome ? (draftSchema.homeHidden ?? draftSettings.homeHiddenModules) : draftSettings.homeHiddenModules,
+      );
+      const willHide = !hidden.has(id);
+      if (willHide && isHome) {
+        const otherVisibleDefaults = HOME_DEFAULT_MODULE_IDS.filter(
+          (item) => item !== id && !hidden.has(item),
+        ).length;
+        if (draftSchema.sections.length + otherVisibleDefaults === 0) {
+          setError('至少保留一个组件。');
+          return;
+        }
+      }
+      if (willHide) hidden.add(id);
+      else hidden.delete(id);
+      const nextHidden = HOME_DEFAULT_MODULE_IDS.filter((item) => hidden.has(item));
+      if (isHome) {
+        commitSchema({ ...draftSchema, homeHidden: nextHidden }, { immediate: true });
+      } else {
+        commitSettings({ ...draftSettings, homeHiddenModules: nextHidden });
+      }
+    },
+    [
+      activePage?.slug,
+      commitSchema,
+      commitSettings,
+      draftSchema,
+      draftSettings,
+    ],
+  );
+
+  const applyHomeComponentOrder = useCallback(
+    (entries: HomeComponentEntry[]) => {
+      if (!draftSettings) return;
+      const isHome = activePage?.slug === HOME_MODULES_SLUG;
+      const nextSections = entries
+        .filter((entry): entry is Extract<HomeComponentEntry, { kind: 'section' }> => entry.kind === 'section')
+        .map((entry) => draftSchema.sections[entry.index])
+        .filter((section): section is PageSchema['sections'][number] => Boolean(section));
+      if (nextSections.length !== draftSchema.sections.length) return;
+      const nextSchema: PageSchema = { ...draftSchema, sections: nextSections };
+      if (isHome) {
+        const currentOrder = normalizeHomeModuleOrder(
+          draftSchema.homeOrder,
+          draftSchema.sections.length,
+          draftSettings.homeModuleLayout,
+        );
+        const nextOrder: HomeModuleOrderItem[] = [];
+        const included = new Set<HomeDefaultModuleId>();
+        let sectionsSeen = 0;
+        for (const entry of entries) {
+          if (entry.kind === 'section') {
+            sectionsSeen += 1;
+            continue;
+          }
+          nextOrder.push({ id: entry.id, afterSection: sectionsSeen });
+          included.add(entry.id);
+        }
+        for (const item of currentOrder) {
+          if (included.has(item.id)) continue;
+          nextOrder.push({
+            id: item.id,
+            afterSection: Math.min(item.afterSection, nextSections.length),
+          });
+        }
+        nextSchema.homeOrder = nextOrder;
+      }
+      commitSchema(nextSchema);
+      setSelection((current) => {
+        if (current.kind !== 'module') return current;
+        const section = draftSchema.sections[current.index];
+        if (!section) return current;
+        const nextIndex = nextSections.indexOf(section);
+        return nextIndex >= 0 ? { kind: 'module', index: nextIndex } : { kind: 'blank' };
       });
     },
-    [commitSettings, draftSettings],
+    [activePage?.slug, commitSchema, draftSchema, draftSettings],
+  );
+
+  const moveHomeComponent = useCallback(
+    (entry: HomeComponentEntry, direction: -1 | 1) => {
+      if (!draftSettings) return;
+      const entries = studioHomeComponents(
+        draftSchema,
+        draftSettings,
+        activePage?.slug === HOME_MODULES_SLUG,
+      );
+      const fromIndex = entries.findIndex(
+        (item) => homeComponentKey(item) === homeComponentKey(entry),
+      );
+      const targetIndex = fromIndex + direction;
+      if (fromIndex < 0 || targetIndex < 0 || targetIndex >= entries.length) return;
+      const next = [...entries];
+      const [current] = next.splice(fromIndex, 1);
+      if (!current) return;
+      next.splice(targetIndex, 0, current);
+      applyHomeComponentOrder(next);
+    },
+    [activePage?.slug, applyHomeComponentOrder, draftSchema, draftSettings],
+  );
+
+  const reorderHomeComponent = useCallback(
+    (draggedKey: string, targetKey: string, after: boolean): HomeComponentEntry | null => {
+      if (!draftSettings) return null;
+      const entries = studioHomeComponents(
+        draftSchema,
+        draftSettings,
+        activePage?.slug === HOME_MODULES_SLUG,
+      );
+      const moved = moveHomeComponentEntries(entries, draggedKey, targetKey, after);
+      if (!moved) return null;
+      applyHomeComponentOrder(moved.entries);
+      const dragged = moved.dragged;
+      if (dragged.kind === 'default') return dragged;
+      const nextIndex = moved.entries
+        .filter((entry) => entry.kind === 'section')
+        .findIndex((entry) => entry.index === dragged.index);
+      return nextIndex >= 0 ? { kind: 'section', index: nextIndex } : dragged;
+    },
+    [activePage?.slug, applyHomeComponentOrder, draftSchema, draftSettings],
   );
 
   const addSocial = useCallback(() => {
@@ -1587,6 +2058,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         | Partial<CardListSection>
         | Partial<MediaGallerySection>
         | Partial<MediaShowcaseSection>
+        | Partial<CommentsSection>
         | SectionLayoutPatch,
       options?: { immediate?: boolean },
     ) => {
@@ -1635,29 +2107,51 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
 
   const removeModule = useCallback(
     (index: number) => {
-      if (draftSchema.sections.length <= 1) {
-        setError(
-          '页面至少保留一个模块。「站点默认」区块（个人简介、精选文章等）由首页模板固定渲染，不属于页面模块；如需清空内容，请在「页面设置」中删除整个页面。',
-        );
+      const isHome = activePage?.slug === HOME_MODULES_SLUG;
+      const sectionCount = draftSchema.sections.length;
+      const hidden = new Set(
+        draftSchema.homeHidden ?? draftSettings?.homeHiddenModules ?? [],
+      );
+      const visibleDefaultCount = isHome
+        ? HOME_DEFAULT_MODULE_IDS.filter((id) => !hidden.has(id)).length
+        : 0;
+      if (sectionCount + visibleDefaultCount <= 1) {
+        setError('至少保留一个组件。');
         return;
       }
-      commitSchema(
-        {
-          ...draftSchema,
-          sections: draftSchema.sections.filter((_, sectionIndex) => sectionIndex !== index),
-        },
-        { immediate: true },
+      const nextSections = draftSchema.sections.filter(
+        (_, sectionIndex) => sectionIndex !== index,
       );
+      const nextSchema: PageSchema = { ...draftSchema, sections: nextSections };
+      if (isHome) {
+        const order = normalizeHomeModuleOrder(
+          draftSchema.homeOrder,
+          sectionCount,
+          draftSettings?.homeModuleLayout,
+        );
+        nextSchema.homeOrder = order.map((item) => ({
+          id: item.id,
+          afterSection: Math.min(
+            item.afterSection > index ? item.afterSection - 1 : item.afterSection,
+            nextSections.length,
+          ),
+        }));
+      }
+      commitSchema(nextSchema, { immediate: true });
       setSelection({ kind: 'blank' });
       setError(null);
     },
-    [commitSchema, draftSchema],
+    [activePage?.slug, commitSchema, draftSchema, draftSettings],
   );
 
   const duplicateModule = useCallback(
     (index: number) => {
       const section = draftSchema.sections[index];
       if (!section || !isResizableSection(section)) return;
+      if (section.type === 'comments') {
+        setError('每个页面只能有一个评论区，不能复制。');
+        return;
+      }
       if (draftSchema.sections.length >= 20) {
         setError('页面最多支持 20 个模块。');
         return;
@@ -1666,34 +2160,38 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         ...clone(section),
         title: `${section.title ?? '模块'}（副本）`,
       } as PageSection;
-      const sections = [...draftSchema.sections.slice(0, index + 1), copy, ...draftSchema.sections.slice(index + 1)];
-      commitSchema({ ...draftSchema, sections }, { immediate: true });
+      const insertion = index + 1;
+      const sections = [
+        ...draftSchema.sections.slice(0, insertion),
+        copy,
+        ...draftSchema.sections.slice(insertion),
+      ];
+      const nextSchema: PageSchema = { ...draftSchema, sections };
+      if (activePage?.slug === HOME_MODULES_SLUG) {
+        const order = normalizeHomeModuleOrder(
+          draftSchema.homeOrder,
+          draftSchema.sections.length,
+          draftSettings?.homeModuleLayout,
+        );
+        nextSchema.homeOrder = order.map((item) => ({
+          id: item.id,
+          afterSection: Math.min(
+            item.afterSection >= insertion ? item.afterSection + 1 : item.afterSection,
+            sections.length,
+          ),
+        }));
+      }
+      commitSchema(nextSchema, { immediate: true });
       setSelection({ kind: 'module', index: index + 1 });
     },
-    [commitSchema, draftSchema],
-  );
-
-  const moveModuleTo = useCallback(
-    (from: number, to: number) => {
-      if (from === to) return;
-      const sections = [...draftSchema.sections];
-      if (from < 0 || from >= sections.length || to < 0 || to >= sections.length) return;
-      const [item] = sections.splice(from, 1);
-      if (!item) return;
-      sections.splice(to, 0, item);
-      commitSchema({ ...draftSchema, sections });
-      setSelection((current) =>
-        current.kind === 'module' && current.index === from ? { kind: 'module', index: to } : current,
-      );
-    },
-    [commitSchema, draftSchema],
+    [activePage?.slug, commitSchema, draftSchema, draftSettings],
   );
 
   const moveModule = useCallback(
     (index: number, direction: -1 | 1) => {
-      moveModuleTo(index, index + direction);
+      moveHomeComponent({ kind: 'section', index }, direction);
     },
-    [moveModuleTo],
+    [moveHomeComponent],
   );
 
   const addModule = useCallback(
@@ -1701,6 +2199,16 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
       if (draftSchema.sections.length >= 20) {
         setError('页面最多支持 20 个模块。');
         return;
+      }
+      if (typeId === 'comments') {
+        if (draftSchema.sections.some((section) => section.type === 'comments')) {
+          setError('每个页面只能添加一个评论区。');
+          return;
+        }
+        if (!draftSettings?.gitalk.configured || !draftSettings.gitalk.enabled) {
+          setError('请先在后台 Settings → 评论 中配置并启用 Gitalk，再添加评论区。');
+          return;
+        }
       }
       const definition = MODULE_TYPES.find((item) => item.id === typeId) ?? MODULE_TYPES[0];
       const index = draftSchema.sections.length;
@@ -1715,6 +2223,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         | CardListSection
         | MediaGallerySection
         | MediaShowcaseSection
+        | CommentsSection
         | null = null;
       if (definition.id === 'chart') {
         structured = {
@@ -1804,6 +2313,13 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
           ],
           ...DEFAULT_SECTION_LAYOUT,
         };
+      } else if (definition.id === 'comments') {
+        // Title/description stay unset so the site renders the localized
+        // default heading and note until the admin customizes them.
+        structured = {
+          type: 'comments',
+          ...DEFAULT_SECTION_LAYOUT,
+        };
       }
       if (structured) {
         commitSchema(
@@ -1837,7 +2353,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
       setError(null);
       setNotice(null);
     },
-    [commitSchema, draftSchema],
+    [commitSchema, draftSchema, draftSettings],
   );
 
   const sendToFrame = useCallback((message: Record<string, unknown>) => {
@@ -1846,6 +2362,48 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
       window.location.origin,
     );
   }, []);
+
+  const restoreIframeScroll = useCallback(() => {
+    const target = pendingIframeScrollRef.current ?? iframeScrollRef.current;
+    if (!target) return;
+    iframeScrollRef.current = { x: target.x, y: target.y };
+    sendToFrame({ type: 'studio:scroll-to', x: target.x, y: target.y });
+    pendingIframeScrollRef.current = null;
+  }, [sendToFrame]);
+
+  const attachIframeScroll = useCallback(
+    (iframe: HTMLIFrameElement) => {
+      iframeScrollCleanupRef.current?.();
+      iframeScrollCleanupRef.current = null;
+      let frameWindow: Window | null = null;
+      try {
+        frameWindow = iframe.contentWindow;
+      } catch {
+        return;
+      }
+      if (!frameWindow) return;
+      const onScroll = () => {
+        try {
+          iframeScrollRef.current = {
+            x: Math.max(0, frameWindow?.scrollX ?? 0),
+            y: Math.max(0, frameWindow?.scrollY ?? 0),
+          };
+        } catch {
+          return;
+        }
+        schedulePersistStudioView();
+      };
+      frameWindow.addEventListener('scroll', onScroll, { passive: true });
+      iframeScrollCleanupRef.current = () => {
+        try {
+          frameWindow?.removeEventListener('scroll', onScroll);
+        } catch {
+          // The previous preview document may already be gone.
+        }
+      };
+    },
+    [schedulePersistStudioView],
+  );
 
   const sendThemeToFrame = useCallback(() => {
     sendToFrame({ type: 'studio:set-theme', mode: readThemeModeFromRoot() });
@@ -2010,11 +2568,22 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         sendToFrame({ type: 'studio:apply-layout', modules: layoutModules });
         if (previewSettings) sendToFrame({ type: 'studio:preview-settings', settings: previewSettings });
         sendThemeToFrame();
+        restoreIframeScroll();
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [layoutModules, mode, openPost, previewSettings, resizeModule, selectComponent, sendThemeToFrame, sendToFrame]);
+  }, [
+    layoutModules,
+    mode,
+    openPost,
+    previewSettings,
+    resizeModule,
+    restoreIframeScroll,
+    selectComponent,
+    sendThemeToFrame,
+    sendToFrame,
+  ]);
 
   const handleSave = async () => {
     setBusy(true);
@@ -2026,7 +2595,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
     try {
       await flushPendingDraft();
       const settingsSaved = await saveSettingsIfDirty();
-      if (!hadDirtySchema) setReloadToken((token) => token + 1);
+      if (!hadDirtySchema || settingsSaved) setReloadToken((token) => token + 1);
       const page = activePageRef.current;
       if (hadDirtySchema && page) {
         setNotice(`已保存页面草稿（v${page.version}），点击发布后才会公开。`);
@@ -2099,7 +2668,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         csrfToken,
         body: JSON.stringify({
           title,
-          locale: newLocale,
+          locale: savedSettings?.multilingualEnabled === false ? DEFAULT_LOCALE : newLocale,
           ...(newSlug.trim() ? { slug: newSlug.trim().toLowerCase() } : {}),
           ...(newTemplate !== 'blank' ? { template: newTemplate } : {}),
         }),
@@ -2347,17 +2916,6 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
     })();
   };
 
-  const openGenerator = async () => {
-    setGeneratorOpen(true);
-    if (generatorModels.length > 0) return;
-    try {
-      const result = await apiJson<{ models: AvailableModel[] }>('/api/ai/models');
-      setGeneratorModels(result.models ?? []);
-    } catch (caught) {
-      setError(messageOf(caught));
-    }
-  };
-
   const undo = () => {
     const history = historyRef.current;
     if (history.index <= 0) return;
@@ -2475,6 +3033,12 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
       window.removeEventListener('keydown', closeOnEscape);
     };
   }, [pageMenuOpen, updatePageMenuPosition]);
+  useEffect(() => {
+    if (loading || !openCreateOnLoadRef.current) return;
+    openCreateOnLoadRef.current = false;
+    setCreateOpen(true);
+    setPageMenuOpen(true);
+  }, [loading]);
 
   const history = historyRef.current;
   const canUndo = history.index > 0;
@@ -2503,6 +3067,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
   }
 
   const backToOverview = () => setSelection({ kind: 'blank' });
+  const multilingualEnabled = savedSettings.multilingualEnabled !== false;
   const publishedPages = pages.filter((page) => page.status === 'published');
   const draftPages = pages.filter((page) => page.status !== 'published');
 
@@ -2532,16 +3097,6 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                   <button className="studio-text-btn" onClick={() => setCreateOpen((open) => !open)} type="button">
                     {createOpen ? '收起' : '+ 新建'}
                   </button>
-                  <button
-                    className="studio-text-btn"
-                    onClick={() => {
-                      setPageMenuOpen(false);
-                      void openGenerator();
-                    }}
-                    type="button"
-                  >
-                    AI 生成
-                  </button>
                 </div>
               </div>
 
@@ -2569,17 +3124,19 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                     spellCheck={false}
                     value={newSlug}
                   />
-                  <select
-                    aria-label="页面语言"
-                    onChange={(event) => setNewLocale(event.target.value as Locale)}
-                    value={newLocale}
-                  >
-                    {LOCALES.map((locale) => (
-                      <option key={locale} value={locale}>
-                        {LOCALE_META[locale].label}
-                      </option>
-                    ))}
-                  </select>
+                  {multilingualEnabled && (
+                    <select
+                      aria-label="页面语言"
+                      onChange={(event) => setNewLocale(event.target.value as Locale)}
+                      value={newLocale}
+                    >
+                      {LOCALES.map((locale) => (
+                        <option key={locale} value={locale}>
+                          {LOCALE_META[locale].label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <select
                     aria-label="页面模板"
                     onChange={(event) => setNewTemplate(event.target.value as PageTemplateOption)}
@@ -2607,7 +3164,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                 </form>
               )}
 
-              {pages.length === 0 && <p className="studio-empty">还没有页面。创建空白页，或让 AI 生成一版草稿。</p>}
+              {pages.length === 0 && <p className="studio-empty">还没有页面。创建空白页或选择模板开始。</p>}
 
               {publishedPages.length > 0 && (
                 <div className="studio-page-menu-group">
@@ -2674,6 +3231,27 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
 
   const fieldValue = (field: FieldKey): string => fieldDisplayValue(field);
   const sections = draftSchema.sections;
+  const commentsReady = Boolean(
+    draftSettings?.gitalk.configured && draftSettings.gitalk.enabled,
+  );
+  const hasCommentsSection = sections.some((section) => section.type === 'comments');
+  const homePageActive = activePage?.slug === HOME_MODULES_SLUG;
+  const homeDefaultOrder = homePageActive
+    ? normalizeHomeModuleOrder(
+        draftSchema.homeOrder,
+        sections.length,
+        draftSettings?.homeModuleLayout,
+      )
+    : [];
+  const hiddenHomeDefaultIds = new Set(
+    homePageActive
+      ? (draftSchema.homeHidden ?? draftSettings?.homeHiddenModules ?? [])
+      : (draftSettings?.homeHiddenModules ?? []),
+  );
+  const hiddenHomeDefaultLayout = homeDefaultOrder.filter((item) =>
+    hiddenHomeDefaultIds.has(item.id),
+  );
+  const studioComponents = studioHomeComponents(draftSchema, draftSettings, homePageActive);
   const pagePathLabel = activePage
     ? activePage.slug === HOME_MODULES_SLUG
       ? localizePath('/', activeLocale)
@@ -2702,6 +3280,13 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
   }
   const missingPageLocales = activePage
     ? LOCALES.filter((item) => !activeTranslationMap.has(item))
+    : [];
+  const otherLanguagePages = activePage
+    ? selectOtherLanguageDocs(pages, {
+        currentId: activePage.id,
+        currentLocale: activeLocale,
+        currentGroupId: activeGroupId,
+      })
     : [];
 
   return (
@@ -2827,47 +3412,89 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         </div>
       )}
 
-      <div className="studio-body">
-        <main className="studio-canvas-area">
+      <div className="studio-body" ref={bodyRef}>
+        <main className="studio-canvas-area" ref={canvasRef}>
           <div className={`studio-device studio-device-${device}`}>
             <iframe
               key={`${canvasPath}-${reloadToken}`}
-              onLoad={() => {
+              onLoad={(event) => {
+                setIframeReady(true);
+                attachIframeScroll(event.currentTarget);
                 sendToFrame({ type: 'studio:set-mode', editing: mode === 'edit' });
                 if (previewSettings) {
                   sendToFrame({ type: 'studio:preview-settings', settings: previewSettings });
                 }
                 sendThemeToFrame();
+                restoreIframeScroll();
               }}
               ref={iframeRef}
               src={iframeSrc}
               title="Lumiaki Studio 真实前台预览"
             />
           </div>
-          {pageLoading && (
+          {(!iframeReady || pageLoading) && (
             <div className="studio-canvas-loading" role="status">
-              正在加载页面…
+              {pageLoading ? '正在加载页面…' : '正在加载预览…'}
             </div>
           )}
         </main>
 
-        <aside aria-label="属性面板" className="studio-panel">
+        <aside
+          aria-label="属性面板"
+          className={`studio-panel${panelTab === 'pilot' ? ' is-pilot' : ''}`}
+          ref={panelRef}
+        >
+          <div aria-label="属性面板分组" className="studio-panel-tabs" role="tablist">
+            {PANEL_TABS.map((tab) => (
+              <button
+                aria-selected={panelTab === tab.id}
+                className={`studio-panel-tab${panelTab === tab.id ? ' is-active' : ''}`}
+                key={tab.id}
+                onClick={() => {
+                  setPanelTab(tab.id);
+                  setSelection(
+                    tab.id === 'page' && activePage ? { kind: 'page' } : { kind: 'blank' },
+                  );
+                  panelRef.current?.scrollTo({ top: 0 });
+                  if (tab.id === 'pilot') {
+                    void flushPendingDraft().catch(() => undefined);
+                  }
+                }}
+                role="tab"
+                type="button"
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          {activePage ? (
+            <div className="studio-pilot-wrap" hidden={panelTab !== 'pilot'}>
+              <StudioPilotPanel
+                csrfToken={csrfToken}
+                key={activePage.id}
+                onPageChanged={() => {
+                  void refreshAfterPilotChange();
+                }}
+                pageId={activePage.id}
+                pageTitle={activePage.title}
+              />
+            </div>
+          ) : panelTab === 'pilot' ? (
+            <p className="studio-pilot-unavailable">请先选择或新建一个页面，再使用 Pilot。</p>
+          ) : null}
           {selection.kind === 'blank' && (
             <>
-              <section className="studio-panel-section">
-                <div className="studio-section-head">
-                  <p className="studio-label">页面</p>
-                </div>
-                <ul className="studio-row-list">
-                  <li className="studio-row-item">
-                    <button className="studio-row-main" onClick={() => setSelection({ kind: 'page' })} type="button">
-                      <span className="studio-row-label">{activePage ? activePage.title : '未选择页面'}</span>
-                      <span className="studio-row-value">{pagePathLabel}</span>
-                    </button>
-                  </li>
-                </ul>
-              </section>
+              {panelTab === 'page' && (
+                <section className="studio-panel-section">
+                  <div className="studio-section-head">
+                    <p className="studio-label">页面</p>
+                  </div>
+                  {!activePage ? <p className="studio-empty">还没有页面。</p> : null}
+                </section>
+              )}
 
+              {panelTab === 'site' && (
+                <>
               <section className="studio-panel-section">
                 <div className="studio-section-head">
                   <p className="studio-label">站点</p>
@@ -2908,7 +3535,6 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                   </li>
                 </ul>
               </section>
-
               <section className="studio-panel-section">
                 <div className="studio-section-head">
                   <p className="studio-label">导航</p>
@@ -2928,7 +3554,11 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                   </li>
                 </ul>
               </section>
+                </>
+              )}
 
+              {panelTab === 'components' && (
+                <>
               <section className="studio-panel-section">
                 <div className="studio-section-head">
                   <p className="studio-label">布局</p>
@@ -2986,130 +3616,176 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                 ) : (
                   <>
                     {addModuleOpen && (
-                      <div className="studio-type-list">
-                        {MODULE_TYPES.map((item) => (
-                          <button
-                            className="studio-type-btn"
-                            key={item.id}
-                            onClick={() => {
-                              setAddModuleOpen(false);
-                              addModule(item.id);
-                            }}
-                            type="button"
-                          >
-                            <ModuleThumb kind={item.id} />
-                            <span>{item.label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {activePage.slug === HOME_MODULES_SLUG && (
-                      <ul
-                        aria-label="首页默认区块（位于模块之前）"
-                        className="studio-default-list"
-                      >
-                        {HOME_DEFAULT_MODULES.filter((item) => item.position === 'before').map(
-                          (item) => {
-                            const hidden =
-                              draftSettings?.homeHiddenModules.includes(item.id) ?? false;
+                      <>
+                        <div className="studio-type-list">
+                          {MODULE_TYPES.map((item) => {
+                            const commentsBlocked =
+                              item.id === 'comments' && (!commentsReady || hasCommentsSection);
+                            const blockedReason =
+                              item.id !== 'comments'
+                                ? undefined
+                                : !commentsReady
+                                  ? '需先在后台 Settings → 评论 配置并启用 Gitalk'
+                                  : hasCommentsSection
+                                    ? '每个页面只能添加一个评论区'
+                                    : undefined;
                             return (
-                              <li className={hidden ? 'is-hidden' : undefined} key={item.id}>
-                                <span className="studio-row-label">{item.label}</span>
-                                <span className="studio-row-value">站点默认</span>
-                                <button
-                                  aria-label={hidden ? `显示${item.label}` : `隐藏${item.label}`}
-                                  aria-pressed={!hidden}
-                                  className="studio-row-toggle"
-                                  disabled={!draftSettings}
-                                  onClick={() => toggleHomeDefaultModule(item.id)}
-                                  title={hidden ? '已隐藏，点击显示' : '点击隐藏'}
-                                  type="button"
-                                >
-                                  {hidden ? <EyeOff size={12} /> : <Eye size={12} />}
-                                </button>
-                              </li>
+                              <button
+                                className="studio-type-btn"
+                                disabled={commentsBlocked}
+                                key={item.id}
+                                onClick={() => {
+                                  setAddModuleOpen(false);
+                                  addModule(item.id);
+                                }}
+                                title={blockedReason}
+                                type="button"
+                              >
+                                <ModuleThumb kind={item.id} />
+                                <span>{item.label}</span>
+                              </button>
                             );
-                          },
+                          })}
+                        </div>
+                        {!commentsReady && (
+                          <p className="studio-note">
+                            「评论区」需先在后台{' '}
+                            <a href="/admin/settings" rel="noreferrer" target="_blank">
+                              Settings → 评论
+                            </a>{' '}
+                            配置并启用 Gitalk 后才能添加；未配置时公开页面不会显示评论。
+                          </p>
                         )}
-                      </ul>
+                        {homePageActive && hiddenHomeDefaultLayout.length > 0 && (
+                            <div className="studio-default-restore">
+                              <p className="studio-label">已删除的默认组件</p>
+                              <div className="studio-type-list">
+                                {hiddenHomeDefaultLayout.map((item) => (
+                                  <button
+                                    className="studio-type-btn"
+                                    key={item.id}
+                                    onClick={() => {
+                                      setAddModuleOpen(false);
+                                      toggleHomeDefaultModule(item.id);
+                                    }}
+                                    type="button"
+                                  >
+                                    <ModuleThumb kind={item.id} />
+                                    <span>{homeDefaultLabel(item.id)}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                        )}
+                      </>
                     )}
-                    {sections.length === 0 ? (
-                      <p className="studio-empty">还没有模块。点击下方「添加模块」开始。</p>
+                    {studioComponents.length === 0 ? (
+                      <p className="studio-empty">还没有组件。点击下方「添加模块」开始。</p>
                     ) : (
                       <ol className="studio-card-list">
-                        {sections.map((section, index) => {
-                          const kind = sectionKind(section);
+                        {studioComponents.map((entry, position) => {
+                          const key = homeComponentKey(entry);
+                          const isDefault = entry.kind === 'default';
+                          const section = entry.kind === 'section' ? sections[entry.index] : null;
+                          if (!isDefault && !section) return null;
+                          const label = isDefault
+                            ? homeDefaultLabel(entry.id)
+                            : section
+                              ? sectionLabel(section)
+                              : '模块';
+                          const kind = isDefault ? entry.id : section ? sectionKind(section) : 'richText';
+                          const meta = `${String(position + 1).padStart(2, '0')} · ${
+                            isDefault
+                              ? '站点默认'
+                              : section && isResizableSection(section)
+                                ? `${widthLabel(section)} · ${section.visible === false ? '已隐藏' : '显示'}`
+                                : section?.type ?? ''
+                          }`;
                           return (
                             <li
-                              className={`studio-layout-card${dragIndex === index ? ' is-dragging' : ''}`}
+                              className={`studio-layout-card${dragKey === key ? ' is-dragging' : ''}`}
                               draggable
-                              key={`${index}-${section.type}-${kind}`}
-                              onDragEnd={() => setDragIndex(null)}
+                              key={key}
+                              onDragEnd={() => setDragKey(null)}
                               onDragOver={(event) => {
+                                if (dragKey === null || dragKey === key) return;
                                 event.preventDefault();
+                                event.stopPropagation();
                                 event.dataTransfer.dropEffect = 'move';
-                                if (dragIndex === null) return;
                                 const rect = event.currentTarget.getBoundingClientRect();
                                 const after = event.clientY > rect.top + rect.height / 2;
-                                const insertion = after ? index + 1 : index;
-                                const target = insertion > dragIndex ? insertion - 1 : insertion;
-                                if (target === dragIndex) return;
-                                moveModuleTo(dragIndex, target);
-                                setDragIndex(target);
+                                const moved = reorderHomeComponent(dragKey, key, after);
+                                if (moved) setDragKey(homeComponentKey(moved));
                               }}
                               onDragStart={(event) => {
-                                setDragIndex(index);
+                                setDragKey(key);
                                 event.dataTransfer.effectAllowed = 'move';
-                                event.dataTransfer.setData('text/plain', String(index));
+                                event.dataTransfer.setData('text/plain', key);
                               }}
                               onDrop={(event) => {
                                 event.preventDefault();
-                                setDragIndex(null);
+                                event.stopPropagation();
+                                setDragKey(null);
                               }}
                             >
-                              <button
-                                className="studio-layout-main"
-                                onClick={() => selectComponent({ kind: 'module', index })}
-                                type="button"
-                              >
-                                <span aria-hidden="true" className="studio-drag-handle">
-                                  <GripVertical size={12} />
-                                </span>
-                                <span aria-hidden="true" className="studio-layout-thumb">
-                                  <ModuleThumb kind={kind} />
-                                </span>
-                                <span className="studio-layout-copy">
-                                  <span className="studio-layout-title">{sectionLabel(section)}</span>
-                                  <span className="studio-layout-meta">
-                                    {String(index + 1).padStart(2, '0')} ·{' '}
-                                    {isResizableSection(section)
-                                      ? `${widthLabel(section)} · ${section.visible === false ? '已隐藏' : '显示'}`
-                                      : section.type}
+                              {isDefault ? (
+                                <div className="studio-layout-main">
+                                  <span aria-hidden="true" className="studio-drag-handle">
+                                    <GripVertical size={12} />
                                   </span>
-                                </span>
-                              </button>
+                                  <span aria-hidden="true" className="studio-layout-thumb">
+                                    <ModuleThumb kind={kind} />
+                                  </span>
+                                  <span className="studio-layout-copy">
+                                    <span className="studio-layout-title">{label}</span>
+                                    <span className="studio-layout-meta">{meta}</span>
+                                  </span>
+                                </div>
+                              ) : (
+                                <button
+                                  className="studio-layout-main"
+                                  onClick={() =>
+                                    selectComponent({ kind: 'module', index: entry.index })
+                                  }
+                                  type="button"
+                                >
+                                  <span aria-hidden="true" className="studio-drag-handle">
+                                    <GripVertical size={12} />
+                                  </span>
+                                  <span aria-hidden="true" className="studio-layout-thumb">
+                                    <ModuleThumb kind={kind} />
+                                  </span>
+                                  <span className="studio-layout-copy">
+                                    <span className="studio-layout-title">{label}</span>
+                                    <span className="studio-layout-meta">{meta}</span>
+                                  </span>
+                                </button>
+                              )}
                               <div className="studio-row-actions">
                                 <button
-                                  aria-label="上移模块"
-                                  disabled={index === 0}
-                                  onClick={() => moveModule(index, -1)}
+                                  aria-label={`上移${label}`}
+                                  disabled={position === 0}
+                                  onClick={() => moveHomeComponent(entry, -1)}
                                   title="上移"
                                   type="button"
                                 >
                                   <ArrowUp size={12} />
                                 </button>
                                 <button
-                                  aria-label="下移模块"
-                                  disabled={index === sections.length - 1}
-                                  onClick={() => moveModule(index, 1)}
+                                  aria-label={`下移${label}`}
+                                  disabled={position === studioComponents.length - 1}
+                                  onClick={() => moveHomeComponent(entry, 1)}
                                   title="下移"
                                   type="button"
                                 >
                                   <ArrowDown size={12} />
                                 </button>
                                 <button
-                                  aria-label="删除模块"
-                                  onClick={() => removeModule(index)}
+                                  aria-label={`删除${label}`}
+                                  onClick={() => {
+                                    if (entry.kind === 'default') toggleHomeDefaultModule(entry.id);
+                                    else removeModule(entry.index);
+                                  }}
                                   title="删除"
                                   type="button"
                                 >
@@ -3121,36 +3797,6 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                         })}
                       </ol>
                     )}
-                    {activePage.slug === HOME_MODULES_SLUG && (
-                      <ul
-                        aria-label="首页默认区块（位于模块之后）"
-                        className="studio-default-list"
-                      >
-                        {HOME_DEFAULT_MODULES.filter((item) => item.position === 'after').map(
-                          (item) => {
-                            const hidden =
-                              draftSettings?.homeHiddenModules.includes(item.id) ?? false;
-                            return (
-                              <li className={hidden ? 'is-hidden' : undefined} key={item.id}>
-                                <span className="studio-row-label">{item.label}</span>
-                                <span className="studio-row-value">站点默认</span>
-                                <button
-                                  aria-label={hidden ? `显示${item.label}` : `隐藏${item.label}`}
-                                  aria-pressed={!hidden}
-                                  className="studio-row-toggle"
-                                  disabled={!draftSettings}
-                                  onClick={() => toggleHomeDefaultModule(item.id)}
-                                  title={hidden ? '已隐藏，点击显示' : '点击隐藏'}
-                                  type="button"
-                                >
-                                  {hidden ? <EyeOff size={12} /> : <Eye size={12} />}
-                                </button>
-                              </li>
-                            );
-                          },
-                        )}
-                      </ul>
-                    )}
                     <button
                       className="studio-add-card"
                       onClick={() => setAddModuleOpen(true)}
@@ -3160,11 +3806,13 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                       添加模块
                     </button>
                     <p className="studio-hint">
-                      拖动卡片排序；在画布中拖模块右侧手柄可缩放宽度。「站点默认」区块由首页模板渲染，可用右侧按钮隐藏或恢复。
+                      拖动排序；至少保留一个组件。
                     </p>
                   </>
                 )}
               </section>
+                </>
+              )}
 
               <footer className="studio-panel-foot">
                 <button onClick={() => setSelection({ kind: 'page' })} type="button">
@@ -5320,6 +5968,63 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                     </>
                   );
                 }
+                if (section.type === 'comments') {
+                  return (
+                    <>
+                      <label className="studio-field">
+                        <span>模块标题</span>
+                        <input
+                          maxLength={160}
+                          onChange={(event) =>
+                            updateSection(index, { title: event.target.value || undefined })
+                          }
+                          placeholder="留空使用当前语言的默认标题"
+                          value={section.title ?? ''}
+                        />
+                      </label>
+                      <label className="studio-field">
+                        <span>模块描述</span>
+                        <textarea
+                          maxLength={400}
+                          onChange={(event) =>
+                            updateSection(index, { description: event.target.value || undefined })
+                          }
+                          placeholder="留空使用默认说明"
+                          rows={2}
+                          value={section.description ?? ''}
+                        />
+                      </label>
+                      <p className="studio-note">
+                        {commentsReady ? (
+                          <>
+                            评论区已就绪：复用后台 Gitalk 配置，留言保存在 GitHub Issues。每个页面最多一个；文章页是否显示由文章编辑器的「启用评论区」单独控制。
+                          </>
+                        ) : (
+                          <>
+                            评论区尚未配置或未启用，前台不会渲染该模块。请先到后台{' '}
+                            <a href="/admin/settings" rel="noreferrer" target="_blank">
+                              Settings → 评论
+                            </a>{' '}
+                            完成 Gitalk 配置并启用。
+                          </>
+                        )}
+                      </p>
+                      <ModuleLayoutFields
+                        csrfToken={csrfToken}
+                        onPatch={(patch) => updateSection(index, patch)}
+                        section={section}
+                      />
+                      <div className="studio-detail-actions">
+                        <ModuleDetailActions
+                          index={index}
+                          onMove={(direction) => moveModule(index, direction)}
+                          onRemove={() => removeModule(index)}
+                          total={draftSchema.sections.length}
+                        />
+                      </div>
+                    </>
+                  );
+                }
                 if (section.type !== 'richText') {
                   return (
                     <>
@@ -5429,9 +6134,11 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
             <div className="studio-detail studio-view-enter">
               <div className="studio-section-head">
                 <p className="studio-label">页面设置</p>
-                <button className="studio-back" onClick={backToOverview} type="button">
-                  返回
-                </button>
+                {panelTab !== 'page' && (
+                  <button className="studio-back" onClick={backToOverview} type="button">
+                    返回
+                  </button>
+                )}
               </div>
               <label className="studio-field">
                 <span>页面名称</span>
@@ -5470,10 +6177,13 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
               >
                 保存页面信息
               </button>
+              {multilingualEnabled && (
               <div className="studio-translations">
                 <div className="studio-section-head">
                   <p className="studio-label">语言版本</p>
-                  <span className="studio-row-flag">{LOCALE_META[activeLocale].label}</span>
+                  <span className="studio-row-flag">
+                    {LOCALE_META[activeLocale].label} · {activeTranslationMap.size}/{LOCALES.length}
+                  </span>
                 </div>
                 {missingPageLocales.length > 0 && selectedTranslateModel && (
                   <details className="studio-translate-box">
@@ -5616,7 +6326,53 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                     );
                   })}
                 </ul>
+                {otherLanguagePages.length > 0 && (
+                  <div className="studio-other-pages">
+                    <div className="studio-section-head">
+                      <p className="studio-label">其他语言页面</p>
+                      <span className="studio-row-flag">{otherLanguagePages.length}</span>
+                    </div>
+                    <p className="studio-hint">未关联当前译文组，可直接打开。</p>
+                    <ul className="studio-translation-list">
+                      {otherLanguagePages.map((page) => {
+                        const pageLocale = page.locale ?? DEFAULT_LOCALE;
+                        return (
+                          <li key={page.id}>
+                            <button
+                              className="studio-translation-item studio-translation-item--other"
+                              disabled={busy}
+                              onClick={() => {
+                                void openPage(page.id);
+                              }}
+                              title={page.title}
+                              type="button"
+                            >
+                              <span className="studio-locale-badge" title={LOCALE_META[pageLocale].label}>
+                                {LOCALE_META[pageLocale].shortLabel}
+                              </span>
+                              <span className="studio-translation-title">
+                                {page.title || '未命名页面'}
+                              </span>
+                              <span
+                                className={`studio-row-flag${
+                                  page.status === 'published' ? ' is-published' : ' is-draft'
+                                }`}
+                              >
+                                {page.status !== 'published'
+                                  ? '草稿'
+                                  : page.hasUnpublishedChanges
+                                    ? '有修改'
+                                    : '已发布'}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
               </div>
+              )}
               <div className="studio-inline-actions studio-inline-actions-wide">
               <button className="studio-btn" disabled={busy || autoSaving} onClick={() => void handlePublish()} type="button">
                 发布
@@ -5693,54 +6449,18 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
           <BlogEditor
             backHref="/admin/studio"
             backLabel="Studio"
+            canConvertToPage
             canPublish
+            commentsAvailable={commentsReady}
             csrfToken={csrfToken}
             models={postEditor.models}
+            onConvertedToPage={openConvertedPage}
             post={postEditor.post}
             searchAvailability={searchAvailability}
           />
         </div>
       )}
 
-      {generatorOpen && (
-        <div className="studio-overlay" role="dialog" aria-modal="true" aria-label="AI 生成页面">
-          <div className="studio-generator-modal">
-            <header className="studio-editor-topbar">
-              <div>
-                <p className="studio-kicker">AI</p>
-                <h2>生成页面草稿</h2>
-              </div>
-              <button
-                aria-label="关闭 AI 生成"
-                className="studio-icon-btn"
-                onClick={() => setGeneratorOpen(false)}
-                type="button"
-              >
-                <X size={16} />
-              </button>
-            </header>
-            <div className="studio-generator-body">
-              <PageGeneratorPanel
-                csrfToken={csrfToken}
-                models={generatorModels}
-                onCreated={(id) => {
-                  setGeneratorOpen(false);
-                  void (async () => {
-                    try {
-                      const result = await apiJson<{ pages: PageSummary[] }>('/api/pages?limit=100');
-                      setPages(result.pages);
-                      await loadPage(id);
-                      setNotice('AI 已生成页面草稿。');
-                    } catch (caught) {
-                      setError(messageOf(caught));
-                    }
-                  })();
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

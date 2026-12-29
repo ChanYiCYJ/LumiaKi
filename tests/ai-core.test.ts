@@ -6,8 +6,9 @@ import { buildDeclarativePlugin, parseDeclarativePluginManifest } from '@/ai/plu
 import { ModelGateway } from '@/ai/providers/model-gateway';
 import { ToolExecutor } from '@/ai/tools/tool-executor';
 import { ToolGuard } from '@/ai/tools/tool-guard';
+import { siteConfigPatchSchema } from '@/ai/tools/builtin/site';
 import type { AgentEvent } from '@/ai/types/events';
-import type { ToolContext } from '@/ai/types/tool';
+import type { PageRecord, ToolContext } from '@/ai/types/tool';
 import { hashToolArgs } from '@/ai/tools/tool-guard';
 import {
   createFakeServices,
@@ -272,6 +273,24 @@ describe('Agent Runtime (real pi-agent-core loop with a scripted model transport
 });
 
 describe('Tool guard and plugin registry', () => {
+  it('exposes full public site settings to Agent tools without Gitalk secrets', () => {
+    const accepted = siteConfigPatchSchema.safeParse({
+      homeBio: 'Home bio',
+      tagline: 'Tagline',
+      footerNote: 'Footer',
+      navigation: [{ label: 'Home', href: '/' }],
+      focus: [{ label: 'AI', icon: 'brain' }],
+      homeHiddenModules: ['profile'],
+      homeModuleLayout: [{ id: 'profile', position: 'before' }],
+      localeSettings: { en: { siteName: 'English' } },
+      gitalk: { enabled: true, repo: 'owner/repo' },
+    });
+    expect(accepted.success).toBe(true);
+    expect(
+      siteConfigPatchSchema.safeParse({ gitalk: { clientSecret: 'must-not-enter-agent' } }).success,
+    ).toBe(false);
+  });
+
   it('disabling a plugin removes its tools and removing a declarative plugin alias is safe', async () => {
     const { toolRegistry, pluginRegistry } = await createTestStack({
       clientFactory: scriptedClientFactory(() => textResponse('unused')),
@@ -446,6 +465,133 @@ describe('Tool guard and plugin registry', () => {
     expect(deleted.ok).toBe(true);
     expect(deleted.deleted).toBe(true);
     expect(stack.services.content.posts.has('post-1')).toBe(false);
+  });
+
+  it('registers Skill-parity tools and enforces Studio current-page scope', async () => {
+    const approvals = new FakeApprovalPort();
+    const services = createFakeServices();
+    let page: PageRecord = {
+      id: 'page-1',
+      title: 'Initial page',
+      slug: 'initial',
+      status: 'draft',
+      schema: { version: 1, title: 'Initial page', sections: [] },
+      version: 1,
+      updatedAt: new Date().toISOString(),
+    };
+    services.pages.getPage = async (id) => (id === 'page-1' ? page : null);
+    services.pages.savePageDraft = async (input) => {
+      page = {
+        ...page,
+        title: input.title,
+        schema: input.schema,
+        version: page.version + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      return page;
+    };
+    services.pages.setPageSlug = async (id, slug) => {
+      if (id !== page.id) return null;
+      page = { ...page, slug };
+      return page;
+    };
+    services.pages.publishPage = async (id) => {
+      if (id !== page.id) return null;
+      page = { ...page, status: 'published' };
+      return page;
+    };
+
+    const stack = await createTestStack({
+      clientFactory: scriptedClientFactory(() => textResponse('unused')),
+      services,
+      approvals,
+    });
+    for (const name of [
+      'list_pages',
+      'get_page',
+      'create_page',
+      'delete_page',
+      'update_category',
+      'delete_tag',
+      'update_media_metadata',
+      'delete_media',
+      'enable_plugin',
+      'register_declarative_plugin',
+      'list_providers',
+      'save_provider',
+      'toggle_provider',
+      'batch_posts',
+      'get_current_page',
+      'update_current_page',
+      'publish_current_page',
+    ]) {
+      expect(stack.toolRegistry.has(name)).toBe(true);
+    }
+
+    const scoped = stack.toolRegistry.filter([
+      'get_current_page',
+      'update_current_page',
+      'publish_current_page',
+    ]);
+    expect(scoped.names().sort()).toEqual([
+      'get_current_page',
+      'publish_current_page',
+      'update_current_page',
+    ]);
+    expect(scoped.has('update_site_config')).toBe(false);
+    expect(scoped.has('delete_post')).toBe(false);
+
+    const guard = new ToolGuard({
+      registry: stack.toolRegistry,
+      approvals,
+      pluginGuard: (ctx, name) => stack.pluginRegistry.guard(ctx, name),
+    });
+    const executor = new ToolExecutor({ registry: stack.toolRegistry, guard });
+    const scopedContext = {
+      ...createToolContext(services),
+      scopePageId: 'page-1',
+      runId: 'run-studio',
+      conversationId: 'conv-studio',
+      toolCallId: 'call-studio',
+    };
+
+    const read = await executor.execute('get_current_page', {}, scopedContext);
+    expect(read.ok).toBe(true);
+    expect((read.data as PageRecord).id).toBe('page-1');
+
+    const unscoped = await executor.execute('get_current_page', {}, createToolContext(services));
+    expect(unscoped.ok).toBe(false);
+    expect(unscoped.error?.code).toBe('SCOPE_REQUIRED');
+
+    const updated = await executor.execute(
+      'update_current_page',
+      { title: 'Renamed current page' },
+      scopedContext,
+    );
+    expect(updated.ok).toBe(true);
+    expect(page.title).toBe('Renamed current page');
+    expect(page.version).toBe(2);
+
+    const blocked = await guard.check({
+      toolName: 'publish_current_page',
+      args: {},
+      ctx: scopedContext,
+      requestApproval: true,
+    });
+    expect(blocked.allowed).toBe(false);
+    if (blocked.allowed) throw new Error('publish_current_page must require approval');
+    expect(blocked.code).toBe('APPROVAL_REQUIRED');
+    expect(blocked.approvalId).toBeTruthy();
+    expect(page.status).toBe('draft');
+
+    approvals.approve(blocked.approvalId!);
+    const published = await executor.execute(
+      'publish_current_page',
+      {},
+      { ...scopedContext, approvalId: blocked.approvalId },
+    );
+    expect(published.ok).toBe(true);
+    expect(page.status).toBe('published');
   });
 });
 

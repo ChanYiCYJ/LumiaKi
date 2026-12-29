@@ -35,6 +35,8 @@ export interface AiTranslationInfo {
   /** Locale of the article this version was translated from. */
   sourceLocale: Locale;
   sourcePostId?: string;
+  /** Published revision of the original that this AI translation was generated from. */
+  sourceRevisionId?: string;
   providerId?: string;
   modelId?: string;
   translatedAt?: string;
@@ -43,6 +45,11 @@ export interface AiTranslationInfo {
 export interface ArticleDetail extends PostSummary {
   content: SerializedEditorState;
   toc: TocEntry[];
+  /**
+   * Whether the article footer shows the comment area. Defaults to true for
+   * legacy posts; the site-level Gitalk configuration is still required.
+   */
+  commentsEnabled: boolean;
   /** Present when this version was created by an AI translation run. */
   aiTranslation: AiTranslationInfo | null;
 }
@@ -89,4 +96,3 @@ export interface PublishedListQuery {
   sort?: PostSort;
   locale?: Locale;
 }
-

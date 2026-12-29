@@ -77,7 +77,12 @@ export interface EditorMetadataForm {
   coverImage: string;
   coverAlt: string;
   featured: boolean;
+  commentsEnabled: boolean;
 }
+
+/** Sidebar groups shared by the editor rail tabs and the settings panel. */
+export type EditorRailTab = 'article' | 'translation' | 'pilot';
+export type EditorSettingsTab = Exclude<EditorRailTab, 'pilot'>;
 
 export interface EditorPostApiResponse {
   post: {
@@ -104,11 +109,20 @@ export interface EditorPostApiResponse {
   };
 }
 
+export interface EditorPageConversionResponse {
+  page: {
+    id: string;
+    title: string;
+    slug: string;
+    status: 'draft' | 'published';
+    version: number;
+  };
+  studioPath: string;
+}
+
 export type EditorAiContextValue = {
   providerAvailable: boolean;
   isRunning: boolean;
-  aiPanelOpen: boolean;
-  toggleAiPanel: () => void;
   runQuickPrompt: (prompt: string) => Promise<void>;
 };
 

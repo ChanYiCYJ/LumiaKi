@@ -27,13 +27,14 @@ AI Core 不直接 import `src/server/db/*`、`cloudflare:workers` 或任何 Reac
 ## 2. 运行主链路（服务端）
 
 1. `/api/ai/chat` 由 `withApi` 完成认证、CSRF、限流、Zod 输入校验与 `requestId`。
-2. `buildAiStack()` 从 Worker env 读取 D1/KV/R2 与 Secrets，构造 Provider、Plugin runtime、ToolExecutor、Guard 与业务服务适配器。
+2. `buildAiStack()` 从 Worker env 读取 D1/KV/R2 与 Secrets，构造 Provider、Plugin runtime、ToolExecutor、Guard 与业务服务适配器。可选的 `allowedTools` 会用 `ToolRegistry.filter()` 生成请求级注册表，未列入的工具在模型可见和可执行两个层面都不存在；它用于 Studio Pilot 等需要最小权限的作用域，而不是替代 ToolGuard。
 3. `AgentExecutor.run()`：
    - 解析实际模型（`ModelGateway.resolveModel`）；
    - `AgentPlanner.plan()` 计算模式计划；
    - 过滤当前权限可用的工具（只读运行不向模型暴露写工具）；
-   - `ContextManager.prepare()` 组装动态 System Prompt、历史、站点/内容上下文并按预算裁剪；
+   - `ContextManager.prepare()` 组装动态 System Prompt、历史、站点/内容上下文并按预算裁剪；Studio Pilot 额外注入 `studioPilotSystemPrompt`（当前页 id/标题/slug、只操作该页、更新仅草稿、发布需审批）。工具白名单由服务端执行，提示词只解释意图，不能替代注册表过滤。
    - 调用 `AgentRuntime.execute()`。
+   - 工具上下文可携带 `scopePageId`：Studio 当前页工具只使用该服务端绑定值，不接受模型传入的页面 id；普通 `pageId` 上下文不会把工具权限扩大为页面写权限。
 4. `AgentRuntime` 构造 pi-agent-core `Agent`：
    - `initialState`：systemPrompt / model / messages / tools；
    - `streamFn`：`createPiStreamFn(gateway, resolvedModel)`；
@@ -44,6 +45,8 @@ AI Core 不直接 import `src/server/db/*`、`cloudflare:workers` 或任何 Reac
    - `finishTurn`：记录回合，触发主动收尾或结束。
 5. Runtime 将 pi 事件翻译为 `AgentEvent`，通过 `AgentEventEmitter` 发送；API 用 `AgentEventQueue` 桥接 `createSseResponse`。
 6. `RunPersistenceService` 将 run 开始、完成、工具调用开始/完成写入 D1；最终 assistant 消息由 route 在发出终态 SSE 之前写入 `messages`。
+
+Studio Pilot 的会话通过 `conversations.scope_page_id` 与普通全局会话隔离；同一用户的全局会话列表默认不包含 scoped 会话。`/api/ai/chat` 在创建/续接会话时校验 scope 与页面存在，变更 scope 的续接请求返回 404。
 
 ### 错误/取消闭环
 
@@ -115,7 +118,7 @@ data: {"type":"agent_start","runId":"…","sequence":1,"timestamp":…,"payload"
 - `baseUrl`, `secretName`, `enabled`, `builtin`
 - `models[]`: `id`, `label`, `contextWindow`, `maxOutputTokens`, `defaultTemperature`, `capabilities.{streaming,tools,vision}`, `enabled`
 
-密钥只通过 worker env 的 `secretName` 解析；`resolveEnvSecret` 只接受非空字符串。
+密钥解析顺序：应用层先用 `CREDENTIALS_ENCRYPTION_KEY` 尝试解密 `provider_credentials` 中与当前 Provider、Base URL、Secret 名称匹配的密文，成功时以 Provider ID 为键注入 `providerSecrets`；否则回退到 Worker env 的 `secretName`（`resolveEnvSecret` 只接受非空字符串）。后台 Key 仅以 AES-256-GCM 密文持久化，`ProviderInfo` 只暴露 `credentialSource`（`database`/`environment`/`none`）与 `storedCredentialStatus`（`none`/`active`/`locked`/`stale`），不返回密钥。修改 Base URL 或 Secret 名称后旧密文标记为 `stale` 并停止使用。
 
 ### 5.2 内置 Provider
 
@@ -128,12 +131,12 @@ data: {"type":"agent_start","runId":"…","sequence":1,"timestamp":…,"payload"
 - GLM：`https://open.bigmodel.cn/api/paas/v4`，`ZHIPU_API_KEY`，`glm-4-plus/flash`
 - 自定义：管理员创建 `openai-compatible` Provider。
 
-模型 ID/上下文/输出上限均为可编辑预设，不代表任意时刻上游一定提供；实际可用性以 Secret 是否配置和上游返回为准。
+模型 ID/上下文/输出上限均为可编辑预设，不代表任意时刻上游一定提供；实际可用性以 API Key 是否可用（后台加密保存或 Worker Secret）和上游返回为准。
 
 ### 5.3 选择与可用性
 
 - `resolveModel(selection)` 优先显式 `providerId/modelId`；否则选择第一个可用启用模型。
-- 缺 Secret、Provider/模型禁用、模型不支持流式 → 不可用，`listModels` 给出原因，调用返回 `MODEL_NOT_CONFIGURED`/`MODEL_NOT_FOUND`。
+- 缺 API Key、Provider/模型禁用、模型不支持流式 → 不可用，`listModels` 给出原因，调用返回 `MODEL_NOT_CONFIGURED`/`MODEL_NOT_FOUND`。
 - 没有“假可用”的 fallback；没有配置模型时 AI 功能会明确报错，UI 引导去配置 Provider。
 
 ### 5.4 OpenAI-compatible 流
@@ -152,8 +155,8 @@ pi 适配（`runtime/pi-stream.ts`）把 Gateway 事件累积为 pi `AssistantMe
 ### 5.5 DeepSeek 官方搜索（SearchGateway）
 
 - `SearchGateway`（`providers/search-gateway.ts`）实现 `WebSearchPort`，供 `TranslationGenerator`（`useSearch`）与内置 `web_search` 工具共用。
-- 可用性由 `ProviderService.createSearchGateway()` 根据 D1 中启用的 `kind=deepseek` Provider 及其 `secretName`（默认 `DEEPSEEK_API_KEY`）在 Worker env 中是否有值决定；与具体模型 ID 无关。未配置/禁用/缺 Secret 时 `getAvailability()` 返回原因。
-- 端点由 Provider `baseUrl` 推导（`.../v1/tools/search`，兼容尾部斜杠、`/chat/completions` 与已带 `/tools/search` 的 URL）；请求 `POST { type:"text", query, count?, need_content? }`，Bearer 使用同一个 DeepSeek Secret。
+- 可用性由 `ProviderService.createSearchGateway()` 根据 D1 中启用的 `kind=deepseek` Provider 是否有可用 Key（后台加密保存或 Worker Secret，默认 `DEEPSEEK_API_KEY`）决定；与具体模型 ID 无关。未配置/禁用/缺 Key 时 `getAvailability()` 返回原因。
+- 端点由 Provider `baseUrl` 推导（`.../v1/tools/search`，兼容尾部斜杠、`/chat/completions` 与已带 `/tools/search` 的 URL）；请求 `POST { type:"text", query, count?, need_content? }`，Bearer 使用同一个 DeepSeek API Key。
 - 响应 `{ type, results: [{ rerank_score?, title, url, snippet?, summary?, content?, site_name?, site_icon?, date?, authority? }] }`；空结果合法。结果只保留 http(s) URL，字段截断/归一化，且属于**不可信外部数据**。
 - 错误映射为 `AiCoreError`：未配置 `SEARCH_NOT_CONFIGURED`，400 参数错误，401 `SEARCH_AUTH_FAILED`，402 `SEARCH_INSUFFICIENT_BALANCE`，403 `SEARCH_FORBIDDEN`，408/429 限流，413 查询过大，5xx/网络/超时 `SEARCH_UPSTREAM_ERROR`/`SEARCH_TIMEOUT`；错误信息不含密钥。
 - DeepSeek 搜索按成功请求（HTTP 200 且结果非空）计费，官方当前价格 5 元 / 1000 次；产品不会替用户静默开启，只有请求显式 `useSearch=true`（或调用 `web_search` 工具）时才发起。
@@ -201,7 +204,7 @@ defineTool({
 - Tool 只通过 `ctx.services` 调用业务能力，不直接访问 D1。
 - 工具异常/非法返回统一转为错误结果，`isError` 回传给模型；不会被当作成功。
 
-内置工具集合（第一方内容/页面/媒体/站点/插件/分类标签/内容洞察/搜索）与权限矩阵详见 [plugin-system.md](plugin-system.md)。其中 `publish_post`、`publish_page`、`delete_post` 与 `update_site_config` 为 high_risk，必须经过 ToolGuard 的人类审批；普通内容工具仍只创建 Draft / draft revision / generation。`web_search` 为只读工具，受 `web:search` 权限约束，DeepSeek 搜索不可用时返回 `SEARCH_NOT_CONFIGURED`，结果内容标注为不可信外部数据。
+内置工具集合（第一方内容/页面/媒体/站点/插件/Provider/分类标签/内容洞察/搜索）与权限矩阵详见 [plugin-system.md](plugin-system.md)。其中发布、删除、批量操作、插件与 Provider 管理、`update_site_config` 及 Studio 的 `publish_current_page` 为 high_risk，必须经过 ToolGuard 的人类审批；普通内容工具仍只创建 Draft / draft revision / generation。新增工具覆盖批量文章处理、分类/标签更新删除、媒体元数据/删除、页面列表/创建/删除、插件启停/声明式注册、Provider 元数据读写（不含 API Key）与站点公开设置；写操作要求 admin。`web_search` 为只读工具，受 `web:search` 权限约束，DeepSeek 搜索不可用时返回 `SEARCH_NOT_CONFIGURED`，结果内容标注为不可信外部数据。
 
 ## 9. 生成器
 

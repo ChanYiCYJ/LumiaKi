@@ -240,3 +240,49 @@ Windows 受限环境请通过 npm scripts 运行 Workerd 命令，让 `scripts/r
 - 浏览器实测：全局设置双向同步 14/14；Haklex 内容模块（Markdown 导入、草稿、发布、刷新持久化、重新读取、修改再发布、删除）13/13；页面管理功能与文章点击进入 BlogEditor 通过（首次发布断言误选了副本行，单独复测发布成功）；失败保留/并发冲突/撤销重做/设备预览 8/8（故意 mock 500 的 console error 属预期）；页面/控制台无回归错误。
 - 最终静态检查：`typecheck` 331 files / 0 errors / 14 hints；`lint` 327 files / 0 warnings / 0 errors；Vitest 16 文件 / 71 测试全部通过；`npm run build` 成功。
 - 未实现/限制：Page Manager 不提供“把任意页面设为首页”；AI 仅类型契约；Studio 模块仅基于 richText section；社交/导航/模块结构变更的即时预览需保存后重载；完整页面 Schema 仍通过原 JSON 编辑；媒体库仍在 `/admin/media`。详见 [lumia-studio.md](lumia-studio.md)。
+
+---
+
+## 10. 交互动效细节与性能优化（2026-12-30）
+
+- 首页卡片 Hover：`.article-item` / `.featured-article` 本体不再 `translate3d` 或过渡 `box-shadow`；改为 `isolation: isolate` 的 `::before` 静态阴影层，只动画伪元素的 opacity 与 -2px transform。桌面左右各外扩 14px / 18px（760px 以下收窄为 10px / 12px），上下分别留 4px / 8px；`:focus-within` 同样显示，避免只照顾鼠标。实测卡片与标题矩形在 Hover 前后完全一致、无水平溢出。
+- 滚动揭示：由 `IntersectionObserver` 翻转状态 + CSS opacity 过渡（0.52s）实现；移除文字块的 translate、`will-change` 和 Motion `animate`。滚动时不再为文字创建合成层，JS 只计算视口与错峰延迟。文章正文 hydration 后仍只给折叠线以下直接子块加 reveal 标记，保留显式可见内容与 hydration 安全。
+- 手机文章目录：保留服务端 `<details>` 语义；`interpolate-size: allow-keywords` + `::details-content` 的 `block-size` / `opacity` / `content-visibility`（`allow-discrete`）实现纯 CSS 展开收起；加号用两段 CSS 线旋转成减号。没有新增点击监听，旧浏览器回退为原生即时开关，减少动态效果时禁用过渡。
+- 依赖与清理：移除 `motion/mini` 导入和未再使用的 `motion` 依赖（package.json / package-lock 仅删除该依赖及其纯属它的传递依赖）；移除 `distance.card` token 与未使用的 `rise` 参数、`--motion-rise` 写入和 `.motion-card` 位移规则。
+- 浏览器验证：本次专用回归 19/19 通过（悬停几何、揭示中间帧、手机目录高度序列、减动效、ClientRouter）；公开站 10 路由 14/14 通过（含 Featured 悬停、桌面侧栏/移动目录断点切换、无页面/非预期控制台错误）。首次对 `/tags` 与 `/404` 的失败均为测试断言未排除 `hidden` 详情面板/预期 404，修正测试后通过。
+- 最终检查：`typecheck` 464 files / 0 errors / 0 warnings / 14 hints；`lint` 460 files / 0 warnings / 0 errors；Vitest 31 files / 245 tests 全部通过；`npm run build` 成功（存在既有 chunk >500kB 提示，非本次引入）；dist 中无 `motion/mini` 引用。
+
+---
+
+## 11. 跨页转场自然度优化（2026-12-30）
+
+- 旧方案（首页 → `/articles` 实测）：点击后 215ms 进入 `is-leaving`，445ms `body` opacity 为 0，465ms swap，579ms 原生 View Transition 才释放并开始 `main` 淡入，893ms 完全可见。问题由“整页先淡出到空白 + 新 `main` 二次淡入 + 导航后重播 hero/header 入场”叠加造成。
+- 新方案：`MotionHead` 使用 `<ClientRouter fallback="swap" />`，初始文档写 `motion-js motion-entering`；删除自定义加载器包装、`body.is-leaving`、`data-motion-enter`、`main` 二次淡入与 `pageExit` token。`prepareSwap` 只复制主题/`motion-js` 并移除新旧文档的 `motion-entering`。跨页交给原生 View Transition：旧页快照作为稳定底层不淡出，新页快照由 `html[data-astro-transition]` 驱动，`forward` 从 +10px、`back` 从 -10px 以 0.32s 淡入。
+- 首屏分层 intro 仅限初始文档；ClientRouter 导航后 hero/header/`main` 子项不再重播，新页快照直接包含完整内容。主题圆形扩散继续由 `theme-transitioning` 独立驱动，与路由转场互斥。
+- 独立生产预览导航边界测试 14/14：初始 intro、前进方向、后退方向、swap 时 body/main 完全可见且无二次动画、导航后 intro 不重播、列表滚动 900 → 文章顶部 0 → 后退恢复 900、同步连点最终到 `/categories`、主题切换/保持、减少动态效果（route 动画 `none`、0s）、禁用原生 View Transition 的 `fallback=swap`、页面/控制台 0 错误。
+- CDP screencast 合成帧检查：115 帧（点击后 64 帧），点击后亮度标准差最小 15.8、最高白色像素占比 82.9%，没有低于 5 的接近纯色空白帧；可见变化集中在点击后约 309–467ms。
+- 既有动效于同一预览复跑：`motion-regression.mjs` 19/19、公开站 10 路由 `motion-public-smoke.mjs` 14/14 均通过。
+- 本轮最后一次静态检查状态：`typecheck` 481 files / 0 errors / 0 warnings / 14 hints；`lint` 477 files / 0 errors / 1 warning（并行修改中的 `src/ai/tools/builtin/media.ts` 多余 spread）；`npm run build` 成功（01:06，仍有通用 chunk >500kB 提示）。全量 Vitest 35 files 中 34 个通过，267/269 tests；唯一失败的 2 项位于 `tests/i18n.test.ts` 的导航标签断言，属于并行 i18n 配置改动，不是本轮转场代码。浏览器侧所有本轮相关断言均通过。
+
+---
+
+## 12. 评论整合：Studio 组件与文章级开关（2026-12-30）
+
+- **统一评论配置与共享岛屿**：新增 `src/server/services/public-comments.ts`（`resolvePublicCommentsConfig` / `resolveCommentsSiteUrl`），文章页、独立页面、页面预览与首页模块统一读取 `site_settings.gitalk` + env 并生成标题/正文/公开路径 issue id；`ArticleComments.astro`、`PageSchemaRenderer.tsx` 与 `HomeModules.astro` 共用 `GitalkComments` 与 `comments.css`。`GitalkComments` 增加自身 `IntersectionObserver`（`rootMargin: 240px`），`?code=` OAuth 回调立即加载，页面渲染器为 `client:load` 时也不会首屏下载 Gitalk JS bundle。
+- **Studio 评论区组件**：`schema-generator.ts` 增加 `commentsSectionSchema`（仅 `title`/`description`/通用布局字段，无凭据），同步 `PAGE_SECTION_TYPES`、页面区块 catalog、设计指引与页面 Schema 单评论区校验（每页最多一个）。`PageSchemaRenderer` 与 `HomeModules` 渲染共享评论区，未配置时公开站隐藏、Studio 画布显示占位；`StudioApp` 增加「评论区」模块目录/缩略图/卡片/属性面板与添加校验，仅在 Gitalk `configured && enabled` 时允许添加并给出 Settings → 评论 指引。文章底部评论区保持固定位置，不在 Studio 中自由摆放。
+- **每篇文章开关**：文章元数据新增 `commentsEnabled`（缺省启用，兼容历史文章）；`postMetadataInputSchema` 校验、编辑器「展示」区开关写入、`BlogEditor` 保存、`edit.astro`/Studio 文章 overlay 传入站点可用性；公开文章详情 SQL 增加 `comments_enabled` 并映射到 `ArticleDetail.commentsEnabled`，文章关闭时不渲染评论区、不加载 Gitalk、不删除 GitHub issue。未配置时开关禁用并提示。复制译文继承开关，AI 翻译保留目标文章自己的元数据。
+- **文档与测试**：更新 `docs/gitalk-comments.md`（§2.3、实现位置、行为、验证、FAQ）、`docs/lumia-studio.md`（模块目录/渲染/§12）、`docs/api.md`、`docs/admin-ui.md`、`docs/cloudflare-deployment.md`、`README.md`、`ARCHITECTURE.md`、`AGENTS.md`；新增 `tests/comments-integration.test.ts`（8 项）。
+- **验证结果（2026-12-30）**：`typecheck` 481 files / 0 errors / 0 warnings / 14 hints；`lint` 477 files / 0 errors / 1 warning（并行修改的 `src/ai/tools/builtin/media.ts` 多余 spread，非评论改动）；`npm test` 35 files / 271 tests 全部通过；`npm run build` 成功（首次与并行构建争用 `dist/server/.vite` 失败，重试成功；chunk >500kB 为既有提示）。
+- **浏览器验证**（Playwright-core + 系统 Chrome；临时 Gitalk 配置与临时页面/文章，GitHub API 用路由拦截模拟，验证后已删除临时记录并移除配置）：Studio 21/21——未配置时添加按钮禁用并显示指引，配置后通过「+ 添加 → 评论区」自动保存仅含展示字段的区块、卡片与属性面板可见、画布渲染 `.comments-island`；发布后公开页标题与评论区正常，评论区距首屏 3274px 时未请求 Gitalk JS bundle，滚动后加载并挂载 `.gt-container`；`commentsEnabled=false/true` 与历史缺省均正确。文章编辑器开关 10/10——关闭→保存→发布后无评论区，重新开启后恢复；未配置态禁用提示。首页 `home-modules` 草稿 2/2——Studio 预览渲染共享评论岛屿，移除配置后只显示占位，随后恢复草稿。未验证真实 GitHub OAuth 登录与真实仓库评论读写（无真实凭据）。
+
+---
+
+## 13. 多语言关闭开关、语言导航继承与 Skill 语言策略（2026-12-30）
+
+- **主页自定义页面在其他语言不显示**：根因是 `buildPublicSiteConfig` 在 `localeSettings.en/ja.navigation` 未配置时直接回退内置导航，导致全局导航中的自定义页面（例如 `友情链接` → `/pages/links`）在 `/en`、`/ja` 首页导航中消失，`focus` 自定义主题同样丢失。修复为：该语言未单独保存 `navigation`/`focus` 时继承全局自定义列表并本地化站内链接（`/pages/links` → `/en/pages/links`）；显式保存的空数组仍按原语义回退内置语言默认值。
+- **多语言总开关**：`site_settings.multilingualEnabled`（默认 `true`，缺省兼容旧数据）。`Settings → 多语言` 新增「启用多语言（English / 日本語）」开关；关闭后隐藏语言编辑分组，公开站 `/en`、`/ja` 302 回默认路径，`PublicLayout` 只输出默认语言 canonical/hreflang 并隐藏语言切换器，`/api/blog/*` 忽略 `locale`，sitemap 只输出默认语言原文行，自动翻译任务不再排期。文章列表隐藏语言筛选、文章编辑器隐藏翻译 TAB、Studio 隐藏「语言版本」与新建页面语言选择器（新建固定 `zh-CN`）。已保存译文/任务/语言配置不删除，重新开启恢复。
+- **服务端守卫**：新增 `src/server/services/multilingual.ts`（`assertLocaleWriteAllowed` / `requireMultilingual` / `resolvePublicLocale`）；`/api/posts`、`/api/pages`、`/api/agent/posts`、`/api/agent/pages` 的非默认 locale 写入与文章/页面 `translations`、`translate` 接口在关闭时返回 `409 MULTILINGUAL_DISABLED`；AI 工具 `create_page` 同样拒绝非默认 locale。
+- **Skill 策略**：`src/skills/lumiaki/SKILL.md`（并同步 `.claude/skills/lumiaki/SKILL.md`）明确：创建文章/页面默认只写用户请求的语言（缺省 `zh-CN`），**不自动生成外语版本**；只有用户明确要求且 `multilingualEnabled` 为 true 时，才用新增的 `POST /api/agent/posts/:id/translations` 或 `POST /api/agent/pages/:id/translations` 创建同组草稿译文，仍需人工编辑并另行确认发布。Agent 文章创建新增可选 `locale`；`GET /api/agent/overview` 返回 `multilingualEnabled` 供 Skill 判断。
+- **测试**：`tests/i18n.test.ts` 更新导航继承语义并新增开关持久化、公开 locale 解析、写入拒绝、自动翻译跳过与恢复用例（16 项）；全量 Vitest 36 files / 276 tests 通过。
+- **验证**：本地 dev + 管理员 API 19/19——关闭后 `/en`、`/en/pages/links`、`/en/rss.xml` 302；首页无语言切换器/ja hreflang；posts/categories API 忽略 locale；sitemap 无 en/ja；非默认 locale 创建文章与创建译文 409；后台文章筛选隐藏；编辑器收到 `multilingualEnabled=false`；恢复后 `/en` 200 且导航保留 `/en/pages/links`。浏览器（Playwright-core + 系统 Chrome）8/8——开关显示与持久化、关闭后隐藏语言分组、Studio 隐藏语言版本与语言选择、恢复开启、无控制台错误。
+- **静态检查**：`typecheck` 0 errors / 0 warnings / 14 hints；`build` 成功（chunk >500kB 为既有提示）；`lint` 479 files / 0 errors / 0 warnings（顺带消除 `src/ai/tools/builtin/media.ts` 的多余 spread 警告）。

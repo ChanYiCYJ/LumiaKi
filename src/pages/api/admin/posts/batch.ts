@@ -6,6 +6,7 @@ import { AuditRepository } from '@/server/db/audit-repository';
 import { PostRepository } from '@/server/db/post-repository';
 import { ContentService } from '@/server/services/content-service';
 import { recordAudit } from '@/server/services/audit-helper';
+import { scheduleAutoPostTranslations } from '@/server/services/translation-job-service';
 
 const batchSchema = z
   .object({
@@ -22,6 +23,8 @@ export const POST: APIRoute = withApi(
     const env = getEnv();
     const repo = new PostRepository(env.DB);
     const audit = new AuditRepository(env.DB);
+    const cf = (context.locals as { cfContext?: { waitUntil(promise: Promise<unknown>): void } })
+      .cfContext;
 
     if (input.action === 'delete') {
       const deleted = await repo.deletePosts(ids);
@@ -55,6 +58,14 @@ export const POST: APIRoute = withApi(
           continue;
         }
         succeeded.push(id);
+        try {
+          await scheduleAutoPostTranslations(env, id, auth.user.id, cf);
+        } catch (error) {
+          console.error('[admin/posts/batch] translation scheduling failed', {
+            id,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
         await recordAudit(audit, {
           requestId: context.locals.requestId,
           actorId: auth.user.id,

@@ -1221,6 +1221,7 @@ describe('aiTranslationRequestSchema', () => {
   it('applies defaults and trims optional fields', () => {
     expect(aiTranslationRequestSchema.parse({ locale: 'en' })).toEqual({
       locale: 'en',
+      retranslate: false,
       optimize: true,
       useSearch: false,
     });
@@ -1238,6 +1239,7 @@ describe('aiTranslationRequestSchema', () => {
       locale: 'ja',
       providerId: 'deepseek',
       modelId: 'deepseek-chat',
+      retranslate: false,
       optimize: false,
       useSearch: true,
       instructions: '保留术语',

@@ -97,7 +97,7 @@ export default function LoginForm({
             <h2 className="login-title">初始化管理员</h2>
             <p className="login-description">
               使用部署时设置的 <code className="login-code">ADMIN_BOOTSTRAP_TOKEN</code>{' '}
-              创建第一位管理员，之后所有内容都在这个账号的工作台中管理。
+              创建第一位管理员。
             </p>
           </header>
           <FormFeedback error={error} notice={notice} />
@@ -181,7 +181,6 @@ export default function LoginForm({
           <header className="login-form-head">
             <p className="login-kicker">管理后台</p>
             <h2 className="login-title">登录 Lumiaki</h2>
-            <p className="login-description">使用管理员、编辑或只读账号进入工作台。</p>
           </header>
           <FormFeedback error={error} notice={notice} />
           <Field htmlFor="login-email" label="邮箱">

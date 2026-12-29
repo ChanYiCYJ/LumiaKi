@@ -125,8 +125,9 @@ function isGifAsset(asset: MediaAsset): boolean {
 
 /**
  * Shared media library surface used by the admin media center (mode="manage")
- * and the global media picker dialog (mode="pick"). Layout: top search/upload,
- * left kind/category filters, center thumbnail grid, right detail/edit.
+ * and the global media picker dialog (mode="pick"). Manage mode keeps the
+ * aside filters, grid and sticky detail sidebar; pick mode is a single column
+ * with a toolbar, grid and confirm footer.
  */
 export default function MediaBrowser({
   mode,
@@ -178,7 +179,6 @@ export default function MediaBrowser({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [detail, setDetail] = useState<MediaAsset | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
 
   const [selected, setSelected] = useState<MediaAsset[]>(() => {
     if (mode !== 'pick' || !initialSelectedIds?.length) return [];
@@ -324,7 +324,6 @@ export default function MediaBrowser({
       setActiveId(null);
       setDetail(null);
       setDetailError(null);
-      setMobileDetailOpen(false);
     }
     onAssetDeleted?.(id);
     void refreshAfterMutation();
@@ -398,8 +397,10 @@ export default function MediaBrowser({
   }, [mode, media, activeId]);
 
   function handleCardClick(asset: MediaAsset): void {
-    selectActive(asset);
-    if (mode !== 'pick') return;
+    if (mode === 'manage') {
+      selectActive(asset);
+      return;
+    }
     updateSelected((previous) => {
       if (multiple) {
         const exists = previous.some((item) => item.id === asset.id);
@@ -444,7 +445,7 @@ export default function MediaBrowser({
     setFiltersState(nextFilters);
     await loadMedia(nextFilters);
     const assetFromList = mediaRef.current.find((item) => item.id === asset.id) ?? asset;
-    selectActive(assetFromList);
+    if (mode === 'manage') selectActive(assetFromList);
     if (mode === 'pick') {
       updateSelected((previous) => {
         if (multiple) {
@@ -686,6 +687,46 @@ export default function MediaBrowser({
         ? '使用此素材'
         : '选择素材');
 
+  const filterControls = (
+    <>
+      {effectiveAllowedKinds.length > 1 ? (
+        <select
+          aria-label="按类型筛选"
+          className="admin-input"
+          onChange={(event) => {
+            const value = event.target.value;
+            const kind: KindFilter = value === 'all' || isMediaKind(value) ? value : 'all';
+            applyFilters({ ...filtersRef.current, kind });
+          }}
+          value={filters.kind}
+        >
+          <option value="all">全部类型</option>
+          {effectiveAllowedKinds.map((kind) => (
+            <option key={kind} value={kind}>
+              {MEDIA_KIND_LABELS[kind]}（{facets.counts[kind] ?? 0}）
+            </option>
+          ))}
+        </select>
+      ) : null}
+      <select
+        aria-label="按分类筛选"
+        className="admin-input"
+        onChange={(event) => {
+          const value = event.target.value;
+          applyFilters({ ...filtersRef.current, category: value || 'all' });
+        }}
+        value={filters.category}
+      >
+        <option value="all">全部分类</option>
+        {categoryFilters.map((category) => (
+          <option key={category.name} value={category.name}>
+            {category.label}（{category.count}）
+          </option>
+        ))}
+      </select>
+    </>
+  );
+
   return (
     <div
       className={`media-browser media-browser--${mode}`}
@@ -704,13 +745,16 @@ export default function MediaBrowser({
             className="admin-input"
             maxLength={200}
             onChange={(event) => handleQueryChange(event.target.value)}
-            placeholder="搜索文件名或描述…"
+            placeholder="搜索素材"
             type="search"
             value={queryInput}
           />
         </div>
+        {mode === 'pick' ? (
+          <div className="media-browser__filters">{filterControls}</div>
+        ) : null}
         <span aria-live="polite" className="media-browser__top-meta">
-          {loading ? '加载中…' : `${total} 个素材`}
+          {loading ? '加载中…' : `${total} 项`}
         </span>
         {hasActiveFilters ? (
           <button
@@ -749,115 +793,84 @@ export default function MediaBrowser({
         ) : null}
       </div>
 
-      <div className="media-browser__mobile-filters">
-        {effectiveAllowedKinds.length > 1 ? (
-          <select
-            aria-label="按类型筛选"
-            className="admin-input"
-            onChange={(event) => {
-              const value = event.target.value;
-              const kind: KindFilter = value === 'all' || isMediaKind(value) ? value : 'all';
-              applyFilters({ ...filtersRef.current, kind });
-            }}
-            value={filters.kind}
-          >
-            <option value="all">全部类型</option>
-            {effectiveAllowedKinds.map((kind) => (
-              <option key={kind} value={kind}>
-                {MEDIA_KIND_LABELS[kind]}（{facets.counts[kind] ?? 0}）
-              </option>
-            ))}
-          </select>
-        ) : null}
-        <select
-          aria-label="按分类筛选"
-          className="admin-input"
-          onChange={(event) => {
-            const value = event.target.value;
-            applyFilters({ ...filtersRef.current, category: value || 'all' });
-          }}
-          value={filters.category}
-        >
-          <option value="all">全部分类</option>
-          {categoryFilters.map((category) => (
-            <option key={category.name} value={category.name}>
-              {category.label}（{category.count}）
-            </option>
-          ))}
-        </select>
-      </div>
+      {mode === 'manage' ? (
+        <div className="media-browser__filters">{filterControls}</div>
+      ) : null}
 
       <div className="media-browser__body">
-        <aside aria-label="媒体筛选" className="media-browser__aside">
-          {effectiveAllowedKinds.length > 1 ? (
-            <div className="media-aside-section">
-              <p className="media-aside-title">素材类型</p>
-              <div className="media-aside-list">
-                <button
-                  aria-pressed={filters.kind === 'all'}
-                  className={`media-aside-item${filters.kind === 'all' ? ' is-active' : ''}`}
-                  onClick={() => applyFilters({ ...filtersRef.current, kind: 'all' })}
-                  type="button"
-                >
-                  <span aria-hidden="true" className="media-aside-icon">
-                    <AdminIcon name="files" size={15} />
-                  </span>
-                  <span className="media-aside-label">全部</span>
-                  <span className="media-aside-count">{facets.total}</span>
-                </button>
-                {effectiveAllowedKinds.map((kind) => (
+        {mode === 'manage' ? (
+          <aside aria-label="媒体筛选" className="media-browser__aside">
+            {effectiveAllowedKinds.length > 1 ? (
+              <div className="media-aside-section">
+                <p className="media-aside-title">类型</p>
+                <div className="media-aside-list">
                   <button
-                    aria-pressed={filters.kind === kind}
-                    className={`media-aside-item${filters.kind === kind ? ' is-active' : ''}`}
-                    key={kind}
-                    onClick={() => applyFilters({ ...filtersRef.current, kind })}
+                    aria-pressed={filters.kind === 'all'}
+                    className={`media-aside-item${filters.kind === 'all' ? ' is-active' : ''}`}
+                    onClick={() => applyFilters({ ...filtersRef.current, kind: 'all' })}
                     type="button"
                   >
                     <span aria-hidden="true" className="media-aside-icon">
-                      <AdminIcon name={kindIcon(kind)} size={15} />
+                      <AdminIcon name="files" size={15} />
                     </span>
-                    <span className="media-aside-label">{MEDIA_KIND_LABELS[kind]}</span>
-                    <span className="media-aside-count">{facets.counts[kind] ?? 0}</span>
+                    <span className="media-aside-label">全部</span>
+                    <span className="media-aside-count">{facets.total}</span>
+                  </button>
+                  {effectiveAllowedKinds.map((kind) => (
+                    <button
+                      aria-pressed={filters.kind === kind}
+                      className={`media-aside-item${filters.kind === kind ? ' is-active' : ''}`}
+                      key={kind}
+                      onClick={() => applyFilters({ ...filtersRef.current, kind })}
+                      type="button"
+                    >
+                      <span aria-hidden="true" className="media-aside-icon">
+                        <AdminIcon name={kindIcon(kind)} size={15} />
+                      </span>
+                      <span className="media-aside-label">{MEDIA_KIND_LABELS[kind]}</span>
+                      <span className="media-aside-count">{facets.counts[kind] ?? 0}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="media-aside-section">
+              <p className="media-aside-title">分类</p>
+              <div className="media-aside-list">
+                <button
+                  aria-pressed={filters.category === 'all'}
+                  className={`media-aside-item${filters.category === 'all' ? ' is-active' : ''}`}
+                  onClick={() => applyFilters({ ...filtersRef.current, category: 'all' })}
+                  type="button"
+                >
+                  <span className="media-aside-label">全部分类</span>
+                </button>
+                {categoryFilters.map((category) => (
+                  <button
+                    aria-pressed={filters.category === category.name}
+                    className={`media-aside-item${
+                      filters.category === category.name ? ' is-active' : ''
+                    }`}
+                    key={category.name}
+                    onClick={() =>
+                      applyFilters({
+                        ...filtersRef.current,
+                        category:
+                          filtersRef.current.category === category.name ? 'all' : category.name,
+                      })
+                    }
+                    title={category.label}
+                    type="button"
+                  >
+                    <span className="media-aside-label">{category.label}</span>
+                    <span className="media-aside-count">{category.count}</span>
                   </button>
                 ))}
               </div>
             </div>
-          ) : null}
-
-          <div className="media-aside-section">
-            <p className="media-aside-title">分类</p>
-            <div className="media-aside-list">
-              <button
-                aria-pressed={filters.category === 'all'}
-                className={`media-aside-item${filters.category === 'all' ? ' is-active' : ''}`}
-                onClick={() => applyFilters({ ...filtersRef.current, category: 'all' })}
-                type="button"
-              >
-                <span className="media-aside-label">全部分类</span>
-              </button>
-              {categoryFilters.map((category) => (
-                <button
-                  aria-pressed={filters.category === category.name}
-                  className={`media-aside-item${
-                    filters.category === category.name ? ' is-active' : ''
-                  }`}
-                  key={category.name}
-                  onClick={() =>
-                    applyFilters({
-                      ...filtersRef.current,
-                      category: filtersRef.current.category === category.name ? 'all' : category.name,
-                    })
-                  }
-                  title={category.label}
-                  type="button"
-                >
-                  <span className="media-aside-label">{category.label}</span>
-                  <span className="media-aside-count">{category.count}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </aside>
+          </aside>
+        ) : null}
 
         <section aria-label="媒体列表" className="media-browser__main">
           {notice ? (
@@ -887,20 +900,20 @@ export default function MediaBrowser({
                   task.status === 'processing';
                 const statusLabel =
                   task.status === 'queued'
-                    ? '等待上传'
+                    ? '等待'
                     : task.status === 'preparing'
-                      ? '正在生成预览…'
+                      ? '处理中'
                       : task.status === 'uploading'
-                        ? `${task.progress ?? 0}%`
+                        ? '上传中'
                         : task.status === 'processing'
-                          ? '正在处理…'
+                          ? '处理中'
                           : task.status === 'done'
                             ? task.deduplicated
-                              ? '已存在，已复用'
-                              : '上传完成'
+                              ? '已存在'
+                              : '完成'
                             : task.status === 'canceled'
                               ? '已取消'
-                              : '上传失败';
+                              : '失败';
                 return (
                   <div
                     className={`media-upload${task.status === 'error' ? ' is-error' : ''}${
@@ -1022,14 +1035,14 @@ export default function MediaBrowser({
                 <AdminIcon name={hasActiveFilters ? 'search' : kindIcon(defaultKindFilter === 'all' ? 'image' : defaultKindFilter)} size={20} />
               </span>
               <p className="media-state__title">
-                {hasActiveFilters ? '没有匹配的素材' : '媒体库还是空的'}
+                {hasActiveFilters ? '没有匹配结果' : '暂无素材'}
               </p>
               <p className="media-state__desc">
                 {hasActiveFilters
-                  ? '试试其他关键词、类型或分类，或清除当前筛选。'
+                  ? '调整搜索或筛选条件后重试。'
                   : canWrite
-                    ? '上传图片、视频、音频、PDF 或 Markdown（支持拖放，也可一次选择多个文件）。'
-                    : '当前账号为只读角色，暂无可用素材。'}
+                    ? '上传或拖放文件到此处。'
+                    : '当前账号只读。'}
               </p>
               <div className="media-state__actions">
                 {hasActiveFilters ? (
@@ -1044,7 +1057,7 @@ export default function MediaBrowser({
                     type="button"
                   >
                     <AdminIcon name="upload" size={13} />
-                    上传文件
+                    上传
                   </button>
                 ) : null}
               </div>
@@ -1120,54 +1133,37 @@ export default function MediaBrowser({
           )}
         </section>
 
-        {mode === 'pick' && mobileDetailOpen ? (
-          <button
-            aria-label="关闭详情"
-            className="media-browser__detail-scrim"
-            onClick={() => setMobileDetailOpen(false)}
-            type="button"
-          />
+        {mode === 'manage' ? (
+          <aside aria-label="素材详情" className="media-browser__detail">
+            {activeAsset ? (
+              <MediaDetailPanel
+                asset={activeAsset}
+                canWrite={canWrite}
+                categoryOptions={categoryOptions}
+                csrfToken={csrfToken}
+                detailError={detailError}
+                key={activeAsset.id}
+                onDeleted={handleAssetDeleted}
+                onNotify={showNotice}
+                onUpdated={handleAssetUpdated}
+              />
+            ) : (
+              <div className="media-detail-empty">
+                <span aria-hidden="true" className="media-detail-empty__icon">
+                  <AdminIcon name="image" size={18} />
+                </span>
+                <p className="media-detail-empty__title">选择素材查看详情</p>
+              </div>
+            )}
+          </aside>
         ) : null}
-        <aside
-          aria-label="素材详情"
-          className={`media-browser__detail${
-            mode === 'pick' && mobileDetailOpen ? ' is-mobile-open' : ''
-          }`}
-        >
-          {activeAsset ? (
-            <MediaDetailPanel
-              asset={activeAsset}
-              canWrite={canWrite}
-              categoryOptions={categoryOptions}
-              compact={mode === 'pick'}
-              csrfToken={csrfToken}
-              detailError={detailError}
-              key={activeAsset.id}
-              onCloseMobile={
-                mode === 'pick' ? () => setMobileDetailOpen(false) : undefined
-              }
-              onDeleted={handleAssetDeleted}
-              onNotify={showNotice}
-              onUpdated={handleAssetUpdated}
-            />
-          ) : (
-            <div className="media-detail-empty">
-              <span aria-hidden="true" className="media-detail-empty__icon">
-                <AdminIcon name="image" size={18} />
-              </span>
-              <p className="media-detail-empty__title">选择一项查看详情</p>
-              <p className="media-detail-empty__desc">可预览素材、编辑信息或替换文件。</p>
-            </div>
-          )}
-        </aside>
       </div>
 
       {dragging && canWrite ? (
         <div aria-hidden="true" className="media-drop-overlay">
           <span className="media-drop-overlay__card">
             <AdminIcon name="upload" size={22} />
-            <strong>松开以上传到媒体库</strong>
-            <span>支持图片、视频、音频、PDF 与 Markdown</span>
+            <strong>松开上传</strong>
           </span>
         </div>
       ) : null}
@@ -1179,19 +1175,9 @@ export default function MediaBrowser({
               {multiple
                 ? `已选 ${selected.length} 项`
                 : selected[0]
-                  ? `已选：${selected[0].filename}`
-                  : '尚未选择素材'}
+                  ? selected[0].filename
+                  : '未选择'}
             </span>
-            {activeAsset ? (
-              <button
-                className="admin-btn admin-btn--ghost admin-btn--sm media-browser__detail-toggle"
-                onClick={() => setMobileDetailOpen((open) => !open)}
-                type="button"
-              >
-                <AdminIcon name="eye" size={13} />
-                查看详情
-              </button>
-            ) : null}
           </div>
           <div className="media-browser__footer-actions">
             <button className="admin-btn" onClick={() => onCancel?.()} type="button">

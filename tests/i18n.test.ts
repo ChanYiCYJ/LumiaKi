@@ -26,6 +26,12 @@ import {
 } from '@/server/services/public-site-config';
 import { AdminSiteSettingsService } from '@/server/services/site-settings-service';
 import { siteSettingsUpdateSchema } from '@/server/validation/settings';
+import {
+  assertLocaleWriteAllowed,
+  requireMultilingual,
+  resolvePublicLocale,
+} from '@/server/services/multilingual';
+import { enqueueAutoPostTranslations } from '@/server/services/translation-job-service';
 import { TestD1 } from './helpers/sqlite-d1';
 
 function asD1(db: TestD1): D1Database {
@@ -170,7 +176,7 @@ describe('per-locale public site configuration', () => {
     ],
   };
 
-  it('uses built-in locale defaults and fallback site name for non-default locales', () => {
+  it('inherits customized global navigation/focus and localizes their links for other locales', () => {
     const config = buildPublicSiteConfig(stored, 'en');
     expect(config.locale).toBe('en');
     expect(config.name).toBe('Acme Notes Blog');
@@ -180,19 +186,28 @@ describe('per-locale public site configuration', () => {
     expect(config.bio).toBe(LOCALIZED_SITE_DEFAULTS.en.bio);
     expect(config.tagline).toBe(LOCALIZED_SITE_DEFAULTS.en.tagline);
     expect(config.footerNote).toBe(LOCALIZED_SITE_DEFAULTS.en.footerNote);
+    // Custom pages added to the default navigation must stay reachable on the
+    // localized homepage instead of silently falling back to built-in links.
     expect(config.navigation).toEqual([
-      { label: 'Home', href: '/en' },
-      { label: 'Articles', href: '/en/articles' },
-      { label: 'Categories', href: '/en/categories' },
-      { label: 'Tags', href: '/en/tags' },
-      { label: 'About', href: '/en/about' },
+      { label: '首页', href: '/en' },
+      { label: '关于', href: '/en/about' },
     ]);
-    expect(config.focus).toEqual(
-      LOCALIZED_SITE_DEFAULTS.en.focus.map((label) => ({ label })),
-    );
+    expect(config.focus).toEqual([{ label: 'AI 工程' }]);
     expect(config.socialLinks.find((link) => link.label === 'RSS')?.href).toBe('/en/rss.xml');
     expect(config.socialLinks.find((link) => link.label === 'GitHub')?.href).toBe(
       'https://github.com/acme',
+    );
+
+    // Built-in localized copy is only used when no global list exists.
+    const builtIn = buildPublicSiteConfig({ siteName: 'Acme Notes Blog' }, 'en');
+    expect(builtIn.navigation).toEqual(
+      LOCALIZED_SITE_DEFAULTS.en.navigation.map((item) => ({
+        label: item.label,
+        href: localizePath(item.href, 'en'),
+      })),
+    );
+    expect(builtIn.focus).toEqual(
+      LOCALIZED_SITE_DEFAULTS.en.focus.map((label) => ({ label })),
     );
   });
 
@@ -233,6 +248,7 @@ describe('per-locale public site configuration', () => {
           siteName: 'アクメ',
           description: '',
           navigation: [],
+          focus: [],
         },
       },
     };
@@ -264,6 +280,13 @@ describe('per-locale public site configuration', () => {
     expect(jaConfig.focus).toEqual(
       LOCALIZED_SITE_DEFAULTS.ja.focus.map((label) => ({ label })),
     );
+  });
+
+  it('exposes multilingualEnabled with a true default and false only when disabled', () => {
+    expect(buildPublicSiteConfig({}).multilingualEnabled).toBe(true);
+    expect(buildPublicSiteConfig({ multilingualEnabled: true }).multilingualEnabled).toBe(true);
+    expect(buildPublicSiteConfig({ multilingualEnabled: false }).multilingualEnabled).toBe(false);
+    expect(buildPublicSiteConfig({ multilingualEnabled: 'no' }).multilingualEnabled).toBe(true);
   });
 
   it('falls back to the env-derived static defaults for the default locale', () => {
@@ -344,6 +367,10 @@ describe('locale settings validation and persistence', () => {
         localeSettings: { en: { navigation: [{ label: 'Bad', href: 'javascript:alert(1)' }] } },
       }).success,
     ).toBe(false);
+    const toggle = siteSettingsUpdateSchema.safeParse({ multilingualEnabled: false });
+    expect(toggle.success).toBe(true);
+    if (toggle.success) expect(toggle.data.multilingualEnabled).toBe(false);
+    expect(siteSettingsUpdateSchema.safeParse({ multilingualEnabled: 'off' }).success).toBe(false);
   });
 
   it('merges partial localeSettings updates and normalizes stored values', async () => {
@@ -419,5 +446,32 @@ describe('locale settings validation and persistence', () => {
     expect(publicConfig.tagline).toBe('EN tagline');
     expect(publicConfig.navigation).toEqual([{ label: 'Home', href: '/en' }]);
     expect(publicConfig.focus).toEqual([{ label: 'Systems', icon: 'brain' }]);
+
+    // Turning multilingual off keeps stored copy but serves only the default
+    // locale and rejects translation writes until re-enabled.
+    const disabled = await service.save({ multilingualEnabled: false }, 'user-1');
+    expect(disabled.multilingualEnabled).toBe(false);
+    expect((await service.get()).settings.multilingualEnabled).toBe(false);
+    const env = { DB: asD1(db) };
+    expect((await getPublicSiteConfig(env)).multilingualEnabled).toBe(false);
+    expect(await resolvePublicLocale(env, 'en')).toBe('zh-CN');
+    expect(await resolvePublicLocale(env, null)).toBe('zh-CN');
+    await expect(assertLocaleWriteAllowed(env, 'en')).rejects.toMatchObject({
+      code: 'MULTILINGUAL_DISABLED',
+    });
+    await expect(assertLocaleWriteAllowed(env, 'zh-CN')).resolves.toBeUndefined();
+    await expect(requireMultilingual(env)).rejects.toMatchObject({
+      code: 'MULTILINGUAL_DISABLED',
+    });
+    expect(
+      await enqueueAutoPostTranslations(env as unknown as Cloudflare.Env, 'missing', null),
+    ).toEqual([]);
+
+    const reenabled = await service.save({ multilingualEnabled: true }, 'user-1');
+    expect(reenabled.multilingualEnabled).toBe(true);
+    expect(await resolvePublicLocale(env, 'en')).toBe('en');
+    await expect(requireMultilingual(env)).resolves.toBeUndefined();
+    // Stored translations survived the disabled period.
+    expect(reenabled.localeSettings.en.description).toBe('EN description');
   });
 });

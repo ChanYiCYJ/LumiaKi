@@ -61,6 +61,8 @@ const ADMIN_PERMISSIONS: readonly ToolPermission[] = [
   'site:write',
   'plugins:read',
   'plugins:manage',
+  'providers:manage',
+  'admin:manage',
   'approvals:decide',
   'web:search',
 ];

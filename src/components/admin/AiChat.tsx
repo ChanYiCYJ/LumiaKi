@@ -17,7 +17,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
   type DragEvent,
   type SubmitEvent,
   type KeyboardEvent,
@@ -27,6 +26,12 @@ import {
 import type { AgentEvent } from '@/ai/types/events';
 import { ApiClientError, apiJson, consumeSse } from '@/lib/sse-client';
 import { uploadMediaAsset } from '@/lib/media-client';
+import type { MediaAsset } from '@/lib/media';
+import MediaPickerModal from '@/components/media/MediaPickerModal';
+import {
+  isAllowedAiAttachment,
+  MARKDOWN_ATTACHMENT_FILE,
+} from '@/lib/ai-attachments';
 import AiUtilityPanels from './ai/AiUtilityPanels';
 import ConversationSidebar from './ConversationSidebar';
 import { AI_EVENTS } from './ai/ai-events';
@@ -128,51 +133,32 @@ interface AiChatProps {
   isAdmin?: boolean;
   embedded?: boolean;
   embeddedToolbarActions?: ReactNode;
+  hideToolbar?: boolean;
+  /** Bind this chat to one Studio page. The server enforces the same scope. */
+  scopePageId?: string;
+  hideUtilities?: boolean;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  onToolResult?: (result: { toolName: string; isError: boolean }) => void;
 }
 
 const MAX_ATTACHMENTS = 6;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-const ALLOWED_UPLOAD_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/gif',
-  'image/avif',
-  'application/pdf',
-]);
-const MARKDOWN_FILE = /\.(md|markdown)$/i;
-const MARKDOWN_BROWSER_TYPES = new Set([
-  '',
-  'text/markdown',
-  'text/x-markdown',
-  'text/plain',
-  'application/octet-stream',
-]);
-const UPLOAD_ACCEPT = [
-  '.md',
-  '.markdown',
-  'text/markdown',
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/gif',
-  'image/avif',
-  'application/pdf',
-].join(',');
-
 function baseMime(mimeType: string): string {
   return mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
 }
 
 function isAllowedUpload(file: File): boolean {
-  const type = baseMime(file.type);
-  if (ALLOWED_UPLOAD_TYPES.has(type)) return true;
-  return MARKDOWN_FILE.test(file.name) && MARKDOWN_BROWSER_TYPES.has(type);
+  return isAllowedAiAttachment(file.name, file.type);
 }
 
 function isMarkdownAttachment(attachment: Pick<ChatAttachment, 'filename' | 'mimeType'>): boolean {
   const type = baseMime(attachment.mimeType);
-  return type === 'text/markdown' || type === 'text/x-markdown' || MARKDOWN_FILE.test(attachment.filename);
+  return (
+    type === 'text/markdown' ||
+    type === 'text/x-markdown' ||
+    MARKDOWN_ATTACHMENT_FILE.test(attachment.filename)
+  );
 }
 
 function messageOf(error: unknown): string {
@@ -210,6 +196,12 @@ export default function AiChat({
   isAdmin = false,
   embedded = false,
   embeddedToolbarActions,
+  hideToolbar = false,
+  scopePageId,
+  hideUtilities = false,
+  emptyTitle = '有什么可以帮你？',
+  emptyDescription = '用自然语言管理文章、页面、媒体与站点设置。',
+  onToolResult,
 }: AiChatProps) {
   const [conversationId, setConversationId] = useState<string | null>(initialConversationId ?? null);
   const conversationIdRef = useRef<string | null>(initialConversationId ?? null);
@@ -219,6 +211,7 @@ export default function AiChat({
   const [permission] = useState<Permission>(canWrite ? 'write' : 'read');
   const [input, setInput] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [uploading, setUploading] = useState(0);
   const [dragActive, setDragActive] = useState(false);
   const [streaming, setStreaming] = useState(false);
@@ -246,7 +239,6 @@ export default function AiChat({
   const loadSeqRef = useRef(0);
   const endRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const updateLiveTools = useCallback((updater: (current: ToolTrace[]) => ToolTrace[]) => {
     const next = updater(liveToolsRef.current);
@@ -442,6 +434,7 @@ export default function AiChat({
               : {}),
             ...(activeConversationId ? { conversationId: activeConversationId } : {}),
             ...(options.approvalId ? { approvalId: options.approvalId } : {}),
+            ...(scopePageId ? { scopePageId } : {}),
             mode: 'auto',
             permission,
             providerId: selectedModel.providerId,
@@ -534,6 +527,10 @@ export default function AiChat({
                       : item,
                   ),
                 );
+                onToolResult?.({
+                  toolName: event.payload.toolName,
+                  isError: event.payload.isError,
+                });
                 break;
               }
               case 'approval_required': {
@@ -625,6 +622,8 @@ export default function AiChat({
       refreshApprovals,
       selectedModel,
       setConversationParam,
+      scopePageId,
+      onToolResult,
       updateLiveTools,
     ],
   );
@@ -678,18 +677,46 @@ export default function AiChat({
     [canWrite, csrfToken, pendingAttachments.length, streaming, uploading],
   );
 
-  const openFilePicker = useCallback(() => {
+  const openMediaPicker = useCallback(() => {
     if (!canWrite || streaming || loading || uploading > 0) return;
-    fileInputRef.current?.click();
-  }, [canWrite, loading, streaming, uploading]);
+    if (pendingAttachments.length >= MAX_ATTACHMENTS) {
+      setError(`每条消息最多附加 ${MAX_ATTACHMENTS} 个文件。`);
+      return;
+    }
+    setMediaPickerOpen(true);
+  }, [canWrite, loading, pendingAttachments.length, streaming, uploading]);
 
-  const handleFileInput = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(event.currentTarget.files ?? []);
-      event.currentTarget.value = '';
-      if (files.length > 0) void uploadFiles(files);
+  const handleMediaConfirm = useCallback(
+    (assets: MediaAsset[]) => {
+      setMediaPickerOpen(false);
+      const accepted = assets.filter((asset) =>
+        isAllowedAiAttachment(asset.filename, asset.mimeType),
+      );
+      if (accepted.length !== assets.length) {
+        setError('聊天附件仅支持 PNG、JPEG、WebP、GIF、AVIF 图片、PDF 与 Markdown。');
+      } else {
+        setError(null);
+      }
+      const uniqueAccepted = accepted.filter(
+        (asset) => !pendingAttachments.some((item) => item.id === asset.id),
+      );
+      const room = Math.max(0, MAX_ATTACHMENTS - pendingAttachments.length);
+      if (uniqueAccepted.length > room) {
+        setError(`每条消息最多附加 ${MAX_ATTACHMENTS} 个文件。`);
+      }
+      const queue = uniqueAccepted.slice(0, room);
+      if (queue.length === 0) return;
+      setPendingAttachments((current) => {
+        const next = [...current];
+        for (const asset of queue) {
+          if (next.length >= MAX_ATTACHMENTS) break;
+          if (next.some((item) => item.id === asset.id)) continue;
+          next.push(asset);
+        }
+        return next;
+      });
     },
-    [uploadFiles],
+    [pendingAttachments.length],
   );
 
   const handleSend = useCallback(
@@ -970,12 +997,16 @@ export default function AiChat({
       )}
       <main className="ai-main">
         {embedded ? (
-          <div className="ai-embedded-toolbar">
-            {embeddedToolbarActions && (
-              <div className="ai-embedded-actions">{embeddedToolbarActions}</div>
-            )}
-            <AiUtilityPanels canWrite={canWrite} csrfToken={csrfToken} isAdmin={isAdmin} />
-          </div>
+          hideToolbar ? null : (
+            <div className="ai-embedded-toolbar">
+              {embeddedToolbarActions && (
+                <div className="ai-embedded-actions">{embeddedToolbarActions}</div>
+              )}
+              {!hideUtilities && (
+                <AiUtilityPanels canWrite={canWrite} csrfToken={csrfToken} isAdmin={isAdmin} />
+              )}
+            </div>
+          )
         ) : (
           <header className="ai-workspace-head">
             <div className="ai-workspace-head-start">
@@ -1003,7 +1034,9 @@ export default function AiChat({
                 <span>新对话</span>
               </button>
             </div>
-            <AiUtilityPanels canWrite={canWrite} csrfToken={csrfToken} isAdmin={isAdmin} />
+            {!hideUtilities && (
+              <AiUtilityPanels canWrite={canWrite} csrfToken={csrfToken} isAdmin={isAdmin} />
+            )}
           </header>
         )}
         <div className="ai-thread admin-scroll-thin">
@@ -1013,10 +1046,13 @@ export default function AiChat({
                 <LoaderCircle aria-hidden="true" className="ai-spin" size={16} />
                 正在加载…
               </div>
-            ) : messages.length === 0 && !streamText && !streaming ? (
+            ) : messages.length === 0 &&
+              !streamText &&
+              !streaming &&
+              (emptyTitle || emptyDescription || notice || error) ? (
               <div className="ai-empty">
-                <h2>有什么可以帮你？</h2>
-                <p>用自然语言管理文章、页面、媒体与站点设置。</p>
+                <h2>{emptyTitle}</h2>
+                <p>{emptyDescription}</p>
                 {feedback}
               </div>
             ) : (
@@ -1177,20 +1213,6 @@ export default function AiChat({
               onDrop={handleDrop}
               onSubmit={handleSend}
             >
-              <input
-                accept={UPLOAD_ACCEPT}
-                aria-hidden="true"
-                className="ai-file-input"
-                disabled={!canWrite || streaming || loading || uploading > 0}
-                multiple
-                onChange={handleFileInput}
-                ref={fileInputRef}
-                tabIndex={-1}
-                type="file"
-              />
-              <span aria-hidden="true" className="ai-composer-slash">
-                /
-              </span>
               <textarea
                 aria-label="给 Lumiaki AI 发送消息"
                 className="ai-composer-input"
@@ -1211,11 +1233,12 @@ export default function AiChat({
                 value={input}
               />
               <button
+                aria-haspopup="dialog"
                 aria-label="添加附件"
                 className="ai-attach-button"
                 disabled={!canWrite || streaming || loading || uploading > 0}
-                onClick={openFilePicker}
-                title={canWrite ? '添加图片、PDF 或 Markdown 文件' : '只读账号不能上传附件'}
+                onClick={openMediaPicker}
+                title={canWrite ? '从媒体库选择或上传图片、PDF 或 Markdown' : '只读账号不能添加附件'}
                 type="button"
               >
                 {uploading > 0 ? (
@@ -1274,6 +1297,17 @@ export default function AiChat({
           </div>
         </div>
       </main>
+
+      <MediaPickerModal
+        accept={['image', 'document']}
+        canWrite={canWrite}
+        csrfToken={csrfToken}
+        multiple
+        onClose={() => setMediaPickerOpen(false)}
+        onConfirm={handleMediaConfirm}
+        open={mediaPickerOpen}
+        title="选择聊天附件"
+      />
 
     </div>
   );

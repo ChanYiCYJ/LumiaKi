@@ -9,6 +9,7 @@ import type { ArticleDetail } from '@/lib/content/types';
 import { DEFAULT_LOCALE, isLocale, type Locale } from '@/i18n/config';
 import {
   getPublishedPostByGroupAndLocale,
+  getPublishedPostById,
   getPublishedPostBySlug,
   getPublishedPostBySlugAnyLocale,
   getPublishedTranslationsForPost,
@@ -38,6 +39,7 @@ export function articleDetailFromRow(row: PublishedPostRow, slug: string): Artic
     readingMinutes: Math.max(summary.readingMinutes, estimateReadingMinutes(plainText)),
     content: parsed,
     toc: buildToc(parsed),
+    commentsEnabled: row.comments_enabled !== 0 && row.comments_enabled !== false,
     aiTranslation: parseAiTranslation(row.ai_translation_json),
   };
 }
@@ -104,12 +106,25 @@ export async function resolvePublishedArticle(
     };
   }
 
-  const contentLocale = isLocale(source.locale) ? source.locale : DEFAULT_LOCALE;
+  // Prefer the original post over any other locale when no fresh requested
+  // translation exists, so every language view falls back to the same source.
+  const origin = source.id === groupId ? source : await getPublishedPostById(db, groupId, now);
+  const fallbackRow = origin ?? source;
+  const contentLocale = isLocale(fallbackRow.locale) ? fallbackRow.locale : DEFAULT_LOCALE;
+  if (fallbackRow.id !== source.id && fallbackRow.slug !== slug) {
+    return {
+      article: articleDetailFromRow(fallbackRow, slug),
+      contentLocale,
+      fallback: contentLocale !== locale,
+      redirectSlug: fallbackRow.slug,
+      translations: await safePublishedTranslations(db, fallbackRow.id, now),
+    };
+  }
   return {
-    article: articleDetailFromRow(source, slug),
+    article: articleDetailFromRow(fallbackRow, slug),
     contentLocale,
-    fallback: true,
+    fallback: contentLocale !== locale,
     redirectSlug: null,
-    translations: await safePublishedTranslations(db, source.id, now),
+    translations: await safePublishedTranslations(db, fallbackRow.id, now),
   };
 }

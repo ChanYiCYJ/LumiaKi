@@ -20,6 +20,10 @@ const PANELS: Array<{
   { id: 'providers', label: '模型', title: '模型配置', icon: Plug },
 ];
 
+// The Pilot toolbar intentionally exposes only model configuration. The other
+// panels remain available through their existing ?panel= deep links.
+const TOOLBAR_PANELS = PANELS.filter((item) => item.id === 'providers');
+
 interface DraftView {
   id: string;
   kind: 'article' | 'page' | 'site-config' | 'document-edit';
@@ -149,7 +153,7 @@ function DraftsPanel({ csrfToken, canWrite }: { csrfToken: string; canWrite: boo
   return (
     <div className="ai-panel-content">
       <div className="ai-panel-toolbar">
-        <p>由 AI 生成的草稿。应用后才会创建文章或页面。</p>
+        <p>应用后写入文章或页面。</p>
         <button aria-label="刷新草稿" className="ai-panel-icon-button" onClick={() => void load()} type="button">
           <RefreshCw aria-hidden="true" size={14} />
         </button>
@@ -158,7 +162,7 @@ function DraftsPanel({ csrfToken, canWrite }: { csrfToken: string; canWrite: boo
       {loading ? (
         <PanelLoading />
       ) : items.length === 0 ? (
-        <p className="ai-panel-state">还没有草稿。直接在对话里让 AI 写一篇。</p>
+        <p className="ai-panel-state">暂无草稿</p>
       ) : (
         <ul className="ai-panel-list">
           {items.map((item) => (
@@ -262,7 +266,7 @@ function ApprovalsPanel({ csrfToken }: { csrfToken: string }) {
   return (
     <div className="ai-panel-content">
       <div className="ai-panel-toolbar">
-        <p>高风险操作需要你确认；批准后回到原对话继续执行。</p>
+        <p>批准后回到原对话继续执行。</p>
         <button aria-label="刷新审批" className="ai-panel-icon-button" onClick={() => void load()} type="button">
           <RefreshCw aria-hidden="true" size={14} />
         </button>
@@ -274,7 +278,7 @@ function ApprovalsPanel({ csrfToken }: { csrfToken: string }) {
         <>
           <h3 className="ai-panel-section-title">待确认 · {pending.length}</h3>
           {pending.length === 0 ? (
-            <p className="ai-panel-state">目前没有等待确认的操作。</p>
+        <p className="ai-panel-state">暂无待确认操作</p>
           ) : (
             <ul className="ai-panel-list">
               {pending.map((approval) => (
@@ -323,7 +327,7 @@ function ApprovalsPanel({ csrfToken }: { csrfToken: string }) {
 
           <h3 className="ai-panel-section-title">已批准 · {approved.length}</h3>
           {approved.length === 0 ? (
-            <p className="ai-panel-state">没有等待继续执行的操作。</p>
+        <p className="ai-panel-state">暂无已批准操作</p>
           ) : (
             <ul className="ai-panel-list">
               {approved.map((approval) => (
@@ -406,7 +410,7 @@ function PluginsPanel({
   return (
     <div className="ai-panel-content">
       <div className="ai-panel-toolbar">
-        <p>已注册能力包。启停会在下一次 AI 运行时生效。</p>
+        <p>启停在下次 AI 运行时生效。</p>
         <button aria-label="刷新插件" className="ai-panel-icon-button" onClick={() => void load()} type="button">
           <RefreshCw aria-hidden="true" size={14} />
         </button>
@@ -415,7 +419,7 @@ function PluginsPanel({
       {loading ? (
         <PanelLoading />
       ) : items.length === 0 ? (
-        <p className="ai-panel-state">没有可用插件。</p>
+        <p className="ai-panel-state">暂无插件</p>
       ) : (
         <ul className="ai-panel-list">
           {items.map((plugin) => (
@@ -537,8 +541,8 @@ export default function AiUtilityPanels({
 
   return (
     <div className="ai-utility-dock">
-      <div aria-label="AI 管理面板" className="ai-utility-buttons" role="toolbar">
-        {PANELS.map((item) => {
+      <div aria-label="模型配置" className="ai-utility-buttons" role="toolbar">
+        {TOOLBAR_PANELS.map((item) => {
           const Icon = item.icon;
           return (
             <button
@@ -551,6 +555,7 @@ export default function AiUtilityPanels({
               type="button"
             >
               <Icon aria-hidden="true" size={14} />
+              <span className="ai-utility-button-label">{item.label}</span>
             </button>
           );
         })}

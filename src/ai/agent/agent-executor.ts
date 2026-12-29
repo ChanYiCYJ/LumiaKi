@@ -50,6 +50,8 @@ export interface RunAgentRequest {
   requestId: string;
   postId?: string;
   pageId?: string;
+  scopePageId?: string;
+  extraSystemPrompt?: string;
   approvalId?: string;
   signal?: AbortSignal;
   /** Override for tests/embedding; normally loaded from the conversation. */
@@ -129,6 +131,9 @@ export class AgentExecutor {
       ...(request.history ? { history: request.history } : {}),
     });
 
+    const systemPrompt = request.extraSystemPrompt
+      ? `${prepared.systemPrompt}\n\n${request.extraSystemPrompt}`
+      : prepared.systemPrompt;
     return this.runtime.execute({
       runId: request.runId,
       ...(request.conversationId ? { conversationId: request.conversationId } : {}),
@@ -136,7 +141,7 @@ export class AgentExecutor {
       model: resolved.model,
       providerId: resolved.provider.id,
       providerName: resolved.provider.name,
-      systemPrompt: prepared.systemPrompt,
+      systemPrompt,
       history: prepared.history,
       userMessage: request.userMessage,
       permission: request.permission,
@@ -149,6 +154,7 @@ export class AgentExecutor {
         requestId: request.requestId,
         runId: request.runId,
         ...(request.conversationId ? { conversationId: request.conversationId } : {}),
+        ...(request.scopePageId ? { scopePageId: request.scopePageId } : {}),
         permission: request.permission,
         ...(request.approvalId ? { approvalId: request.approvalId } : {}),
         services: this.deps.services,

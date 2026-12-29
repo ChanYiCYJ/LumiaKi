@@ -11,6 +11,7 @@ import {
   agentListPostsQuerySchema,
   agentPostCreateSchema,
 } from '@/server/validation/agent';
+import { assertLocaleWriteAllowed } from '@/server/services/multilingual';
 
 export const GET: APIRoute = withAgentApi(
   { scope: 'content:read', rateLimit: { scope: 'agent:posts-read', limit: 120, windowSeconds: 60 } },
@@ -40,6 +41,7 @@ export const POST: APIRoute = withAgentApi(
   },
   async ({ context, actor, env }) => {
     const input = await parseAgentJsonBody(context.request, agentPostCreateSchema);
+    await assertLocaleWriteAllowed(env, input.locale);
     const { document, warnings } = await documentFromAgentInput(
       getDocumentCodec(),
       {
@@ -53,6 +55,7 @@ export const POST: APIRoute = withAgentApi(
     const created = await service.createPostDraft({
       title: input.title,
       ...(input.slug ? { slug: input.slug } : {}),
+      ...(input.locale ? { locale: input.locale } : {}),
       document,
       metadata: input.metadata ?? {},
       actorId: actor.user.id,
@@ -70,6 +73,7 @@ export const POST: APIRoute = withAgentApi(
         version: post.version,
         title: post.title,
         tokenId: actor.tokenId,
+        locale: post.locale ?? 'zh-CN',
         warnings: warnings.length,
       },
     });

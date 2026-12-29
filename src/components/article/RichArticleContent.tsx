@@ -38,6 +38,7 @@ import { type ComponentType, type ReactNode, useCallback } from 'react';
 
 import { BlogWhiteboardNode } from './WhiteboardAdapter';
 import { LumiaAudioNode } from '@/modules/editor/nodes/lumia-audio';
+import { useDocumentTheme } from '@/lib/use-document-theme';
 
 type ColorScheme = 'light' | 'dark';
 type Variant = 'article' | 'note' | 'comment' | 'chat';
@@ -148,6 +149,11 @@ interface ArticleContentProps {
   variant?: Variant;
   nested?: boolean;
   className?: string;
+  /**
+   * Public rich-content surfaces follow the document theme after hydration
+   * while still receiving the request's saved theme for the first paint.
+   */
+  followDocumentTheme?: boolean;
 }
 
 export function RichArticleContent({
@@ -157,18 +163,20 @@ export function RichArticleContent({
   variant = 'article',
   nested = false,
   className,
+  followDocumentTheme = false,
 }: ArticleContentProps) {
+  const activeTheme = useDocumentTheme(theme, followDocumentTheme);
   const renderNested = useCallback(
     (nextValue: SerializedEditorState, overrideVariant?: Variant) => (
       <RichArticleContent
         lang={lang}
         nested
-        theme={theme}
+        theme={activeTheme}
         value={nextValue}
         variant={overrideVariant ?? variant}
       />
     ),
-    [lang, theme, variant],
+    [activeTheme, lang, variant],
   );
 
   return (
@@ -181,7 +189,7 @@ export function RichArticleContent({
           lang={lang}
           nested={nested}
           rendererConfig={rendererConfig as any}
-          theme={theme}
+          theme={activeTheme}
           value={value}
           variant={variant}
         />

@@ -4,9 +4,10 @@ import { getEnv } from '@/server/env';
 import { clientIp, errorResponse as apiErrorResponse } from '@/server/http/api';
 import { AppError } from '@/server/http/errors';
 import { enforceRateLimit } from '@/server/http/rate-limit';
-import { DEFAULT_LOCALE, parseLocale } from '@/i18n/config';
+import { parseLocale } from '@/i18n/config';
 import { errorResponse, jsonResponse } from '@/server/blog/http';
 import { searchPosts } from '@/server/blog/service';
+import { resolvePublicLocale } from '@/server/services/multilingual';
 
 export const GET: APIRoute = async (context) => {
   try {
@@ -20,7 +21,10 @@ export const GET: APIRoute = async (context) => {
     if (!query.trim()) {
       return jsonResponse({ query: '', terms: [], total: 0, items: [] }, { cacheSeconds: 0 });
     }
-    const locale = parseLocale(context.url.searchParams.get('locale')) ?? DEFAULT_LOCALE;
+    const locale = await resolvePublicLocale(
+      getEnv(),
+      parseLocale(context.url.searchParams.get('locale')),
+    );
     return jsonResponse(await searchPosts(query, locale));
   } catch (error) {
     if (error instanceof AppError) return apiErrorResponse(error, context);

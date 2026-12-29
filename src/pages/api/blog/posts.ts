@@ -1,9 +1,11 @@
 import type { APIRoute } from 'astro';
 
-import { DEFAULT_LOCALE, parseLocale } from '@/i18n/config';
+import { parseLocale } from '@/i18n/config';
+import { getEnv } from '@/server/env';
 import type { PostSort } from '@/lib/content/types';
 import { errorResponse, jsonResponse, parsePositiveInteger } from '@/server/blog/http';
 import { listPosts } from '@/server/blog/service';
+import { resolvePublicLocale } from '@/server/services/multilingual';
 
 export const GET: APIRoute = async ({ url }) => {
   try {
@@ -15,7 +17,7 @@ export const GET: APIRoute = async ({ url }) => {
       tagSlug: url.searchParams.get('tag') ?? undefined,
       query: url.searchParams.get('q') ?? undefined,
       sort,
-      locale: parseLocale(url.searchParams.get('locale')) ?? DEFAULT_LOCALE,
+      locale: await resolvePublicLocale(getEnv(), parseLocale(url.searchParams.get('locale'))),
     });
     return jsonResponse(result);
   } catch (error) {

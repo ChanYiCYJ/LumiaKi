@@ -55,7 +55,7 @@
 | SEO 标题/描述 | 页面 title + `site.ts` | 设置中仅站点描述 | 是 | `siteName`/`description` 直接驱动 BaseHead；不新增伪 SEO 字段 |
 | 主题/外观 | 前端主题本地偏好；`site_settings.defaultTheme` | 有 | 否（现有行为） | 保持现有主题逻辑，不在本次引入新缓存或覆盖 |
 | 作者/语言/时区 | `site_settings.authorName` 已有但前台读 `site.ts`；`language`/`timezone` 已有 | 有 | 部分 | 作者名接入 BaseHead/RSS/About；语言/时区保持原样（避免改变日期格式） |
-| Gitalk 评论 | `site_settings.gitalk` + env 兜底 | 有（Settings → Gitalk） | 是（文章页） | 已接入，继续复用 |
+| Gitalk 评论 | `site_settings.gitalk` + env 兜底 | 有（设置 → 评论） | 是（文章页 + Studio `comments` 区块） | 已接入并继续复用；文章级 `metadata.commentsEnabled` 可独立启停，Studio 组件只存展示/布局字段，每页最多一个 |
 
 ## 3. 首页组件与数据来源映射
 
@@ -118,3 +118,7 @@
 5. **Homepage content**：复用 `pages` 表保留 slug `home-modules`；首页读取 published/current（admin studio preview）revision；不新建内容表。richText section 扩展可选展示元数据（background/spacing/visible/moduleType）并由新 HomeModules 渲染器消费。
 6. **Studio**：新增 `/admin/studio`（管理员）与独立三栏界面；同源 iframe 加载真实 URL（`?studio=1`）+ `public/studio-bridge.js` 元素选择/内联编辑；文章卡片打开现有 `BlogEditor`，页面模块打开原生 section 编辑器；Page Manager 复用现有 API。
 7. **Verify**：单元/集成测试 + Chrome 真实运行测试；覆盖全局设置双向同步、导航/社交/Footer、Haklex 模块保存草稿/发布/重编辑/删除、页面管理、权限、失败保留未保存内容与移动/桌面预览。**未实现项必须在报告中明确列出**。
+
+## 7. 后续状态：Studio Pilot
+
+本审计中的“未来 Studio AI 建议”已落地为右侧属性面板的 **Pilot** 标签（`StudioPilotPanel`），不再使用全局 `AdminAiDock`。Studio 不重做 AI 后端：继续调用 `/api/ai/chat`，但新增服务端强制作用域：`scopePageId` 绑定当前页面、会话写入 `conversations.scope_page_id`、请求级 `allowedTools` 仅保留当前页与只读辅助工具、`ToolContext.scopePageId` 约束 `get_current_page` / `update_current_page` / `publish_current_page`。更新只保存草稿 revision，发布仍需人工审批；当前页 Schema 没有文章正文的浏览器 Diff Review，因此 Studio Pilot 不是文章编辑器 Pilot 的替代品。

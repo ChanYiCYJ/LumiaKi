@@ -1,11 +1,13 @@
 ---
 import FadeIn from '@/components/motion/FadeIn.astro';
 import GitalkComments from './GitalkComments';
-import { resolveGitalkConfig } from '@/config/gitalk';
 import type { ArticleDetail } from '@/lib/content/types';
 import { getEnv } from '@/server/env';
-import { SiteSettingsRepository } from '@/server/db/site-settings-repository';
 import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
+import {
+  resolveCommentsSiteUrl,
+  resolvePublicCommentsConfig,
+} from '@/server/services/public-comments';
 import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
 import { getT } from '@/i18n';
 
@@ -18,18 +20,19 @@ const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 const t = getT(locale);
 const env = getEnv();
 const site = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
-const siteUrl =
-  typeof env.SITE_URL === 'string' && env.SITE_URL.trim()
-    ? env.SITE_URL.trim().replace(/\/+$/, '')
-    : Astro.url.origin;
 const path = localizePath(`/posts/${post.slug}`, locale);
-const storedGitalk = await new SiteSettingsRepository(env.DB).get('gitalk');
-const config = resolveGitalkConfig(env, {
-  path,
-  title: `${post.title} · ${site.name}`,
-  body: `${siteUrl}${path}\n\n${post.summary}`.trim(),
-  language: locale,
-}, storedGitalk);
+// The per-article switch is an explicit opt-out; the site-level Gitalk
+// configuration is still required before anything renders.
+const config = post.commentsEnabled
+  ? await resolvePublicCommentsConfig(env, {
+      path,
+      title: post.title,
+      description: post.summary,
+      locale,
+      siteName: site.name,
+      siteUrl: resolveCommentsSiteUrl(env, Astro.url.origin),
+    })
+  : null;
 // Gitalk handles the OAuth callback by reading `?code=`. Load it immediately
 // on that return visit instead of waiting for the comments area to scroll in.
 const hasOAuthCode = Astro.url.searchParams.has('code');

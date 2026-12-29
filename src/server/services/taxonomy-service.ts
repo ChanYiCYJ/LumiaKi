@@ -44,19 +44,24 @@ export class TaxonomyService implements TaxonomyServicePort {
     });
   }
 
-  updateCategory(
+  async updateCategory(
     id: string,
     input: {
-      name: string;
+      name?: string;
       slug?: string;
       description?: string | null;
       translations?: CategoryTranslationsInput;
     },
   ): Promise<CategoryRecord | null> {
+    const existing = await this.taxonomy.getCategoryById(id);
+    if (!existing) return null;
     return this.taxonomy.updateCategory(id, {
-      name: input.name.trim(),
+      name: (input.name ?? existing.name).trim(),
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
-      description: input.description?.trim() || null,
+      description:
+        input.description !== undefined
+          ? input.description?.trim() || null
+          : existing.description,
       ...(input.translations !== undefined ? { translations: input.translations } : {}),
     });
   }
@@ -73,12 +78,14 @@ export class TaxonomyService implements TaxonomyServicePort {
     });
   }
 
-  updateTag(
+  async updateTag(
     id: string,
-    input: { name: string; slug?: string; translations?: TagTranslationsInput },
+    input: { name?: string; slug?: string; translations?: TagTranslationsInput },
   ): Promise<TagRecord | null> {
+    const existing = await this.taxonomy.getTagById(id);
+    if (!existing) return null;
     return this.taxonomy.updateTag(id, {
-      name: input.name.trim(),
+      name: (input.name ?? existing.name).trim(),
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
       ...(input.translations !== undefined ? { translations: input.translations } : {}),
     });

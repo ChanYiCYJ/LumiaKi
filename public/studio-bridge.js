@@ -368,6 +368,13 @@
     if (data.type === 'studio:apply-layout' && Array.isArray(data.modules)) {
       applyLayout(data.modules);
     }
+    if (data.type === 'studio:scroll-to') {
+      const x = Number.isFinite(Number(data.x)) ? Math.max(0, Number(data.x)) : 0;
+      const y = Number.isFinite(Number(data.y)) ? Math.max(0, Number(data.y)) : 0;
+      requestAnimationFrame(() => {
+        window.scrollTo({ left: x, top: y, behavior: 'auto' });
+      });
+    }
     if (data.type === 'studio:set-mode') {
       editing = data.editing !== false;
       if (!editing) {

@@ -12,6 +12,7 @@ import { PostRepository } from '@/server/db/post-repository';
 import { TaxonomyRepository } from '@/server/db/taxonomy-repository';
 import { TaxonomyService } from '@/server/services/taxonomy-service';
 import { DEFAULT_LOCALE, LOCALE_META, LOCALES, isLocale, type Locale } from '@/i18n/config';
+import { isMultilingualEnabled } from '@/server/services/public-site-config';
 
 const auth = Astro.locals.auth!;
 const env = getEnv();
@@ -20,8 +21,10 @@ const q = Astro.url.searchParams.get('q')?.trim() ?? '';
 const statusParam = Astro.url.searchParams.get('status');
 const status = statusParam === 'draft' || statusParam === 'published' ? statusParam : undefined;
 const category = Astro.url.searchParams.get('category')?.trim() ?? '';
+const multilingualEnabled = await isMultilingualEnabled(env);
 const localeParam = Astro.url.searchParams.get('locale');
-const locale: Locale | undefined = isLocale(localeParam) ? localeParam : undefined;
+const locale: Locale | undefined =
+  multilingualEnabled && isLocale(localeParam) ? localeParam : undefined;
 const pageParam = Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10);
 const requestedPage = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
 const categoryService = new TaxonomyService(new TaxonomyRepository(env.DB));
@@ -66,7 +69,7 @@ const items = result.items.map((post) => ({
 ---
 
 <AdminLayout description="管理 Lumiaki 的文章草稿与发布状态" title="文章">
-  <AdminPageHeader description="管理草稿、发布状态与分类。AI 修改只进入草稿，发布前需要明确确认。" title="文章">
+  <AdminPageHeader title="文章">
     <NewPostButton
       autoStart={autoStart}
       canWrite={canWrite}
@@ -98,12 +101,14 @@ const items = result.items.map((post) => ({
       <option selected={status === 'published'} value="published">已发布</option>
       <option selected={status === 'draft'} value="draft">草稿</option>
     </select>
-    <select aria-label="按语言筛选" class="admin-input admin-select" name="locale">
-      <option selected={!locale} value="">全部语言</option>
-      {LOCALES.map((item) => (
-        <option selected={locale === item} value={item}>{LOCALE_META[item].label}</option>
-      ))}
-    </select>
+    {multilingualEnabled && (
+      <select aria-label="按语言筛选" class="admin-input admin-select" name="locale">
+        <option selected={!locale} value="">全部语言</option>
+        {LOCALES.map((item) => (
+          <option selected={locale === item} value={item}>{LOCALE_META[item].label}</option>
+        ))}
+      </select>
+    )}
     <select aria-label="按分类筛选" class="admin-input admin-select" name="category">
       <option selected={!category} value="">全部分类</option>
       {categories.map((item) => (
@@ -152,6 +157,7 @@ const items = result.items.map((post) => ({
       canWrite={canWrite}
       client:load
       csrfToken={auth.csrfToken}
+      multilingualEnabled={multilingualEnabled}
       posts={items}
     />
   )}

@@ -27,10 +27,7 @@ const accounts = (await service.listAccounts()).map((account) => ({
 ---
 
 <AdminLayout description="管理 Lumiaki 后台账号、角色、附加权限与 GitHub 登录绑定" title="账号">
-  <AdminPageHeader
-    description="管理后台账号、角色与附加权限。"
-    title="账号"
-  />
+  <AdminPageHeader title="账号" />
   <AccountsPanel
     client:load
     csrfToken={auth.csrfToken}

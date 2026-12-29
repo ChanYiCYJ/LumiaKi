@@ -1,5 +1,33 @@
 .chart {
+  --schema-chart-1: #18181b;
+  --schema-chart-2: #4f46e5;
+  --schema-chart-3: #a1a1aa;
+  --schema-chart-4: #818cf8;
+  --schema-chart-5: #52525b;
+  --schema-chart-6: #6366f1;
+  --schema-chart-7: #d4d4d8;
+  --schema-chart-8: #4338ca;
+  --schema-chart-9: #71717a;
+  --schema-chart-10: #a5b4fc;
+  --schema-chart-11: #3f3f46;
+  --schema-chart-12: #c7d2fe;
+
   margin: 0;
+}
+
+:global(html[data-theme='dark']) .chart {
+  --schema-chart-1: #f4f4f5;
+  --schema-chart-2: #818cf8;
+  --schema-chart-3: #71717a;
+  --schema-chart-4: #a5b4fc;
+  --schema-chart-5: #a1a1aa;
+  --schema-chart-6: #6366f1;
+  --schema-chart-7: #52525b;
+  --schema-chart-8: #c7d2fe;
+  --schema-chart-9: #d4d4d8;
+  --schema-chart-10: #a5b4fc;
+  --schema-chart-11: #8b5cf6;
+  --schema-chart-12: #ddd6fe;
 }
 
 .svg {
@@ -10,48 +38,48 @@
 }
 
 .grid {
-  stroke: #e4e4e7;
+  stroke: color-mix(in oklab, var(--rc-text) 14%, transparent);
   stroke-dasharray: 2 4;
   stroke-width: 1;
 }
 
 .axis {
-  stroke: #d4d4d8;
+  stroke: color-mix(in oklab, var(--rc-text) 26%, transparent);
   stroke-width: 1;
 }
 
 .line {
   fill: none;
-  stroke: #18181b;
+  stroke: var(--rc-text);
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 2;
 }
 
 .dot {
-  fill: #fff;
-  stroke: #18181b;
+  fill: var(--rc-bg);
+  stroke: var(--rc-text);
   stroke-width: 2;
 }
 
 .value {
-  fill: #3f3f46;
+  fill: var(--rc-text-secondary);
   font-family: var(--rc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 10px;
 }
 
 .label {
-  fill: #71717a;
+  fill: var(--rc-text-tertiary);
   font-size: 11px;
 }
 
 .legend {
-  fill: #3f3f46;
+  fill: var(--rc-text-secondary);
   font-size: 11px;
 }
 
 .legendValue {
-  fill: #71717a;
+  fill: var(--rc-text-tertiary);
   font-family: var(--rc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 10px;
 }

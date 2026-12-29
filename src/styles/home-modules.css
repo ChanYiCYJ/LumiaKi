@@ -120,9 +120,12 @@
 
 .home-module[data-background-image='true'] {
   padding-inline: clamp(18px, 3vw, 28px);
-  border: 1px solid var(--rc-border, #e4e4e7);
+  border: 1px solid var(--rc-border);
   border-radius: 18px;
-  background-image: linear-gradient(rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.94)),
+  background-image: linear-gradient(
+      color-mix(in oklab, var(--rc-bg) 88%, transparent),
+      color-mix(in oklab, var(--rc-bg) 94%, transparent)
+    ),
     var(--section-bg-image);
   background-position: center;
   background-size: cover;

@@ -8,6 +8,7 @@ import { PageService, pageToRecord } from '@/server/services/page-service';
 import { recordAudit } from '@/server/services/audit-helper';
 import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
 import { pageTranslationCreateSchema } from '@/server/validation/page';
+import { requireMultilingual } from '@/server/services/multilingual';
 
 export const POST: APIRoute = withApi(
   async (context, rawAuth) => {
@@ -17,6 +18,7 @@ export const POST: APIRoute = withApi(
     if (!id) throw new NotFoundError('页面不存在');
     const input = await parseJsonBody(context.request, pageTranslationCreateSchema);
     const env = getEnv();
+    await requireMultilingual(env);
     const repo = new PageRepository(env.DB);
     const service = new PageService(repo, getDocumentCodec());
     const result = await service.createPageTranslation(id, input.locale, auth.user.id);

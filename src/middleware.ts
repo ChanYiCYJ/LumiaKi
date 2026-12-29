@@ -6,7 +6,10 @@ import { AuditRepository } from '@/server/db/audit-repository';
 import { SessionRepository } from '@/server/db/session-repository';
 import { UserRepository } from '@/server/db/user-repository';
 import { APP_VERSION } from '@/config/version';
-import { getPublicSiteConfig } from '@/server/services/public-site-config';
+import {
+  getPublicSiteConfig,
+  isMultilingualEnabled,
+} from '@/server/services/public-site-config';
 import { isLocaleExcludedPath, matchLocalePath } from '@/i18n/config';
 
 /**
@@ -30,6 +33,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
   let routePathname = originalPathname;
   let rewriteTarget: string | undefined;
   if (localeMatch.hasPrefix && !isLocaleExcludedPath(localeMatch.canonicalPath)) {
+    const multilingualEnabled = await isMultilingualEnabled(getEnv());
+    if (!multilingualEnabled) {
+      // Multilingual output is disabled: keep stored translations, but send
+      // prefixed public URLs back to the single (default-locale) site.
+      const target = `${localeMatch.canonicalPath}${context.url.search}`;
+      return new Response(null, {
+        status: 302,
+        headers: { Location: target, 'Cache-Control': 'no-store' },
+      });
+    }
     routePathname = localeMatch.canonicalPath;
     rewriteTarget = `${localeMatch.canonicalPath}${context.url.search}`;
   }

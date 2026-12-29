@@ -1,12 +1,14 @@
 import type { APIRoute } from 'astro';
 
-import { DEFAULT_LOCALE, parseLocale } from '@/i18n/config';
+import { parseLocale } from '@/i18n/config';
+import { getEnv } from '@/server/env';
 import { errorResponse, jsonResponse } from '@/server/blog/http';
 import { getTagsWithPosts } from '@/server/blog/service';
+import { resolvePublicLocale } from '@/server/services/multilingual';
 
 export const GET: APIRoute = async ({ url }) => {
   try {
-    const locale = parseLocale(url.searchParams.get('locale')) ?? DEFAULT_LOCALE;
+    const locale = await resolvePublicLocale(getEnv(), parseLocale(url.searchParams.get('locale')));
     return jsonResponse({ items: await getTagsWithPosts(locale) });
   } catch (error) {
     console.error('[api/blog/tags]', error);

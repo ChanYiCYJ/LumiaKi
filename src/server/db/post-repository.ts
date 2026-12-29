@@ -186,6 +186,8 @@ function summaryFromRow(row: {
   metadata_json: string;
   updated_at: string;
   published_at: string | null;
+  locale: string;
+  translation_group_id: string | null;
 }): PostSummary {
   const metadata = parseJson<Record<string, unknown>>(row.metadata_json, {});
   return {
@@ -196,6 +198,8 @@ function summaryFromRow(row: {
     excerpt: typeof metadata.excerpt === 'string' ? metadata.excerpt : null,
     updatedAt: row.updated_at,
     publishedAt: row.published_at,
+    locale: isLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
+    translationGroupId: row.translation_group_id ?? row.id,
   };
 }
 
@@ -381,7 +385,15 @@ export class PostRepository {
           .bind(id, tag.tag_id, now),
       );
     }
-    await this.db.batch(statements);
+    try {
+      await this.db.batch(statements);
+    } catch (error) {
+      // A concurrent request may have inserted the same (group, locale).
+      // Return that row instead of creating a duplicate.
+      const raced = await this.getCurrentByGroupAndLocale(groupId, targetLocale);
+      if (raced) return { record: raced, created: false };
+      throw error;
+    }
     const record = await this.getCurrentById(id);
     if (!record) return null;
     return { record, created: true };
@@ -390,7 +402,8 @@ export class PostRepository {
   async listPublished(limit = 50): Promise<PostSummary[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT p.id, r.title, p.slug, p.status, r.metadata_json, p.updated_at, p.published_at
+        `SELECT p.id, r.title, p.slug, p.status, r.metadata_json, p.updated_at, p.published_at,
+                p.locale, p.translation_group_id
          FROM posts p JOIN post_revisions r ON r.id = p.published_revision_id
          WHERE p.status = 'published' AND p.published_revision_id IS NOT NULL
          ORDER BY p.published_at DESC, p.updated_at DESC LIMIT ?`,
@@ -403,10 +416,12 @@ export class PostRepository {
   async listAll(input: { limit?: number; status?: PostStatus } = {}): Promise<PostSummary[]> {
     const limit = Math.min(Math.max(input.limit ?? 100, 1), 500);
     const sql = input.status
-      ? `SELECT p.id, r.title, p.slug, p.status, r.metadata_json, p.updated_at, p.published_at
+      ? `SELECT p.id, r.title, p.slug, p.status, r.metadata_json, p.updated_at, p.published_at,
+                p.locale, p.translation_group_id
          FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id
          WHERE p.status = ? ORDER BY p.updated_at DESC LIMIT ?`
-      : `SELECT p.id, r.title, p.slug, p.status, r.metadata_json, p.updated_at, p.published_at
+      : `SELECT p.id, r.title, p.slug, p.status, r.metadata_json, p.updated_at, p.published_at,
+                p.locale, p.translation_group_id
          FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id
          ORDER BY p.updated_at DESC LIMIT ?`;
     const statement = this.db.prepare(sql);
@@ -425,7 +440,8 @@ export class PostRepository {
     const status = input.status ?? null;
     const { results } = await this.db
       .prepare(
-        `SELECT p.id, r.title, p.slug, p.status, r.metadata_json, p.updated_at, p.published_at
+        `SELECT p.id, r.title, p.slug, p.status, r.metadata_json, p.updated_at, p.published_at,
+                p.locale, p.translation_group_id
          FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id
          WHERE (? IS NULL OR p.status = ?)
            AND (? IS NULL OR r.title LIKE ? ESCAPE '\\' OR r.markdown LIKE ? ESCAPE '\\' OR r.litexml LIKE ? ESCAPE '\\')

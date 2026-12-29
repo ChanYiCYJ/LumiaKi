@@ -1,6 +1,11 @@
 import { apiJson } from '@/lib/sse-client';
 import type { Locale } from '@/i18n/config';
-import type { EditorPostApiResponse, EditorPostData, LexicalState } from '../types';
+import type {
+  EditorPageConversionResponse,
+  EditorPostApiResponse,
+  EditorPostData,
+  LexicalState,
+} from '../types';
 
 export interface EditorSavePayload {
   title: string;
@@ -42,6 +47,16 @@ export async function publishPostDraft(
     { method: 'POST', csrfToken },
   );
   return result.post;
+}
+
+export async function convertPostToPageDraft(
+  postId: string,
+  csrfToken: string,
+): Promise<EditorPageConversionResponse> {
+  return apiJson<EditorPageConversionResponse>(
+    `/api/posts/${encodeURIComponent(postId)}/convert-to-page`,
+    { method: 'POST', csrfToken },
+  );
 }
 
 export async function fetchPostForEditor(postId: string): Promise<EditorPostData> {

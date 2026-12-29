@@ -9,12 +9,14 @@ import { motionRootStyle } from '@/config/motion';
   src/scripts/site-motion.ts, so the same system applies to every public page,
   the admin workspace and the login screen.
 -->
-<ClientRouter />
+<ClientRouter fallback="swap" />
 <style is:inline set:html={motionRootStyle()}></style>
 <script is:inline>
-  // Added before body paint so scroll-reveal targets can be hidden without a
-  // flash. Reduced-motion users are restored to visible content by CSS.
-  document.documentElement.classList.add('motion-js');
+  // Both classes are added before body paint: `motion-js` hides reveal targets
+  // without a flash, and `motion-entering` scopes the one-time intro animation
+  // to the initial document. ClientRouter documents do not run this inline
+  // script again, so navigations avoid replaying the intro.
+  document.documentElement.classList.add('motion-js', 'motion-entering');
 </script>
 <script>
   import { initSiteMotion } from '@/scripts/site-motion';

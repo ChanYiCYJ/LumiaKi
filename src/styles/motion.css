@@ -16,21 +16,60 @@ html.motion-js {
   scrollbar-gutter: stable;
 }
 
-/* ClientRouter handles history + scroll restoration. The visible transition is
-   a short body fade-out in the router loader, followed by content motion. */
-html.motion-js body {
-  transition: opacity var(--motion-duration-page-exit) var(--motion-ease-leave);
-}
-html.motion-js body.is-leaving {
-  opacity: 0;
-}
-
-/* Keep Astro's View Transition snapshot invisible: the choreography is custom
-   so that old content can leave before the new document arrives. */
+/* Keep unconfigured View Transition snapshots invisible; only the route-level
+   root choreography (and the scoped theme reveal) opts into an animation. */
 ::view-transition-old(*),
 ::view-transition-new(*),
 ::view-transition-group(*) {
   animation: none !important;
+}
+
+/* ClientRouter handles history, scroll restoration and the DOM swap. Its
+   native View Transition keeps the outgoing snapshot as a stable underlay and
+   dissolves the incoming snapshot over it. The old page is never faded to the
+   page background, so navigation cannot pass through a blank frame and the
+   route fetch is the only wait before motion starts. */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-astro-transition]::view-transition-old(root),
+  html[data-astro-transition]::view-transition-new(root) {
+    mix-blend-mode: normal;
+  }
+
+  html[data-astro-transition]::view-transition-old(root) {
+    z-index: 1;
+  }
+
+  html[data-astro-transition]::view-transition-new(root) {
+    z-index: 2;
+    animation: lumia-route-in-forward var(--motion-duration-page-enter)
+      var(--motion-ease-standard) both !important;
+  }
+
+  html[data-astro-transition='back']::view-transition-new(root) {
+    animation-name: lumia-route-in-back !important;
+  }
+}
+
+@keyframes lumia-route-in-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(10px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lumia-route-in-back {
+  from {
+    opacity: 0;
+    transform: translate3d(-10px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 /* Theme switch: a same-document View Transition reveals the new theme as a
@@ -61,15 +100,6 @@ html.theme-transitioning::view-transition-new(root) {
   }
 }
 
-/* Only applied to new documents after a ClientRouter navigation. Initial loads
-   skip this opacity wrapper so above-the-fold content paints immediately.
-   `backwards` avoids leaving a permanent translate3d layer (blurry, jittery
-   text while scrolling). */
-.motion-page[data-motion-enter] {
-  animation: lumia-page-enter var(--motion-duration-page-enter) var(--motion-ease-standard)
-    backwards;
-}
-
 @keyframes lumia-page-enter {
   from {
     opacity: 0;
@@ -81,7 +111,7 @@ html.theme-transitioning::view-transition-new(root) {
 
 /* ── Intro (immediate) and reveal (IntersectionObserver) ─────────────────── */
 
-[data-motion-intro] {
+html.motion-entering [data-motion-intro] {
   animation: lumia-intro-rise var(--motion-duration-intro) var(--motion-ease-standard) backwards;
   animation-delay: calc(
     var(--motion-delay, 0ms) + var(--motion-order, 0) * var(--motion-stagger, 60ms)
@@ -99,22 +129,24 @@ html.theme-transitioning::view-transition-new(root) {
   }
 }
 
+/* Scroll reveals only fade. Moving a text block to its own composited layer
+   re-rasterises glyphs at fractional offsets, which can look slightly warped
+   while scrolling. CSS owns the transition; the script only flips the state. */
+html.motion-js [data-motion-reveal] {
+  transition: opacity var(--motion-duration-reveal) var(--motion-ease-standard);
+  transition-delay: var(--motion-reveal-delay, 0s);
+}
+
 html.motion-js [data-motion-reveal]:not([data-motion-revealed]) {
   opacity: 0;
-  transform: translate3d(0, var(--motion-rise, var(--motion-distance-intro)), 0);
-  will-change: opacity, transform;
 }
 
 html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
   pointer-events: none;
 }
 
-.motion-card {
-  --motion-rise: var(--motion-distance-card);
-}
-
 /* Hero title layers. The word and dot enter separately after the eyebrow. */
-.motion-title-text {
+html.motion-entering .motion-title-text {
   display: inline-block;
   animation: lumia-title-rise var(--motion-duration-hero) var(--motion-ease-standard) backwards;
   animation-delay: var(--motion-delay, 60ms);
@@ -134,14 +166,17 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
 /* ── Header: scroll-aware blur, logo feedback, active route indicator ────── */
 
 .header-inner {
-  animation: lumia-intro-rise var(--motion-duration-intro) var(--motion-ease-standard) backwards;
-  animation-delay: 40ms;
   /* Never transition the blur itself: interpolating backdrop-filter forces a
      full-viewport repaint on every scroll-frame and makes text stutter. */
   transition:
     width 0.32s var(--motion-ease-standard),
     background-color var(--motion-duration-micro) var(--motion-ease-soft),
     border-color var(--motion-duration-micro) var(--motion-ease-soft);
+}
+
+html.motion-entering .header-inner {
+  animation: lumia-intro-rise var(--motion-duration-intro) var(--motion-ease-standard) backwards;
+  animation-delay: 40ms;
 }
 
 .site-header[data-scrolled] .header-inner {
@@ -286,15 +321,47 @@ html[data-theme-mode='system'] .theme-toggle .theme-icon-system {
 @media (hover: hover) and (pointer: fine) {
   .article-item,
   .featured-article {
-    transition:
-      transform 0.32s var(--motion-ease-standard),
-      box-shadow 0.32s var(--motion-ease-standard);
+    position: relative;
+    isolation: isolate;
   }
 
-  .article-item:hover,
-  .featured-article:hover {
-    transform: translate3d(0, -3px, 0);
-    box-shadow: 0 18px 40px -34px color-mix(in oklab, var(--rc-text) 34%, transparent);
+  /* The highlight owns its own layer. Only this pseudo-element moves and
+     fades, so the text keeps its subpixel position and the shadow is painted
+     once instead of being re-rendered on every hover frame. */
+  .article-item::before,
+  .featured-article::before {
+    position: absolute;
+    z-index: -1;
+    border: 1px solid color-mix(in oklab, var(--rc-border) 72%, transparent);
+    border-radius: 16px;
+    background: var(--rc-bg-elevated);
+    box-shadow:
+      0 18px 38px -28px color-mix(in oklab, var(--rc-text) 36%, transparent),
+      0 2px 8px -7px color-mix(in oklab, var(--rc-text) 20%, transparent);
+    content: '';
+    opacity: 0;
+    pointer-events: none;
+    transform: translate3d(0, 3px, 0);
+    transition:
+      opacity var(--motion-duration-micro) var(--motion-ease-soft),
+      transform var(--motion-duration-modal) var(--motion-ease-standard);
+  }
+
+  .article-item::before {
+    inset: 4px -14px;
+  }
+
+  .featured-article::before {
+    inset: 8px -18px;
+    border-radius: 20px;
+  }
+
+  .article-item:hover::before,
+  .article-item:focus-within::before,
+  .featured-article:hover::before,
+  .featured-article:focus-within::before {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0);
   }
 
   .article-item-cover img,
@@ -351,6 +418,16 @@ html[data-theme-mode='system'] .theme-toggle .theme-icon-system {
   }
 }
 
+@media (max-width: 760px) and (hover: hover) and (pointer: fine) {
+  .article-item::before {
+    inset-inline: -10px;
+  }
+
+  .featured-article::before {
+    inset-inline: -12px;
+  }
+}
+
 /* Remaining buttons/links still receive a subtle press state. WAAPI press
    feedback in site-motion.ts uses the individual `scale` property, so it never
    replaces an element's existing transform (for example the lightbox arrows). */
@@ -384,6 +461,33 @@ html[data-theme-mode='system'] .theme-toggle .theme-icon-system {
   /* rAF updates the value; a short transition makes the paint smooth without
      chasing the scroll position. */
   transition: transform 0.14s linear;
+}
+
+/* Mobile table of contents stays a server-rendered <details>. Modern browsers
+   interpolate the native details content height, so opening/closing needs no
+   JavaScript; older browsers keep the normal instant toggle as a fallback. */
+.article-toc-mobile {
+  interpolate-size: allow-keywords;
+}
+
+.article-toc-mobile::details-content {
+  block-size: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    block-size var(--motion-duration-modal) var(--motion-ease-standard),
+    opacity var(--motion-duration-micro) var(--motion-ease-soft),
+    content-visibility var(--motion-duration-modal) allow-discrete;
+}
+
+.article-toc-mobile[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+
+.toc-toggle-icon::before,
+.toc-toggle-icon::after {
+  transition: transform var(--motion-duration-micro) var(--motion-ease-standard);
 }
 
 .toc-link,
@@ -685,17 +789,18 @@ html[data-theme-mode='system'] .theme-toggle .theme-icon-system {
     color var(--motion-duration-micro) var(--motion-ease-soft);
 }
 
-/* New admin documents fade in like public pages; layout never shifts.
-   `backwards` keeps the pre-paint state but releases the transform afterwards,
-   so long pages are not left on a promoted compositing layer while scrolling. */
-html.motion-js [data-page-transition] > * {
+/* The first document gets one restrained content entrance. ClientRouter
+   navigations already receive the route-level View Transition, so they do not
+   stack a second header/content animation after the swap. `backwards` releases
+   the transform afterwards, avoiding a permanent compositing layer. */
+html.motion-entering [data-page-transition] > * {
   animation: lumia-admin-enter var(--motion-duration-page-enter) var(--motion-ease-standard)
     backwards;
 }
 
 /* The tags backdrop is position: fixed; a retained transform here would make
    this wrapper its containing block and unstick the graph from the viewport. */
-html.motion-js [data-page-transition] > .tags-page {
+html.motion-entering [data-page-transition] > .tags-page {
   animation-name: lumia-page-enter;
 }
 
@@ -770,13 +875,6 @@ html.motion-js [data-page-transition] > .tags-page {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html.motion-js body,
-  html.motion-js body.is-leaving {
-    transition: none !important;
-    opacity: 1;
-  }
-
-  .motion-page[data-motion-enter],
   .header-inner,
   [data-motion-intro],
   .motion-title-text,
@@ -803,6 +901,10 @@ html.motion-js [data-page-transition] > .tags-page {
     will-change: auto;
   }
 
+  html.motion-js [data-motion-reveal] {
+    transition: none !important;
+  }
+
   html.motion-js [data-motion-reveal] > * {
     pointer-events: auto;
   }
@@ -819,6 +921,9 @@ html.motion-js [data-page-transition] > .tags-page {
   }
 
   .toc-link,
+  .article-toc-mobile::details-content,
+  .toc-toggle-icon::before,
+  .toc-toggle-icon::after,
   .timeline-index-month,
   .timeline-index-year-link,
   .category-nav-link,
@@ -830,6 +935,8 @@ html.motion-js [data-page-transition] > .tags-page {
   .site-header,
   .article-item,
   .featured-article,
+  .article-item::before,
+  .featured-article::before,
   .article-item-cover img,
   .featured-cover img,
   .article-cover img,
@@ -845,6 +952,11 @@ html.motion-js [data-page-transition] > .tags-page {
 
   .tag-graph-node:hover .tag-graph-dot,
   .tag-graph-node:focus-visible .tag-graph-dot {
+    transform: none !important;
+  }
+
+  .article-item::before,
+  .featured-article::before {
     transform: none !important;
   }
 

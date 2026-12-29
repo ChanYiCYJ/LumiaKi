@@ -1,4 +1,5 @@
 import { DEFAULT_LOCALE, LOCALE_META, type Locale } from '@/i18n/config';
+import { getT } from '@/i18n';
 import type { PageRenderModel } from '@/lib/page-schema';
 import { safePageHref } from '@/lib/page-schema';
 import type { CSSProperties } from 'react';
@@ -6,6 +7,8 @@ import { RichArticleContent } from '@/components/article/RichArticleContent';
 import MediaGallery from '@/components/media/MediaGallery';
 import MediaImage from '@/components/media/MediaImage';
 import { MediaLightboxHost } from '@/components/media/ImageLightbox';
+import GitalkComments from '@/components/comments/GitalkComments';
+import type { GitalkConfig } from '@/config/gitalk';
 import { SchemaChart } from './SchemaChart';
 import {
   SchemaBookList,
@@ -53,10 +56,20 @@ function layoutSectionProps(section: LayoutSection) {
 export function PageSchemaRenderer({
   model,
   locale = DEFAULT_LOCALE,
+  commentsConfig = null,
+  studio = false,
+  initialTheme = 'light',
 }: {
   model: PageRenderModel;
   locale?: Locale;
+  /** Shared Gitalk config resolved server-side for this page's public path. */
+  commentsConfig?: GitalkConfig | null;
+  /** Studio preview: show a placeholder when comments are not configured yet. */
+  studio?: boolean;
+  /** Request-time resolved theme, used for the first paint of rich content. */
+  initialTheme?: 'light' | 'dark';
 }) {
+  const t = getT(locale);
   return (
     <div className={styles.page}>
       {model.sections.map((section, index) => {
@@ -110,8 +123,9 @@ export function PageSchemaRenderer({
               {section.title && <h2 className={styles.sectionTitle}>{section.title}</h2>}
               <div className={styles.richBody}>
                 <RichArticleContent
+                  followDocumentTheme
                   lang={LOCALE_META[locale].htmlLang}
-                  theme="light"
+                  theme={initialTheme}
                   value={section.lexicalState}
                   variant="article"
                 />
@@ -194,6 +208,35 @@ export function PageSchemaRenderer({
             >
               {section.title && <h2 className={styles.sectionTitle}>{section.title}</h2>}
               <SchemaMediaShowcase locale={locale} section={section} />
+            </section>
+          );
+        }
+        if (section.type === 'comments') {
+          // Public pages stay untouched when Gitalk is unconfigured/disabled.
+          // Studio still shows the module so editors can see and remove it.
+          if (!commentsConfig && !studio) return null;
+          const title = section.title?.trim() || t('post.commentsTitle');
+          const description = section.description?.trim() || t('post.commentsNote');
+          return (
+            <section
+              className={`${styles.layoutSection} ${styles.commentsSection}`}
+              {...layoutSectionProps(section)}
+              data-motion-group="page-sections"
+              data-motion-reveal
+              data-studio-module={index}
+              data-studio-module-type="comments"
+              data-studio-resizable
+              key={`comments-${index}`}
+            >
+              <h2 className={styles.sectionTitle}>{title}</h2>
+              {description && <p className={styles.sectionDescription}>{description}</p>}
+              {commentsConfig ? (
+                <GitalkComments config={commentsConfig} locale={locale} />
+              ) : (
+                <p className={styles.commentsPlaceholder} role="note">
+                  评论区尚未配置或未启用。请在后台 Settings → 评论 中完成 Gitalk 配置并启用，公开页面才会显示评论。
+                </p>
+              )}
             </section>
           );
         }
