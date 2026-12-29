@@ -31,6 +31,7 @@ function run(command, args, options = {}) {
     encoding: 'utf8',
     stdio: options.capture ? 'pipe' : 'inherit',
     env: process.env,
+    shell: options.shell ?? false,
   });
   if (result.error) throw result.error;
   if (result.status !== 0 && !options.allowFailure) {
@@ -114,7 +115,7 @@ function main() {
     console.log('[release] Running npm run check ...');
     const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     try {
-      run(npm, ['run', 'check']);
+      run(npm, ['run', 'check'], { shell: process.platform === 'win32' });
     } catch (error) {
       restoreFiles();
       throw new Error(`Checks failed; version files were restored.\n${error instanceof Error ? error.message : String(error)}`);
