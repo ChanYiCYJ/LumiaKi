@@ -10,6 +10,7 @@ import {
   type SiteThemeMode,
 } from '@/config/site';
 import { DEFAULT_LOCALE, localizePath, type Locale } from '@/i18n/config';
+import { normalizeHiddenHomeModules, type HomeDefaultModuleId } from '@/config/home-modules';
 import { LOCALIZED_SITE_DEFAULTS } from '@/i18n/site-defaults';
 import { SiteSettingsRepository } from '../db/site-settings-repository';
 
@@ -45,6 +46,8 @@ export interface PublicSiteConfig {
   homeHeroImage: string;
   homeBackgroundImage: string;
   shareImage: string;
+  /** Fixed home blocks hidden in Studio. */
+  homeHiddenModules: HomeDefaultModuleId[];
   defaultTheme: SiteThemeMode;
   backgroundTint: string;
   socialLinks: PublicSocialLink[];
@@ -223,6 +226,7 @@ export function buildPublicSiteConfig(
     homeHeroImage: text(stored.homeHeroImage) ?? '',
     homeBackgroundImage: text(stored.homeBackgroundImage) ?? '',
     shareImage: text(stored.shareImage) ?? '',
+    homeHiddenModules: normalizeHiddenHomeModules(stored.homeHiddenModules),
     defaultTheme: themeMode(stored.defaultTheme),
     backgroundTint: normalizeBackgroundTint(stored.backgroundTint),
     socialLinks: links,

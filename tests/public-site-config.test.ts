@@ -96,6 +96,14 @@ describe('public site config from existing site_settings', () => {
     });
   });
 
+  it('normalizes hidden default home blocks', () => {
+    expect(buildPublicSiteConfig({}).homeHiddenModules).toEqual([]);
+    expect(
+      buildPublicSiteConfig({ homeHiddenModules: ['latest', 'unknown', 'latest', 'profile'] })
+        .homeHiddenModules,
+    ).toEqual(['profile', 'latest']);
+  });
+
   it('respects an explicitly cleared social list and navigation list', () => {
     const config = buildPublicSiteConfig({ socialLinks: [], navigation: [] });
     expect(config.socialLinks).toEqual([]);

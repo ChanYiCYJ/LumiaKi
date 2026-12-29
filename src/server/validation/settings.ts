@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FOCUS_ICON_OPTIONS, isSiteAssetUrl, type FocusIconId } from '@/config/site';
+import { HOME_DEFAULT_MODULE_IDS } from '@/config/home-modules';
 
 const socialLinkSchema = z
   .object({
@@ -127,6 +128,7 @@ export const siteSettingsUpdateSchema = z
     homeHeroImage: assetUrlSchema.optional(),
     homeBackgroundImage: assetUrlSchema.optional(),
     shareImage: assetUrlSchema.optional(),
+    homeHiddenModules: z.array(z.enum(HOME_DEFAULT_MODULE_IDS)).max(8).optional(),
     authorName: z.string().trim().max(80).optional(),
     defaultTheme: z.enum(['light', 'dark', 'system']).optional(),
     backgroundTint: z

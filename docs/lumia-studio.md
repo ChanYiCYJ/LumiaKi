@@ -79,6 +79,7 @@ Studio 直接调用现有 `GET/PUT /api/admin/settings`（`AdminSiteSettingsServ
 - 媒体模块：新增 `mediaGallerySectionSchema`（1–24 项图片/视频/音频 `{ type?, src, posterUrl?, mediaId?, title?, caption?, alt?, href?, width?, height? }`，`layout`: grid/masonry/strip，`columns` 2–4，`aspect`: auto/square/landscape/portrait/video`）与 `mediaShowcaseSectionSchema`（1–24 项作品卡片 `{ title, description?, badge?, meta?, mediaType?, src?, posterUrl?, href?, alt?, width?, height? }`），并支持共享布局字段与可选 `backgroundImage`。Studio 模块面板提供可视化表单（条目增删/上移下移、媒体字段使用共享 `MediaField` 选择或上传、图片尺寸/标题/说明/链接/视频封面/图集布局/列数/比例），修改通过防抖自动保存草稿并刷新画布；`hero` 支持 `backgroundImage`，所有带共享布局的模块也可设置背景图。`HomeModules.astro` 支持 `richText`、`callout`、`steps`、`faq`、`chart`、`featureGrid`、`bookList`、`friendLinks`、`cardList`、`mediaGallery`、`mediaShowcase` 十一类首页区块，`hero`/`cta` 仅用于独立页面；`visible: false` 的模块在首页跳过。
 - 页面草稿/发布仍走 `PageService` + `PageRepository`；模块保存创建新的 draft revision，发布切换 `published_revision_id`。页面 Schema 要求至少 1 个模块，删除最后一个模块时 Studio 会提示改用「页面设置 → 删除」整页；首页模板自带的「个人简介 / 精选文章 / 最新文章 / 分类与标签」由 `index.astro` 固定渲染，不属于页面 Schema，因此在模块列表中只以只读的「站点默认」行展示（个人简介在所有模块之前，其余在模块之后），不可删除或排序。
 - 首页模块显示在首页 Hero 之后、原有 Featured/Latest/Browse 之前；无模块时完全不输出，不改变原首页。
+- 模板固定的四个区块（个人简介 `profile`、精选文章 `featured`、最新文章 `latest`、分类与标签 `taxonomy`）不在页面 Schema 内，由 `site_settings.homeHiddenModules` 控制显隐：`GET/PUT /api/admin/settings` 与 `/api/agent/settings` 均可读写，`index.astro` 读取后跳过被隐藏的区块；Studio 概览面板的「站点默认」列表用右侧眼睛按钮切换，未知或重复值由 `normalizeHiddenHomeModules` 过滤。
 
 ### Haklex 深度复用
 
@@ -92,7 +93,7 @@ Studio 直接调用现有 `GET/PUT /api/admin/settings`（`AdminSiteSettingsServ
 
 Pages 不再是独立后台页面，页面相关操作全部在 Studio 完成（旧的 `/admin/pages`、`/admin/pages/:id` 只做重定向）：
 
-- 页面切换器在顶栏最左侧（已移除品牌图标/标题），默认收起，点开后按「已发布 / 草稿」分组列出全部页面；当前页高亮，`?page=:id` 深链可直接打开；有译文的页面在标题旁显示语言短标（中 / EN / 日），顶栏当前路径也显示语言标记。初始未指定 `?page=` 时优先打开默认语言 `home-modules`。菜单使用 `fixed` + Portal，定位在完整顶栏下方并受视口边界约束。
+- 页面切换器在顶栏最左侧（已移除品牌图标/标题），默认收起，点开后按「已发布 / 草稿」分组列出全部页面；当前页高亮，`?page=:id` 深链可直接打开；有译文的页面在标题旁显示语言短标（中 / EN / 日），顶栏当前路径也显示语言标记。初始未指定 `?page=` 时优先打开默认语言 `home-modules`；若站点还没有该保留页面（例如全新部署），Studio 会自动创建一个空白首页内容草稿并直接载入编辑。菜单使用 `fixed` + Portal，定位在完整顶栏下方并受视口边界约束。
 - 新建：切换器内联表单 `POST /api/pages`，支持可选自定义 slug、页面语言（默认简体中文）与页面模板（空白页面 / 标准文章页 `article` / 指南教程 `guide` / 关于页面 `about`）；选择模板时由服务端生成对应语言的规范占位草稿，创建后立即载入画布。复制页面保留源页面语言（`POST /api/pages` 传入 `locale`）。
 - AI 生成：切换器「AI 生成」打开 `PageGeneratorPanel`（`/api/ai/generate/page` 流式生成并校验 Schema → 创建草稿），完成后 Studio 自动打开该草稿。
 - 页面设置（面板底部「页面设置」）：标题、路径、SEO 描述走 `PUT /api/pages/:id`；发布 `POST /api/pages/:id/publish`；复制用同一个 `POST /api/pages`；删除 `DELETE /api/pages/:id`（仅 admin、CSRF、审计 `page.delete`）。

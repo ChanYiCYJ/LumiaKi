@@ -29,6 +29,12 @@ const [{ featured, latest, categories, tags }, homeModules] = await Promise.all(
   getHomeModules(env, { studioDraft, locale }),
 ]);
 const topTags = tags.slice(0, 12);
+// Fixed home blocks can be hidden in Studio; schema modules have their own `visible` flag.
+const hiddenHomeModules = new Set<string>(siteConfig.homeHiddenModules ?? []);
+const showProfile = !hiddenHomeModules.has('profile');
+const showFeatured = !hiddenHomeModules.has('featured');
+const showLatest = !hiddenHomeModules.has('latest');
+const showTaxonomy = !hiddenHomeModules.has('taxonomy');
 ---
 
 <PublicLayout canonicalPath="/">
@@ -36,11 +42,11 @@ const topTags = tags.slice(0, 12);
     class:list={['page-shell', 'home', { 'home--with-bg': Boolean(siteConfig.homeBackgroundImage) }]}
     style={homeBackgroundStyle}
   >
-    <BlogProfile />
+    {showProfile && <BlogProfile />}
     <HomeModules locale={locale} model={homeModules} studio={studioDraft} />
 
     {
-      featured && (
+      showFeatured && featured && (
         <StaggerContainer
           as="section"
           aria-labelledby="featured-heading"
@@ -62,26 +68,28 @@ const topTags = tags.slice(0, 12);
       )
     }
 
-    <StaggerContainer as="section" aria-labelledby="latest-heading" class="home-section" group="home-latest" stagger={65}>
-      <FadeIn as="header" class="section-heading" order={0}>
-        <h2 class="section-title" id="latest-heading">
-          {t('home.latest')}
-        </h2>
-        <a class="section-link" href={localizePath('/articles', locale)}>
-          {t('home.allArticles')}
-          <span aria-hidden="true">→</span>
-        </a>
-      </FadeIn>
-      <ArticleList
-        emptyDescription={t('home.emptyDescription')}
-        emptyTitle={t('home.emptyTitle')}
-        headingLevel="h3"
-        posts={latest}
-      />
-    </StaggerContainer>
+    {showLatest && (
+      <StaggerContainer as="section" aria-labelledby="latest-heading" class="home-section" group="home-latest" stagger={65}>
+        <FadeIn as="header" class="section-heading" order={0}>
+          <h2 class="section-title" id="latest-heading">
+            {t('home.latest')}
+          </h2>
+          <a class="section-link" href={localizePath('/articles', locale)}>
+            {t('home.allArticles')}
+            <span aria-hidden="true">→</span>
+          </a>
+        </FadeIn>
+        <ArticleList
+          emptyDescription={t('home.emptyDescription')}
+          emptyTitle={t('home.emptyTitle')}
+          headingLevel="h3"
+          posts={latest}
+        />
+      </StaggerContainer>
+    )}
 
     {
-      (categories.length > 0 || topTags.length > 0) && (
+      showTaxonomy && (categories.length > 0 || topTags.length > 0) && (
         <StaggerContainer as="section" aria-labelledby="browse-heading" class="home-section" group="home-browse">
           <FadeIn as="header" class="section-heading" order={0}>
             <h2 class="section-title" id="browse-heading">

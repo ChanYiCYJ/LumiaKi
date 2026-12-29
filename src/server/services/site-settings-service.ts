@@ -14,6 +14,10 @@ import {
   socialLinks,
   type SiteFocusItem,
 } from '@/config/site';
+import {
+  normalizeHiddenHomeModules,
+  type HomeDefaultModuleId,
+} from '@/config/home-modules';
 
 export const DEFAULT_SITE_SETTINGS = {
   siteName: 'Lumiaki',
@@ -66,6 +70,8 @@ export interface AdminSiteSettings {
   homeHeroImage: string;
   homeBackgroundImage: string;
   shareImage: string;
+  /** Fixed home blocks hidden in Studio: profile / featured / latest / taxonomy. */
+  homeHiddenModules: HomeDefaultModuleId[];
   authorName: string;
   language: string;
   timezone: string;
@@ -254,6 +260,7 @@ export class AdminSiteSettingsService {
         homeHeroImage: asText(stored.homeHeroImage, ''),
         homeBackgroundImage: asText(stored.homeBackgroundImage, ''),
         shareImage: asText(stored.shareImage, ''),
+        homeHiddenModules: normalizeHiddenHomeModules(stored.homeHiddenModules),
         authorName: asText(stored.authorName, ''),
         language: asText(stored.language, DEFAULT_SITE_SETTINGS.language),
         timezone: asText(stored.timezone, DEFAULT_SITE_SETTINGS.timezone),

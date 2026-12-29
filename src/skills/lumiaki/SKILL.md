@@ -400,6 +400,8 @@ Book list / friend links / card list examples:
 
 The homepage modules are stored as a page schema in the reserved page whose `slug` is `home-modules`. Home renders only these section types: `richText`, `callout`, `steps`, `faq`, `chart`, `featureGrid`, `bookList`, `friendLinks`, `cardList`, `mediaGallery`, `mediaShowcase` (`hero` and `cta` are standalone-page only). Hidden sections (`visible: false`) are skipped.
 
+The fixed template blocks (`profile`, `featured`, `latest`, `taxonomy`) live outside the page schema. Hide or restore them with `PUT /api/agent/settings` body `{ "homeHiddenModules": ["latest"] }` (values: `profile`, `featured`, `latest`, `taxonomy`); Studio exposes the same toggles in the layout panel.
+
 To update the homepage:
 
 1. `GET /api/agent/pages?limit=200` and find the page with `slug: "home-modules"`; read it with `GET /api/agent/pages/:id`.

@@ -4,6 +4,8 @@ import {
   ChevronDown,
   Code2,
   Copy,
+  Eye,
+  EyeOff,
   ExternalLink,
   FilePlus2,
   GripVertical,
@@ -32,6 +34,11 @@ import type {
   AdminSocialLink,
 } from '@/server/services/site-settings-service';
 import { FOCUS_ICON_OPTIONS } from '@/config/site';
+import {
+  HOME_DEFAULT_MODULE_IDS,
+  HOME_DEFAULT_MODULES,
+  type HomeDefaultModuleId,
+} from '@/config/home-modules';
 import { DEFAULT_LOCALE, LOCALES, LOCALE_META, localizePath, type Locale } from '@/i18n/config';
 import { LOCALIZED_SITE_DEFAULTS } from '@/i18n/site-defaults';
 import type { PageSchema } from '@/lib/page-schema';
@@ -57,6 +64,7 @@ const SETTING_KEYS = [
   'homeHeroImage',
   'homeBackgroundImage',
   'shareImage',
+  'homeHiddenModules',
   'socialLinks',
   'navigation',
   'focus',
@@ -1074,15 +1082,40 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         setDraftSettings(settingsResult.settings);
         setPages(pagesResult.pages);
         const requested = new URLSearchParams(window.location.search).get('page');
-        const target =
-          (requested ? pagesResult.pages.find((page) => page.id === requested) : null) ??
+        const requestedPage = requested
+          ? pagesResult.pages.find((page) => page.id === requested)
+          : null;
+        let homeModulesPage =
           pagesResult.pages.find(
             (page) =>
               page.slug === HOME_MODULES_SLUG &&
               (page.locale ?? DEFAULT_LOCALE) === DEFAULT_LOCALE,
           ) ??
           pagesResult.pages.find((page) => page.slug === HOME_MODULES_SLUG) ??
-          pagesResult.pages[0];
+          null;
+        if (!homeModulesPage && !requestedPage) {
+          // Fresh deployments have no reserved homepage page yet. Create an
+          // empty draft on first open so Studio always lands on homepage editing.
+          try {
+            const created = await apiJson<{ page: PageApi }>('/api/pages', {
+              method: 'POST',
+              csrfToken,
+              body: JSON.stringify({
+                title: HOME_MODULES_TITLE,
+                slug: HOME_MODULES_SLUG,
+                locale: DEFAULT_LOCALE,
+              }),
+            });
+            if (cancelled) return;
+            const createdSummary = pageSummaryFromApi(created.page);
+            homeModulesPage = createdSummary;
+            setPages((list) => [createdSummary, ...list]);
+            setNotice('已自动创建首页内容页草稿，发布后首页才会读取其中的模块。');
+          } catch (caught) {
+            if (!cancelled) setNotice(`首页内容页自动创建失败：${messageOf(caught)}`);
+          }
+        }
+        const target = requestedPage ?? homeModulesPage ?? pagesResult.pages[0];
         if (!target) {
           historyRef.current = { items: [{ settings: settingsResult.settings, schema: emptySchema() }], index: 0 };
           setHistoryTick((tick) => tick + 1);
@@ -1112,7 +1145,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [csrfToken]);
 
   const dirtySettings = useMemo(
     () => (savedSettings && draftSettings ? Object.keys(settingsPatch(savedSettings, draftSettings)).length > 0 : false),
@@ -1380,6 +1413,20 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         itemIndex === index ? { ...item, ...patch } : item,
       );
       commitSettings({ ...draftSettings, socialLinks });
+    },
+    [commitSettings, draftSettings],
+  );
+
+  const toggleHomeDefaultModule = useCallback(
+    (id: HomeDefaultModuleId) => {
+      if (!draftSettings) return;
+      const hidden = new Set(draftSettings.homeHiddenModules);
+      if (hidden.has(id)) hidden.delete(id);
+      else hidden.add(id);
+      commitSettings({
+        ...draftSettings,
+        homeHiddenModules: HOME_DEFAULT_MODULE_IDS.filter((item) => hidden.has(item)),
+      });
     },
     [commitSettings, draftSettings],
   );
@@ -2957,11 +3004,33 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                       </div>
                     )}
                     {activePage.slug === HOME_MODULES_SLUG && (
-                      <ul aria-label="首页默认区块（位于模块之前）" className="studio-default-list">
-                        <li title="由首页模板固定渲染，不写入页面 Schema，不能在此删除。">
-                          <span className="studio-row-label">个人简介</span>
-                          <span className="studio-row-value">站点默认</span>
-                        </li>
+                      <ul
+                        aria-label="首页默认区块（位于模块之前）"
+                        className="studio-default-list"
+                      >
+                        {HOME_DEFAULT_MODULES.filter((item) => item.position === 'before').map(
+                          (item) => {
+                            const hidden =
+                              draftSettings?.homeHiddenModules.includes(item.id) ?? false;
+                            return (
+                              <li className={hidden ? 'is-hidden' : undefined} key={item.id}>
+                                <span className="studio-row-label">{item.label}</span>
+                                <span className="studio-row-value">站点默认</span>
+                                <button
+                                  aria-label={hidden ? `显示${item.label}` : `隐藏${item.label}`}
+                                  aria-pressed={!hidden}
+                                  className="studio-row-toggle"
+                                  disabled={!draftSettings}
+                                  onClick={() => toggleHomeDefaultModule(item.id)}
+                                  title={hidden ? '已隐藏，点击显示' : '点击隐藏'}
+                                  type="button"
+                                >
+                                  {hidden ? <EyeOff size={12} /> : <Eye size={12} />}
+                                </button>
+                              </li>
+                            );
+                          },
+                        )}
                       </ul>
                     )}
                     {sections.length === 0 ? (
@@ -3053,19 +3122,33 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                       </ol>
                     )}
                     {activePage.slug === HOME_MODULES_SLUG && (
-                      <ul aria-label="首页默认区块（位于模块之后）" className="studio-default-list">
-                        <li title="有精选文章时由首页模板渲染，不写入页面 Schema，不能在此删除。">
-                          <span className="studio-row-label">精选文章</span>
-                          <span className="studio-row-value">站点默认</span>
-                        </li>
-                        <li title="由首页模板固定渲染，不写入页面 Schema，不能在此删除。">
-                          <span className="studio-row-label">最新文章</span>
-                          <span className="studio-row-value">站点默认</span>
-                        </li>
-                        <li title="有分类或标签时由首页模板渲染，不写入页面 Schema，不能在此删除。">
-                          <span className="studio-row-label">分类与标签</span>
-                          <span className="studio-row-value">站点默认</span>
-                        </li>
+                      <ul
+                        aria-label="首页默认区块（位于模块之后）"
+                        className="studio-default-list"
+                      >
+                        {HOME_DEFAULT_MODULES.filter((item) => item.position === 'after').map(
+                          (item) => {
+                            const hidden =
+                              draftSettings?.homeHiddenModules.includes(item.id) ?? false;
+                            return (
+                              <li className={hidden ? 'is-hidden' : undefined} key={item.id}>
+                                <span className="studio-row-label">{item.label}</span>
+                                <span className="studio-row-value">站点默认</span>
+                                <button
+                                  aria-label={hidden ? `显示${item.label}` : `隐藏${item.label}`}
+                                  aria-pressed={!hidden}
+                                  className="studio-row-toggle"
+                                  disabled={!draftSettings}
+                                  onClick={() => toggleHomeDefaultModule(item.id)}
+                                  title={hidden ? '已隐藏，点击显示' : '点击隐藏'}
+                                  type="button"
+                                >
+                                  {hidden ? <EyeOff size={12} /> : <Eye size={12} />}
+                                </button>
+                              </li>
+                            );
+                          },
+                        )}
                       </ul>
                     )}
                     <button
@@ -3077,7 +3160,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                       添加模块
                     </button>
                     <p className="studio-hint">
-                      拖动卡片排序；在画布中拖模块右侧手柄可缩放宽度。「站点默认」区块由首页模板固定渲染，不在页面模块内。
+                      拖动卡片排序；在画布中拖模块右侧手柄可缩放宽度。「站点默认」区块由首页模板渲染，可用右侧按钮隐藏或恢复。
                     </p>
                   </>
                 )}
