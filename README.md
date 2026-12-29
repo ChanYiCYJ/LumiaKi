@@ -11,7 +11,7 @@
   ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
   ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)
 
-  [在线站点](https://lumiaki.yogofor.top) · [部署文档](docs/cloudflare-deployment.md) · [系统架构](ARCHITECTURE.md) · [API 文档](docs/api.md) · [问题反馈](https://github.com/ChanYiCYJ/LumiaKi/issues)
+  [生产站点](https://blog.yogofor.top) · [测试站点](https://lumiaki.yogofor.top) · [部署文档](docs/cloudflare-deployment.md) · [系统架构](ARCHITECTURE.md) · [API 文档](docs/api.md) · [问题反馈](https://github.com/ChanYiCYJ/LumiaKi/issues)
 </div>
 
 > [!NOTE]
@@ -180,8 +180,10 @@ scripts/                 # 本地运行、seed、E2E、测试上游、release
 | `npm run check` | typecheck / lint / test / build |
 | `npm run db:migrate:local` | 应用本地 D1 migration |
 | `npm run db:migrate:remote` | 应用生产 D1 migration |
+| `npm run db:migrate:test` | 应用测试站 D1 migration |
 | `npm run deploy` | 构建并使用 `wrangler.jsonc` 部署 |
-| `npm run deploy:prod` | 使用 `wrangler.production.jsonc` 部署维护者生产环境 |
+| `npm run deploy:prod` | 使用 `wrangler.production.jsonc` 部署维护者生产环境（`blog.yogofor.top`） |
+| `npm run deploy:test` | 使用 `wrangler.test.jsonc` 部署测试环境（`lumiaki.yogofor.top`） |
 | `npm run release -- patch` | 提升版本、更新 CHANGELOG、检查、提交、打标签并推送 |
 | `node scripts/test-upstream.mjs` | 启动本地 OpenAI-compatible 测试上游 |
 | `node scripts/e2e-local.mjs` | 运行本地 API E2E（需 dev server + 测试上游） |
@@ -193,7 +195,7 @@ scripts/                 # 本地运行、seed、E2E、测试上游、release
 - **Build command**：`npm run build`
 - **Deploy command**：`npm run deploy`（执行 D1 remote migration 后 `wrangler deploy`）
 
-一键部署使用 `wrangler.jsonc` 通用模板；维护者现有生产部署（`lumiaki.yogofor.top`，独立 D1/KV/R2）位于 `wrangler.production.jsonc`，通过 `npm run deploy:prod` 发布。部署后至少配置 `ADMIN_BOOTSTRAP_TOKEN` 与 `SITE_URL`，然后在 `/login` 创建首位管理员。详见 [Cloudflare 部署文档](docs/cloudflare-deployment.md)。
+一键部署使用 `wrangler.jsonc` 通用模板；维护者生产站点（`blog.yogofor.top`，独立 D1/KV/R2）位于 `wrangler.production.jsonc`，通过 `npm run deploy:prod` 发布；测试站点（`lumiaki.yogofor.top`）位于 `wrangler.test.jsonc`，通过 `npm run deploy:test` 发布。部署后至少配置 `ADMIN_BOOTSTRAP_TOKEN` 与 `SITE_URL`，然后在 `/login` 创建首位管理员。详见 [Cloudflare 部署文档](docs/cloudflare-deployment.md)。
 
 ## 安全与数据
 

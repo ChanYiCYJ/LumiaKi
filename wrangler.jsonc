@@ -2,8 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   // 通用/自托管模板：供 "Deploy to Cloudflare" 按钮与手动部署使用。
   // Cloudflare 会在克隆后的账号中自动创建并替换下列 D1/KV/R2 资源 ID。
-  // 维护者现有生产部署（独立资源与自定义域）在 wrangler.production.jsonc，
-  // 使用 `npm run deploy:prod` 部署。
+  // 维护者生产部署（blog.yogofor.top，独立资源与自定义域）在 wrangler.production.jsonc，
+  // 使用 `npm run deploy:prod` 部署；测试站点在 wrangler.test.jsonc，使用 `npm run deploy:test`。
   "name": "lumia-blog",
   // Astro 6+ uses the adapter entrypoint instead of a generated dist/_worker.js.
   "main": "@astrojs/cloudflare/entrypoints/server",

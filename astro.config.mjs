@@ -4,7 +4,8 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 
 // The default points at the generic template used by the "Deploy to Cloudflare"
-// button. `npm run deploy:prod` rebuilds with wrangler.production.jsonc instead.
+// button. `npm run deploy:prod` rebuilds with wrangler.production.jsonc, and
+// `npm run deploy:test` rebuilds with wrangler.test.jsonc instead.
 const wranglerConfigPath = process.env.LUMIA_WRANGLER_CONFIG || 'wrangler.jsonc';
 
 function skillHotReload() {

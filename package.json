@@ -30,10 +30,12 @@
     "release": "node scripts/release.mjs",
     "db:migrate:local": "node scripts/run-local.mjs wrangler d1 migrations apply lumia-blog-db --local",
     "db:migrate:remote": "node scripts/run-local.mjs wrangler d1 migrations apply DB --remote --config wrangler.production.jsonc",
+    "db:migrate:test": "node scripts/run-local.mjs wrangler d1 migrations apply DB --remote --config wrangler.test.jsonc",
     "seed:generate": "node scripts/generate-seed.mjs",
     "db:seed:local": "node scripts/run-local.mjs wrangler d1 execute lumia-blog-db --local --file=./seed/demo.sql",
     "deploy": "node scripts/deploy.mjs --skip-build",
-    "deploy:prod": "node scripts/deploy.mjs --production"
+    "deploy:prod": "node scripts/deploy.mjs --production",
+    "deploy:test": "node scripts/deploy.mjs --test"
   },
   "cloudflare": {
     "bindings": {

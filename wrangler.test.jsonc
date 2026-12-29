@@ -1,0 +1,44 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // 测试站点：https://lumiaki.yogofor.top，使用独立的 D1/KV/R2 资源。
+  // 部署命令：npm run deploy:test。生产站点见 wrangler.production.jsonc。
+  "name": "lumia-blog",
+  // Astro 6+ uses the adapter entrypoint instead of a generated dist/_worker.js.
+  "main": "@astrojs/cloudflare/entrypoints/server",
+  "compatibility_date": "2026-08-04",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "lumia-blog-db",
+      "database_id": "e2222ec0-fdfd-4fc6-bb82-657618c29adb",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "a9c60d294853426ba6a2c352b1c21520"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "lumia-blog-media"
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "lumiaki.yogofor.top",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "production",
+    "SITE_NAME": "Lumiaki",
+    "SITE_URL": "https://lumiaki.yogofor.top"
+  }
+}

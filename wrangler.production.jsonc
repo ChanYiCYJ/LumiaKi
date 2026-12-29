@@ -1,9 +1,9 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // 维护者现有生产部署：D1/KV/R2 为独立资源，并通过自定义域
-  // lumiaki.yogofor.top 对外提供服务。部署命令：npm run deploy:prod。
+  // 维护者生产站点：https://blog.yogofor.top，使用独立的 D1/KV/R2 资源。
+  // 部署命令：npm run deploy:prod。测试站点见 wrangler.test.jsonc，
   // 一键部署与他人自托管请使用根目录 wrangler.jsonc。
-  "name": "lumia-blog",
+  "name": "lumiaki-blog",
   // Astro 6+ uses the adapter entrypoint instead of a generated dist/_worker.js.
   "main": "@astrojs/cloudflare/entrypoints/server",
   "compatibility_date": "2026-08-04",
@@ -11,35 +11,36 @@
   "observability": {
     "enabled": true
   },
+  "workers_dev": false,
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "lumia-blog-db",
-      "database_id": "e2222ec0-fdfd-4fc6-bb82-657618c29adb",
+      "database_name": "lumiaki-blog-db",
+      "database_id": "0a86ee58-6d2b-4b3c-ba62-a68709a38730",
       "migrations_dir": "migrations"
     }
   ],
   "kv_namespaces": [
     {
       "binding": "KV",
-      "id": "a9c60d294853426ba6a2c352b1c21520"
+      "id": "178429a979d840a2b580af137e38cb6c"
     }
   ],
   "r2_buckets": [
     {
       "binding": "MEDIA",
-      "bucket_name": "lumia-blog-media"
+      "bucket_name": "lumiaki-blog-media"
     }
   ],
   "routes": [
     {
-      "pattern": "lumiaki.yogofor.top",
+      "pattern": "blog.yogofor.top",
       "custom_domain": true
     }
   ],
   "vars": {
     "ENVIRONMENT": "production",
     "SITE_NAME": "Lumiaki",
-    "SITE_URL": "https://lumiaki.yogofor.top"
+    "SITE_URL": "https://blog.yogofor.top"
   }
 }

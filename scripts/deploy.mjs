@@ -6,17 +6,26 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
-const knownArgs = new Set(['--production', '--skip-build']);
+const knownArgs = new Set(['--production', '--test', '--skip-build']);
 const unknown = [...args].filter((arg) => !knownArgs.has(arg));
 if (unknown.length > 0) {
   console.error(`[deploy] Unknown option(s): ${unknown.join(', ')}`);
-  console.error('Usage: node scripts/deploy.mjs [--production] [--skip-build]');
+  console.error('Usage: node scripts/deploy.mjs [--production|--test] [--skip-build]');
   process.exit(1);
 }
 
 const production = args.has('--production');
+const test = args.has('--test');
 const skipBuild = args.has('--skip-build');
-const configPath = production ? 'wrangler.production.jsonc' : 'wrangler.jsonc';
+if (production && test) {
+  console.error('[deploy] --production and --test cannot be used together.');
+  process.exit(1);
+}
+const configPath = production
+  ? 'wrangler.production.jsonc'
+  : test
+    ? 'wrangler.test.jsonc'
+    : 'wrangler.jsonc';
 const generatedConfig = resolve(ROOT, 'dist/server/wrangler.json');
 const env = { ...process.env, LUMIA_WRANGLER_CONFIG: configPath };
 

@@ -39,11 +39,12 @@ npm run version:show        # 查看 package.json 中的当前版本
 npm run release -- patch    # 发布 patch 版本（提升版本、更新 CHANGELOG、检查、提交、打标签并推送）
 npm run db:migrate:local
 npm run db:migrate:remote   # 维护者生产配置 wrangler.production.jsonc
+npm run db:migrate:test     # 维护者测试配置 wrangler.test.jsonc
 node scripts/test-upstream.mjs  # 仅本地 OpenAI-compatible 测试替身
 node scripts/e2e-local.mjs      # 需要 dev server + 测试替身
 ```
 
-部署配置区分：`wrangler.jsonc` 是通用/一键部署模板，`wrangler.production.jsonc` 是维护者现有生产部署（`npm run deploy:prod`）。README 与 `docs/cloudflare-deployment.md` 有完整说明。
+部署配置区分：`wrangler.jsonc` 是通用/一键部署模板，`wrangler.production.jsonc` 是维护者生产站点 `blog.yogofor.top`（`npm run deploy:prod`），`wrangler.test.jsonc` 是测试站点 `lumiaki.yogofor.top`（`npm run deploy:test`）。README 与 `docs/cloudflare-deployment.md` 有完整说明。
 
 Windows 沙箱/受限环境如果 Workerd 报临时目录 `CreateDirectory` 拒绝访问，请使用 npm scripts（它们经 `scripts/run-local.mjs` 把 TEMP/TMP 指向 `.tmp/`），或手动将 `TEMP/TMP/TMPDIR` 指向工作区可写目录。不要因此修改生产 Worker 代码。
 

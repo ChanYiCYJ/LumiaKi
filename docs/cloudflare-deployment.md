@@ -10,10 +10,11 @@
 
 未配置任何 Queue producer/consumer；没有自定义 Worker entrypoint。`wrangler.jsonc` 的 `main` 是 `@astrojs/cloudflare/entrypoints/server`。
 
-仓库维护两份 Wrangler 配置：
+仓库维护三份 Wrangler 配置：
 
 - `wrangler.jsonc`：通用模板，供 README 的 **Deploy to Cloudflare** 一键部署按钮与他人自托管使用。D1/KV 使用占位 ID，Cloudflare 会在一键部署流程中自动创建并替换；不包含自定义域。
-- `wrangler.production.jsonc`：维护者现有生产部署（独立 D1/KV/R2 资源与 `lumiaki.yogofor.top` 自定义域），通过 `npm run deploy:prod` 使用。
+- `wrangler.production.jsonc`：维护者生产站点 `blog.yogofor.top`（Worker `lumiaki-blog`，独立 D1/KV/R2 资源），通过 `npm run deploy:prod` 使用。
+- `wrangler.test.jsonc`：维护者测试站点 `lumiaki.yogofor.top`（Worker `lumia-blog`，独立 D1/KV/R2 资源），通过 `npm run deploy:test` 使用。
 
 ## 0. 一键部署（推荐新用户）
 
@@ -46,7 +47,7 @@ npx wrangler r2 bucket create lumia-blog-media
 
 R2 绑定使用 `bucket_name`，不需要额外 ID。若账号已有同名资源，改用 `wrangler d1 list` / `wrangler kv namespace list` / `wrangler r2 bucket list` 获取实际值。
 
-> 仓库维护者的现有生产部署在 `wrangler.production.jsonc` 中：使用独立的 D1/KV/R2 资源，通过 `routes[].custom_domain` 把 `lumiaki.yogofor.top` 绑定到 Worker `lumia-blog`，并设置 `ENVIRONMENT=production`、`SITE_URL=https://lumiaki.yogofor.top`。Worker 名与 D1/R2 资源名沿用既有 `lumia-blog*` 标识，不影响站点品牌 `Lumiaki`。若要在其他环境部署，必须换用独立的 D1/KV/R2 与站点域名，避免共享数据；`ENVIRONMENT=production` 同时确保 RSS/sitemap 不指向 localhost，且不会启用仅开发期可用的不安全 Provider 配置。
+> 仓库维护者的生产部署在 `wrangler.production.jsonc` 中：使用独立的 D1/KV/R2 资源（`lumiaki-blog-db`、`LUMIAKI_RATE_LIMIT`、`lumiaki-blog-media`），通过 `routes[].custom_domain` 把 `blog.yogofor.top` 绑定到 Worker `lumiaki-blog`，并设置 `ENVIRONMENT=production`、`SITE_URL=https://blog.yogofor.top`。测试站点 `lumiaki.yogofor.top` 与 Worker `lumia-blog` 使用 `wrangler.test.jsonc` 与独立的 `lumia-blog*` 资源；两站数据完全隔离，不要合并 D1/KV/R2。若要在其他环境部署，必须换用独立的 D1/KV/R2 与站点域名，避免共享数据；`ENVIRONMENT=production` 同时确保 RSS/sitemap 不指向 localhost，且不会启用仅开发期可用的不安全 Provider 配置。
 
 建议用 Wrangler 配置非敏感变量，用 Dashboard 或 `wrangler secret put` 配置密钥：
 
@@ -73,6 +74,9 @@ R2 绑定使用 `bucket_name`，不需要额外 ID。若账号已有同名资源
 - `0009_github_oauth.sql` / `0009_i18n.sql`：GitHub 登录绑定；多语言字段（`posts` / `pages` 的 `locale`、`translation_group_id` 与按语言唯一 slug，以及 `category_translations` / `tag_translations` 表）
 - `0010_brand_lumiaki.sql`：仅在默认站点名仍为旧品牌时将 `siteName` 更新为 `Lumiaki`
 - `0011_media_library.sql`：扩展 `media` 元数据（原始文件名、描述、标签、分类、缩略图、校验和、宽高、更新时间）并回填既有行；既有媒体 URL `/api/media/:id/content` 保持不变，媒体对象仍存于 R2 `MEDIA`，无需迁移 R2 key。若从旧版本升级，先执行本迁移再启用媒体中心/替换/引用保护功能。服务端会对上传内容做扩展名/MIME + 内容签名校验（伪装文件拒绝）、SVG 净化与大小限制（图片 10MB、SVG 5MB、视频 50MB、音频 30MB、文档 10MB、缩略图 2MB），并在删除仍被引用的素材时返回 409 `MEDIA_IN_USE`（需显式 `force=true`），避免误删造成前台断链。
+- `0012_translation_jobs.sql` / `0013_translation_job_search_query.sql`：AI 翻译任务表、同组译文唯一约束、进行中任务唯一索引与可选搜索词
+- `0014_conversation_page_scope.sql`：Studio Pilot 会话的页面作用域字段与索引
+- `0015_provider_credentials.sql`：后台加密保存 Provider 密钥的密文表（主密钥仅来自 Worker Secret）
 
 多语言界面文案在 Worker 代码内静态打包，不需要额外迁移或外部翻译服务；内容译文存储在 D1 上述表中。后台/Studio 的 AI 翻译与优化通过全局 AI Core（模型 Provider + 可选 DeepSeek 官方 Search API）生成目标语言草稿，不自动发布。
 
@@ -86,6 +90,12 @@ npm run db:migrate:local
 
 ```bash
 npm run db:migrate:remote
+```
+
+维护者测试站（读取 `wrangler.test.jsonc`）：
+
+```bash
+npm run db:migrate:test
 ```
 
 自托管模板的远程迁移：
@@ -192,9 +202,15 @@ npm run deploy          # 对 dist/server/wrangler.json 执行远程迁移 + wra
 npm run deploy:prod
 ```
 
+维护者测试站部署（`wrangler.test.jsonc`）：
+
+```bash
+npm run deploy:test
+```
+
 >`npm run deploy` 不再自动构建；本地手动部署前需先执行 `npm run build`（或 `npm run check`）。Cloudflare Workers Builds 会先运行 Build command 再运行 Deploy command。`npm run deploy:prod` 则包含构建步骤，一步完成。
 
-构建产物在 `dist/`（ignored）。Astro 构建时会根据 `wranglerConfigPath` 生成 `dist/server/wrangler.json`：默认使用通用的 `wrangler.jsonc`；`npm run deploy:prod` 会设置 `LUMIA_WRANGLER_CONFIG=wrangler.production.jsonc` 再构建，因此 `dist/server/wrangler.json` 包含维护者的独立资源与 `routes`。部署脚本（`scripts/deploy.mjs`）随后使用这个生成配置执行 D1 迁移与 `wrangler deploy`。维护者的 `wrangler.production.jsonc` 通过 `routes` 的 `custom_domain: true` 在部署时绑定 `lumiaki.yogofor.top`（域名区必须与 Worker 在同一账号）。如需更换环境/域名：
+构建产物在 `dist/`（ignored）。Astro 构建时会根据 `wranglerConfigPath` 生成 `dist/server/wrangler.json`：默认使用通用的 `wrangler.jsonc`；`npm run deploy:prod` 会设置 `LUMIA_WRANGLER_CONFIG=wrangler.production.jsonc` 再构建，`npm run deploy:test` 则使用 `wrangler.test.jsonc`，因此 `dist/server/wrangler.json` 包含对应环境的独立资源与 `routes`。部署脚本（`scripts/deploy.mjs`）随后使用这个生成配置执行 D1 迁移与 `wrangler deploy`。`wrangler.production.jsonc` 通过 `routes` 的 `custom_domain: true` 在部署时绑定 `blog.yogofor.top`（域名区必须与 Worker 在同一账号），`wrangler.test.jsonc` 绑定 `lumiaki.yogofor.top`。如需更换环境/域名：
 
 - 修改 `routes` 与 `SITE_URL`，或在 Cloudflare Dashboard 的 Workers Routes/Custom Domains 绑定新域名；
 - 确保 `SITE_URL` 是用户实际访问的 HTTPS 源，避免 RSS/sitemap 混用；
