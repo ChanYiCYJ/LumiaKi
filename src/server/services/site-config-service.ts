@@ -4,6 +4,7 @@ import type { ApprovalService } from './approval-service';
 import { sanitizeSitePatch } from '@/ai/context/site-context';
 import { hashToolArgs } from '@/ai/tools/tool-guard';
 import { ForbiddenError } from '../http/errors';
+import { invalidatePublicSiteConfigCache } from './public-site-config';
 
 export class SiteConfigService implements SiteConfigPort {
   constructor(
@@ -56,6 +57,7 @@ export class SiteConfigService implements SiteConfigPort {
     }
     if (Object.keys(safePatch).length === 0) throw new ForbiddenError('站点配置变更不能为空');
     await this.settings.setMany(safePatch, input.actorId);
+    invalidatePublicSiteConfigCache();
     return { config: await this.getSiteConfig() };
   }
 }

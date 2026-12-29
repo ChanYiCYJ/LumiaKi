@@ -3,6 +3,8 @@ import ArticleItem from './ArticleItem.astro';
 import EmptyState from './EmptyState.astro';
 import StaggerContainer from '@/components/motion/StaggerContainer.astro';
 import type { PostSummary } from '@/lib/content/types';
+import { DEFAULT_LOCALE } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   posts: PostSummary[];
@@ -18,9 +20,13 @@ const {
   variant = 'default',
   showSummary = true,
   headingLevel = 'h2',
-  emptyTitle = '这里还没有文章',
-  emptyDescription = '等第一篇文章发布后，它会出现在这里。',
+  emptyTitle,
+  emptyDescription,
 } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const resolvedEmptyTitle = emptyTitle ?? t('list.emptyTitle');
+const resolvedEmptyDescription = emptyDescription ?? t('list.emptyDescription');
 const listClass = ['article-list', variant === 'compact' ? 'article-list--compact' : ''].filter(Boolean).join(' ');
 ---
 
@@ -43,6 +49,6 @@ const listClass = ['article-list', variant === 'compact' ? 'article-list--compac
       ))}
     </StaggerContainer>
   ) : (
-    <EmptyState description={emptyDescription} title={emptyTitle} />
+    <EmptyState description={resolvedEmptyDescription} title={resolvedEmptyTitle} />
   )
 }

@@ -30,6 +30,7 @@ export const PATCH: APIRoute = withApi(
       name: input.name ?? existing.name,
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
       description: input.description !== undefined ? input.description : existing.description,
+      ...(input.translations !== undefined ? { translations: input.translations } : {}),
     });
     if (!category) throw new NotFoundError('分类不存在');
     await recordAudit(new AuditRepository(env.DB), {

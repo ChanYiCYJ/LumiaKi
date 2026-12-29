@@ -2,6 +2,7 @@ import type { APIContext, APIRoute } from 'astro';
 import type { ZodType } from 'zod';
 import { env } from 'cloudflare:workers';
 import type { AuthContext } from '@/server/services/auth-service';
+import { hasAccountPermission } from '@/config/account-permissions';
 import { UnauthorizedError, AppError, BadRequestError } from './errors';
 import { enforceRateLimit } from './rate-limit';
 import { getCookie, SESSION_COOKIE } from './cookies';
@@ -106,25 +107,65 @@ function getRetryAfter(details: unknown): number {
   return 60;
 }
 
+export const DEFAULT_JSON_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
+
+async function readTextWithLimit(request: Request, maxBytes: number): Promise<string> {
+  const declared = Number(request.headers.get('content-length') ?? 0);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new AppError(413, 'PAYLOAD_TOO_LARGE', '请求体超过大小限制');
+  }
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new AppError(413, 'PAYLOAD_TOO_LARGE', '请求体超过大小限制');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
 export async function parseJsonBody<T>(
   request: Request,
   schema: ZodType<T>,
+  maxBytes = DEFAULT_JSON_BODY_LIMIT_BYTES,
 ): Promise<T> {
   const contentType = request.headers.get('content-type') ?? '';
   if (!contentType.toLowerCase().includes('application/json')) {
     throw new BadRequestError('Content-Type 必须是 application/json');
   }
+  const text = await readTextWithLimit(request, maxBytes);
   let raw: unknown;
   try {
-    raw = await request.json();
+    raw = JSON.parse(text);
   } catch {
     throw new BadRequestError('请求体不是合法 JSON');
   }
   return schema.parse(raw);
 }
 
-export async function readOptionalJson(request: Request): Promise<unknown> {
-  const text = await request.text();
+export async function readOptionalJson(
+  request: Request,
+  maxBytes = DEFAULT_JSON_BODY_LIMIT_BYTES,
+): Promise<unknown> {
+  const text = await readTextWithLimit(request, maxBytes);
   if (!text.trim()) return {};
   try {
     return JSON.parse(text);
@@ -200,6 +241,14 @@ export function requireAdmin(auth: AuthContext | null): AuthContext {
   const present = requireAuth(auth);
   if (present.user.role !== 'admin') {
     throw new AppError(403, 'FORBIDDEN', '此操作需要管理员权限');
+  }
+  return present;
+}
+
+export function requireAgentConfigure(auth: AuthContext | null): AuthContext {
+  const present = requireAuth(auth);
+  if (!hasAccountPermission(present.user, 'agent:configure')) {
+    throw new AppError(403, 'FORBIDDEN', '此操作需要「参与配置 Agent」权限');
   }
   return present;
 }

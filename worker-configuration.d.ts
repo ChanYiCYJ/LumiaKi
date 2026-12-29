@@ -27,6 +27,10 @@ declare global {
       DASHSCOPE_API_KEY?: string;
       ZHIPU_API_KEY?: string;
       CUSTOM_OPENAI_API_KEY?: string;
+      // Optional dedicated GitHub OAuth App for admin login binding.
+      // Callback URL must be <SITE_URL>/api/auth/github/callback.
+      GITHUB_OAUTH_CLIENT_ID?: string;
+      GITHUB_OAUTH_CLIENT_SECRET?: string;
       // Optional Gitalk comments (GitHub OAuth App + public Issues repository).
       GITALK_CLIENT_ID?: string;
       GITALK_CLIENT_SECRET?: string;

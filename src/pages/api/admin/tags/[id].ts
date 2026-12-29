@@ -29,6 +29,7 @@ export const PATCH: APIRoute = withApi(
     const tag = await service.updateTag(id, {
       name: input.name ?? existing.name,
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
+      ...(input.translations !== undefined ? { translations: input.translations } : {}),
     });
     if (!tag) throw new NotFoundError('标签不存在');
     await recordAudit(new AuditRepository(env.DB), {

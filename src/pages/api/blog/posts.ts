@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 
+import { DEFAULT_LOCALE, parseLocale } from '@/i18n/config';
 import type { PostSort } from '@/lib/content/types';
 import { errorResponse, jsonResponse, parsePositiveInteger } from '@/server/blog/http';
 import { listPosts } from '@/server/blog/service';
@@ -14,6 +15,7 @@ export const GET: APIRoute = async ({ url }) => {
       tagSlug: url.searchParams.get('tag') ?? undefined,
       query: url.searchParams.get('q') ?? undefined,
       sort,
+      locale: parseLocale(url.searchParams.get('locale')) ?? DEFAULT_LOCALE,
     });
     return jsonResponse(result);
   } catch (error) {

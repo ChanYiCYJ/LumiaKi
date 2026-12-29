@@ -1,0 +1,158 @@
+---
+import { RichArticleContent } from '@/components/article/RichArticleContent';
+import MediaGallery from '@/components/media/MediaGallery';
+import { MediaLightboxHost } from '@/components/media/ImageLightbox';
+import { SchemaChart } from '@/components/pages/SchemaChart';
+import {
+  SchemaBookList,
+  SchemaCardList,
+  SchemaFeatureGrid,
+  SchemaFriendLinks,
+  SchemaMediaShowcase,
+} from '@/components/pages/SchemaLists';
+import { SchemaCallout, SchemaFaq, SchemaSteps } from '@/components/pages/SchemaContent';
+import type { PageRenderModel, PageRenderSection } from '@/lib/page-schema';
+import '@/styles/home-modules.css';
+import { DEFAULT_LOCALE, LOCALE_META, type Locale } from '@/i18n/config';
+
+interface Props {
+  model: PageRenderModel | null;
+  studio?: boolean;
+  locale?: Locale;
+}
+
+type ModuleSection = Extract<
+  PageRenderSection,
+  {
+    type:
+      | 'richText'
+      | 'callout'
+      | 'steps'
+      | 'faq'
+      | 'chart'
+      | 'featureGrid'
+      | 'bookList'
+      | 'friendLinks'
+      | 'cardList'
+      | 'mediaGallery'
+      | 'mediaShowcase';
+  }
+>;
+
+const { model, studio = false, locale = Astro.locals.locale ?? DEFAULT_LOCALE } = Astro.props;
+
+function isModuleSection(section: PageRenderSection): section is ModuleSection {
+  return (
+    section.type === 'richText' ||
+    section.type === 'callout' ||
+    section.type === 'steps' ||
+    section.type === 'faq' ||
+    section.type === 'chart' ||
+    section.type === 'featureGrid' ||
+    section.type === 'bookList' ||
+    section.type === 'friendLinks' ||
+    section.type === 'cardList' ||
+    section.type === 'mediaGallery' ||
+    section.type === 'mediaShowcase'
+  );
+}
+
+const items = (model?.sections ?? []).flatMap((section, index) => {
+  if (!isModuleSection(section)) return [];
+  if ('visible' in section && section.visible === false) return [];
+  return [
+    {
+      section,
+      index,
+      spacing: section.spacing ?? 'normal',
+      background: section.background ?? 'none',
+      width: section.width ?? 'standard',
+      align: section.align ?? 'left',
+      widthPercent: section.widthPercent,
+      backgroundImage: 'backgroundImage' in section ? section.backgroundImage : undefined,
+      moduleType: section.type === 'richText' ? (section.moduleType ?? 'richText') : section.type,
+    },
+  ];
+});
+const hasRichText = items.some(({ section }) => section.type === 'richText');
+---
+
+{
+  items.length > 0 && (
+    <div class="home-modules" data-studio-home-modules>
+      {items.map(({ section, index, spacing, background, width, align, widthPercent, backgroundImage, moduleType }) => (
+        <section
+          class:list={[
+            'home-module',
+            `home-module--spacing-${spacing}`,
+            `home-module--background-${background}`,
+            `home-module--width-${width}`,
+            `home-module--align-${align}`,
+          ]}
+          data-background-image={backgroundImage ? 'true' : undefined}
+          data-studio-module={index}
+          data-studio-module-type={moduleType}
+          data-studio-resizable="true"
+          id={`home-module-${index}`}
+          style={[
+            widthPercent ? `max-width:${widthPercent}%` : '',
+            backgroundImage ? `--section-bg-image:url(${JSON.stringify(backgroundImage)})` : '',
+          ]
+            .filter(Boolean)
+            .join(';') || undefined}
+        >
+          {section.title && (
+            <header class="home-module-head">
+              {studio && <p class="meta-label">Module {String(index + 1).padStart(2, '0')}</p>}
+              <h2 class="home-module-title">{section.title}</h2>
+            </header>
+          )}
+          <div class="home-module-content">
+            {section.type === 'chart' ? (
+              <div class="home-module-chart">
+                <SchemaChart chartType={section.chartType} data={section.data} unit={section.unit} />
+              </div>
+            ) : section.type === 'richText' ? (
+              <RichArticleContent
+                client:visible
+                lang={LOCALE_META[locale].htmlLang}
+                theme="light"
+                value={section.lexicalState}
+              />
+            ) : section.type === 'mediaGallery' ? (
+              <>
+                {section.description && <p class="home-module-desc">{section.description}</p>}
+                <MediaGallery
+                  client:visible
+                  aspect={section.aspect ?? 'landscape'}
+                  columns={section.columns ?? 3}
+                  items={section.items}
+                  layout={section.layout ?? 'grid'}
+                  locale={locale}
+                />
+              </>
+            ) : section.type === 'mediaShowcase' ? (
+              <SchemaMediaShowcase client:visible locale={locale} section={section} />
+            ) : section.type === 'callout' ? (
+              <SchemaCallout section={section} />
+            ) : section.type === 'steps' ? (
+              <SchemaSteps section={section} />
+            ) : section.type === 'faq' ? (
+              <SchemaFaq section={section} />
+            ) : section.type === 'featureGrid' ? (
+              <SchemaFeatureGrid section={section} />
+            ) : section.type === 'bookList' ? (
+              <SchemaBookList locale={locale} section={section} />
+            ) : section.type === 'friendLinks' ? (
+              <SchemaFriendLinks section={section} />
+            ) : (
+              <SchemaCardList locale={locale} section={section} />
+            )}
+          </div>
+          {section.type === 'chart' && section.caption && <p class="home-module-caption">{section.caption}</p>}
+        </section>
+      ))}
+      {hasRichText && <MediaLightboxHost client:load locale={locale} />}
+    </div>
+  )
+}

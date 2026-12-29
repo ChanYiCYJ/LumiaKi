@@ -3,6 +3,8 @@ import CoverImage from './CoverImage.astro';
 import AnimatedCard from '@/components/motion/AnimatedCard.astro';
 import type { PostSummary } from '@/lib/content/types';
 import { formatDate, formatReadingTime } from '@/lib/format';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   post: PostSummary;
@@ -10,20 +12,22 @@ interface Props {
 }
 
 const { post, order = 0 } = Astro.props;
-const href = `/posts/${post.slug}`;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const href = localizePath(`/posts/${post.slug}`, locale);
 ---
 
-<AnimatedCard as="article" class="featured-article" order={order}>
+<AnimatedCard as="article" class="featured-article" data-studio-post={post.id} order={order}>
   <div class="featured-copy">
     <div class="featured-kicker">
       {
         post.category && (
-          <a class="article-item-category" href={`/articles?category=${post.category.slug}`}>
+          <a class="article-item-category" href={localizePath(`/articles?category=${post.category.slug}`, locale)}>
             {post.category.name}
           </a>
         )
       }
-      <span>Editor's pick</span>
+      <span>{t('post.editorsPick')}</span>
     </div>
     <h2 class="featured-title">
       <a href={href}>{post.title}</a>
@@ -32,20 +36,20 @@ const href = `/posts/${post.slug}`;
     <div class="featured-meta">
       <span>{post.authorName}</span>
       <span aria-hidden="true">·</span>
-      <time datetime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+      <time datetime={post.publishedAt}>{formatDate(post.publishedAt, locale)}</time>
       <span aria-hidden="true">·</span>
-      <span>{formatReadingTime(post.readingMinutes)}</span>
+      <span>{formatReadingTime(post.readingMinutes, locale)}</span>
       {post.tags.slice(0, 2).map((tag) => (
         <>
           <span aria-hidden="true">·</span>
-          <a href={`/articles?tag=${tag.slug}`}>{tag.name}</a>
+          <a href={localizePath(`/articles?tag=${tag.slug}`, locale)}>{tag.name}</a>
         </>
       ))}
     </div>
   </div>
   {
     post.coverImage && (
-      <a aria-label={`阅读《${post.title}》`} class="featured-cover" href={href} tabindex="-1">
+      <a aria-label={t('post.readArticle', { title: post.title })} class="featured-cover" href={href} tabindex="-1">
         <CoverImage
           alt={post.coverAlt || post.title}
           fetchpriority="high"

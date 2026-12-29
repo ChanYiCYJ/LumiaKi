@@ -1,5 +1,5 @@
 /**
- * Lumia motion system — the single source of truth for timed interactions.
+ * Lumiaki motion system — the single source of truth for timed interactions.
  *
  * `MOTION` is consumed by the client orchestrator (src/scripts/site-motion.ts),
  * while `motionRootStyle()` mirrors the same tokens as CSS custom properties for
@@ -23,6 +23,8 @@ export const MOTION = {
     micro: 0.22,
     press: 0.16,
     modal: 0.32,
+    /** Circular clip reveal when switching light/dark theme. */
+    theme: 0.56,
   },
   distance: {
     intro: 12,
@@ -61,6 +63,7 @@ export function motionRootStyle(): string {
     '--motion-duration-micro': `${MOTION.duration.micro}s`,
     '--motion-duration-press': `${MOTION.duration.press}s`,
     '--motion-duration-modal': `${MOTION.duration.modal}s`,
+    '--motion-duration-theme': `${MOTION.duration.theme}s`,
     '--motion-distance-intro': `${MOTION.distance.intro}px`,
     '--motion-distance-card': `${MOTION.distance.card}px`,
     '--motion-distance-hero': `${MOTION.distance.hero}px`,

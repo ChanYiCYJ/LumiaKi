@@ -5,12 +5,15 @@ import type {
   PostDocumentRecord,
   PostSummary,
 } from '@/ai/types/tool';
+import type { Locale } from '@/i18n/config';
 
 export function postToDocument(post: PostRecord): PostDocumentRecord {
   return {
     id: post.id,
     title: post.title,
     slug: post.slug,
+    locale: post.locale,
+    translationGroupId: post.translationGroupId,
     status: post.status,
     lexicalState: post.lexicalState,
     litexml: post.litexml,
@@ -18,6 +21,24 @@ export function postToDocument(post: PostRecord): PostDocumentRecord {
     metadata: post.metadata,
     version: post.version,
     updatedAt: post.updatedAt,
+  };
+}
+
+export function postToDetail(
+  post: PostRecord,
+  taxonomy: {
+    category: { id: string; name: string; slug: string } | null;
+    tags: Array<{ id: string; name: string; slug: string }>;
+  },
+) {
+  return {
+    ...postToDocument(post),
+    hasUnpublishedChanges: post.hasUnpublishedChanges,
+    revisionId: post.revisionId,
+    currentRevisionId: post.currentRevisionId,
+    publishedRevisionId: post.publishedRevisionId,
+    publishedAt: post.publishedAt,
+    taxonomy,
   };
 }
 
@@ -35,6 +56,7 @@ export class ContentService implements ContentServicePort {
 
   async createPostDraft(input: {
     title: string;
+    locale?: Locale;
     document: LexicalDocument;
     metadata: Record<string, unknown>;
     actorId: string;
@@ -45,6 +67,7 @@ export class ContentService implements ContentServicePort {
       authorId: input.actorId || null,
       title: input.title,
       ...(input.slug ? { slug: input.slug } : {}),
+      ...(input.locale ? { locale: input.locale } : {}),
       lexicalState: input.document.lexicalState,
       litexml: input.document.litexml,
       markdown: input.document.markdown,
@@ -87,6 +110,11 @@ export class ContentService implements ContentServicePort {
     return post ? postToDocument(post) : null;
   }
 
+  async updatePostSlug(id: string, slug: string): Promise<PostDocumentRecord | null> {
+    const post = await this.posts.updateSlug(id, slug);
+    return post ? postToDocument(post) : null;
+  }
+
   async publishPost(id: string): Promise<PostDocumentRecord | null> {
     const post = await this.posts.publish(id);
     return post ? postToDocument(post) : null;
@@ -104,8 +132,20 @@ export class ContentService implements ContentServicePort {
     return this.posts.listPublished(limit);
   }
 
-  async getPublicPostBySlug(slug: string): Promise<PostRecord | null> {
-    return this.posts.getPublishedBySlug(slug);
+  async getPublicPostBySlug(slug: string, locale?: Locale): Promise<PostRecord | null> {
+    return this.posts.getPublishedBySlug(slug, locale);
+  }
+
+  async createPostTranslation(
+    sourceId: string,
+    targetLocale: Locale,
+    actorId: string | null,
+  ): Promise<{ record: PostRecord; created: boolean } | null> {
+    return this.posts.createTranslation(sourceId, targetLocale, actorId);
+  }
+
+  async listPostTranslations(translationGroupId: string) {
+    return this.posts.listGroupTranslations(translationGroupId);
   }
 
   async getCurrentPost(id: string): Promise<PostRecord | null> {

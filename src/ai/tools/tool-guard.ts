@@ -62,6 +62,7 @@ const ADMIN_PERMISSIONS: readonly ToolPermission[] = [
   'plugins:read',
   'plugins:manage',
   'approvals:decide',
+  'web:search',
 ];
 
 export function permissionsForRole(role: ToolActor['role']): readonly ToolPermission[] {
@@ -76,6 +77,7 @@ export function permissionsForRole(role: ToolActor['role']): readonly ToolPermis
       'media:write',
       'site:read',
       'plugins:read',
+      'web:search',
     ];
   }
   return ['content:read', 'page:read', 'media:read', 'site:read', 'plugins:read'];

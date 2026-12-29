@@ -1,7 +1,9 @@
 export { createContentTools } from './content';
+export { createImportTools } from './import';
 export { createInsightsTools } from './insights';
 export { createMediaTools } from './media';
 export { createPageTools } from './page';
 export { createPluginTools } from './plugins';
+export { createSearchTools } from './search';
 export { createSiteTools } from './site';
 export { createTaxonomyTools } from './taxonomy';

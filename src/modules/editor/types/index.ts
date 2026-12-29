@@ -1,4 +1,5 @@
 import type { SerializedEditorState } from 'lexical';
+import type { Locale } from '@/i18n/config';
 
 export interface EditorAvailableModel {
   providerId: string;
@@ -15,6 +16,12 @@ export interface EditorAvailableModel {
   };
   available: boolean;
   unavailableReason?: string;
+}
+
+export interface EditorSelectedModel {
+  providerId: string;
+  modelId: string;
+  providerType: 'openai-compatible';
 }
 
 export interface EditorTaxonomyCategory {
@@ -48,6 +55,19 @@ export interface EditorPostData {
     category: EditorTaxonomyCategory | null;
     tags: EditorTaxonomyTag[];
   };
+  locale?: Locale;
+  translationGroupId?: string | null;
+  translations?: EditorPostTranslation[];
+}
+
+export interface EditorPostTranslation {
+  id: string;
+  locale: Locale;
+  slug: string;
+  title: string;
+  status: 'draft' | 'published';
+  hasUnpublishedChanges: boolean;
+  updatedAt: string;
 }
 
 export interface EditorMetadataForm {
@@ -79,12 +99,16 @@ export interface EditorPostApiResponse {
       category: EditorTaxonomyCategory | null;
       tags: EditorTaxonomyTag[];
     };
+    locale?: Locale;
+    translationGroupId?: string | null;
   };
 }
 
 export type EditorAiContextValue = {
   providerAvailable: boolean;
   isRunning: boolean;
+  aiPanelOpen: boolean;
+  toggleAiPanel: () => void;
   runQuickPrompt: (prompt: string) => Promise<void>;
 };
 

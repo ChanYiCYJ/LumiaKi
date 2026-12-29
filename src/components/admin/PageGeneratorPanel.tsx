@@ -13,6 +13,15 @@ interface AvailableModel {
 const SECTION_OPTIONS = [
   { value: 'hero', label: 'Hero 首屏' },
   { value: 'richText', label: '富文本' },
+  { value: 'callout', label: '提示块' },
+  { value: 'steps', label: '步骤列表' },
+  { value: 'faq', label: '常见问题' },
+  { value: 'chart', label: '数据图表' },
+  { value: 'bookList', label: '书籍列表' },
+  { value: 'friendLinks', label: '友情链接' },
+  { value: 'cardList', label: '卡片列表' },
+  { value: 'mediaGallery', label: '媒体图集' },
+  { value: 'mediaShowcase', label: '媒体展示' },
   { value: 'featureGrid', label: '功能网格' },
   { value: 'cta', label: '行动号召' },
 ] as const;
@@ -38,9 +47,12 @@ function asEvent(value: unknown): AgentEvent | null {
 export default function PageGeneratorPanel({
   models,
   csrfToken,
+  onCreated,
 }: {
   models: AvailableModel[];
   csrfToken: string;
+  /** When provided, the host page owns navigation (Studio opens the draft). */
+  onCreated?: (pageId: string) => void;
 }) {
   const available = models.filter((model) => model.available);
   const [title, setTitle] = useState('');
@@ -115,7 +127,8 @@ export default function PageGeneratorPanel({
           } else if (event.type === 'agent_complete') {
             setRunning(false);
             if (draftIdRef.current) {
-              window.location.assign(`/admin/pages/${draftIdRef.current}`);
+              if (onCreated) onCreated(draftIdRef.current);
+              else window.location.assign(`/admin/studio?page=${encodeURIComponent(draftIdRef.current)}`);
             }
           } else if (event.type === 'agent_error') {
             setError(`${event.payload.message}${event.payload.code ? `（${event.payload.code}）` : ''}`);
@@ -159,7 +172,7 @@ export default function PageGeneratorPanel({
       </div>
       {available.length === 0 ? (
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          尚未配置可用模型。<a className="font-medium underline" href="/admin/providers">前往 Provider 配置</a>
+          尚未配置可用模型。<a className="font-medium underline" href="/admin?panel=providers">前往 Provider 配置</a>
         </div>
       ) : (
         <form className="mt-4 space-y-4" onSubmit={submit}>
@@ -194,7 +207,7 @@ export default function PageGeneratorPanel({
       )}
       {status && <p aria-live="polite" className="mt-3 text-xs text-zinc-500" role="status">{status}</p>}
       {error && <p aria-live="assertive" className="mt-2 text-xs text-red-700" role="alert">{error}</p>}
-      {preview && <pre className="mt-3 max-h-56 overflow-auto rounded-xl bg-zinc-950 p-3 text-[11px] leading-5 text-zinc-200">{preview}</pre>}
+      {preview && <pre className="mt-3 max-h-56 overflow-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-[11px] leading-5 text-zinc-700">{preview}</pre>}
     </section>
   );
 }

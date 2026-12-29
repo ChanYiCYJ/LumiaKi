@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { TestD1, insertCategory, insertPost, insertTag } from './helpers/sqlite-d1';
 import { PostRepository } from '@/server/db/post-repository';
+import { PageRepository } from '@/server/db/page-repository';
+import { ConversationRepository } from '@/server/db/conversation-repository';
+import { GenerationRepository } from '@/server/db/generation-repository';
 import { TaxonomyRepository } from '@/server/db/taxonomy-repository';
 import { SiteSettingsRepository } from '@/server/db/site-settings-repository';
 import { AdminSiteSettingsService } from '@/server/services/site-settings-service';
@@ -154,6 +157,76 @@ describe('admin taxonomy repository', () => {
   });
 });
 
+describe('admin overview repository stats', () => {
+  function insertUser(db: TestD1, id: string) {
+    db.database
+      .prepare(
+        `INSERT INTO users (id, email, name, role, password_hash, password_salt, password_iterations, created_at, updated_at)
+         VALUES (?, ?, ?, 'admin', 'x', 'x', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+      )
+      .run(id, `${id}@example.com`, id);
+  }
+
+  it('counts pages by status and detects unpublished changes', async () => {
+    const db = new TestD1();
+    const insertPage = (
+      id: string,
+      status: 'draft' | 'published',
+      currentRevisionId: string,
+      publishedRevisionId: string | null,
+    ) => {
+      db.database
+        .prepare(
+          `INSERT INTO pages (id, author_id, slug, status, current_revision_id, published_revision_id, created_at, updated_at, published_at)
+           VALUES (?, NULL, ?, ?, ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', ?)`,
+        )
+        .run(id, id, status, currentRevisionId, publishedRevisionId, status === 'published' ? '2026-01-01T00:00:00.000Z' : null);
+    };
+    insertPage('pg-draft', 'draft', 'rev-draft', null);
+    insertPage('pg-published', 'published', 'rev-pub', 'rev-pub');
+    insertPage('pg-dirty', 'published', 'rev-dirty-2', 'rev-dirty-1');
+    insertPage('pg-unpublished', 'published', 'rev-null', null);
+
+    const repo = new PageRepository(asD1(db));
+    expect(await repo.countByStatus()).toEqual({
+      total: 4,
+      published: 3,
+      draft: 1,
+      unpublishedChanges: 2,
+    });
+  });
+
+  it('counts conversations per user', async () => {
+    const db = new TestD1();
+    insertUser(db, 'user-a');
+    insertUser(db, 'user-b');
+    const repo = new ConversationRepository(asD1(db));
+    await repo.create({ userId: 'user-a', title: '第一段对话' });
+    await repo.create({ userId: 'user-a', title: '第二段对话' });
+    await repo.create({ userId: 'user-b', title: '别人的对话' });
+
+    expect(await repo.countByUser('user-a')).toBe(2);
+    expect(await repo.countByUser('user-b')).toBe(1);
+    expect(await repo.countByUser('user-missing')).toBe(0);
+  });
+
+  it('counts generations per user and status', async () => {
+    const db = new TestD1();
+    insertUser(db, 'user-a');
+    insertUser(db, 'user-b');
+    const repo = new GenerationRepository(asD1(db));
+    await repo.create({ kind: 'article', title: '草稿一', createdBy: 'user-a' });
+    await repo.create({ kind: 'page', title: '草稿二', createdBy: 'user-a' });
+    await repo.create({ kind: 'article', title: '已应用', status: 'applied', createdBy: 'user-a' });
+    await repo.create({ kind: 'article', title: '他人草稿', createdBy: 'user-b' });
+
+    expect(await repo.countByUserAndStatus('user-a', 'draft')).toBe(2);
+    expect(await repo.countByUserAndStatus('user-a', 'applied')).toBe(1);
+    expect(await repo.countByUserAndStatus('user-b', 'draft')).toBe(1);
+    expect(await repo.countByUserAndStatus('user-missing', 'draft')).toBe(0);
+  });
+});
+
 describe('admin site settings service', () => {
   const env = {
     SITE_NAME: 'Environment Site',
@@ -178,26 +251,42 @@ describe('admin site settings service', () => {
     expect(initial.siteNameSource).toBe('environment');
     expect(initial.settings.siteName).toBe('Environment Site');
     expect(initial.settings.siteUrl).toBe('https://example.com');
-    expect(initial.settings.description).toContain('AI-native personal blog');
+    expect(initial.settings.description).toContain('Lumia');
     expect(initial.settings.defaultTheme).toBe('system');
+    expect(initial.settings.backgroundTint).toBe('#2563eb');
+    expect(initial.settings.focus.map((item) => item.label)).toEqual([
+      'AI Engineering',
+      'Web Development',
+      'Knowledge Systems',
+    ]);
 
+    const focus = [
+      { label: 'AI Engineering', icon: 'cpu', iconUrl: '/api/media/logo/content' },
+      { label: 'Web Development', icon: 'code' },
+    ];
     const saved = await service.save(
       {
         siteName: 'Saved Site',
         authorName: 'Lumia',
         defaultTheme: 'dark',
+        backgroundTint: '#10B981',
         socialLinks: [{ label: 'GitHub', url: 'https://github.com/example' }],
+        focus,
       },
       'user-1',
     );
     expect(saved.siteName).toBe('Saved Site');
     expect(saved.authorName).toBe('Lumia');
     expect(saved.defaultTheme).toBe('dark');
+    expect(saved.backgroundTint).toBe('#10b981');
     expect(saved.socialLinks).toEqual([{ label: 'GitHub', url: 'https://github.com/example' }]);
+    expect(saved.focus).toEqual(focus);
 
     const fresh = await service.get();
     expect(fresh.siteNameSource).toBe('database');
     expect(fresh.settings.siteName).toBe('Saved Site');
+    expect(fresh.settings.backgroundTint).toBe('#10b981');
+    expect(fresh.settings.focus).toEqual(focus);
     const futureRow = db.database
       .prepare("SELECT value_json, updated_by FROM site_settings WHERE key = 'futureKey'")
       .get() as { value_json: string; updated_by: string | null };

@@ -1,7 +1,6 @@
 import '@haklex/rich-compose/style.css';
 import '@haklex/rich-editor-ui/style.css';
 import '@haklex/rich-ext-ai-agent/style.css';
-import '@haklex/rich-agent-chat/style.css';
 import '@haklex/rich-plugin-block-handle/style.css';
 import '@haklex/rich-plugin-floating-toolbar/style.css';
 import '@haklex/rich-plugin-image-editor/style.css';

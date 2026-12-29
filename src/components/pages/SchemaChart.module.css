@@ -1,0 +1,57 @@
+.chart {
+  margin: 0;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.grid {
+  stroke: #e4e4e7;
+  stroke-dasharray: 2 4;
+  stroke-width: 1;
+}
+
+.axis {
+  stroke: #d4d4d8;
+  stroke-width: 1;
+}
+
+.line {
+  fill: none;
+  stroke: #18181b;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.dot {
+  fill: #fff;
+  stroke: #18181b;
+  stroke-width: 2;
+}
+
+.value {
+  fill: #3f3f46;
+  font-family: var(--rc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+}
+
+.label {
+  fill: #71717a;
+  font-size: 11px;
+}
+
+.legend {
+  fill: #3f3f46;
+  font-size: 11px;
+}
+
+.legendValue {
+  fill: #71717a;
+  font-family: var(--rc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+}

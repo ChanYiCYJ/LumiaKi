@@ -144,6 +144,14 @@ export class ConversationRepository {
     return (results ?? []).map(mapConversation);
   }
 
+  async countByUser(userId: string): Promise<number> {
+    const row = await this.db
+      .prepare('SELECT COUNT(*) AS total FROM conversations WHERE user_id = ?')
+      .bind(userId)
+      .first<{ total: number }>();
+    return Number(row?.total ?? 0);
+  }
+
   async rename(input: { id: string; userId: string; title: string }): Promise<ConversationRecord | null> {
     const title = input.title.trim().slice(0, 160);
     if (!title) return null;

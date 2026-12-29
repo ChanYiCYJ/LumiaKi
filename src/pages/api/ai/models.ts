@@ -8,11 +8,15 @@ export const GET: APIRoute = withApi(
   async (context) => {
     const env = getEnv();
     const service = new ProviderService(env, new ProviderRepository(env.DB));
-    const [models, providers] = await Promise.all([
+    const [models, providers, searchGateway] = await Promise.all([
       service.listModels(),
       service.listProviderInfos(),
+      service.createSearchGateway(),
     ]);
-    return jsonResponse({ models, providers }, context);
+    return jsonResponse(
+      { models, providers, search: searchGateway.getAvailability() },
+      context,
+    );
   },
   { auth: 'required', csrf: false },
 );

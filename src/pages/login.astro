@@ -2,49 +2,79 @@
 import '@/styles/admin.css';
 import '@/styles/motion.css';
 import LoginForm from '@/components/admin/LoginForm';
+import AdminThemeBoot from '@/components/admin/AdminThemeBoot.astro';
+import AdminThemeToggle from '@/components/admin/AdminThemeToggle';
 import MotionHead from '@/components/motion/MotionHead.astro';
 import { getEnv } from '@/server/env';
 import { UserRepository } from '@/server/db/user-repository';
-import { adminThemeCss } from '@/lib/admin-theme';
+import { sanitizeNextPath } from '@/server/http/redirect';
+import { isGitHubOAuthConfigured } from '@/server/services/github-auth-service';
+import { adminThemeCss, adminThemeInitialState } from '@/lib/admin-theme';
 
 const env = getEnv();
 const userCount = await new UserRepository(env.DB).count();
-const requestedNext = Astro.url.searchParams.get('next') ?? '/admin';
-const nextPath =
-  requestedNext.startsWith('/') && !requestedNext.startsWith('//') && !requestedNext.startsWith('/login')
-    ? requestedNext
-    : '/admin';
+const nextPath = sanitizeNextPath(Astro.url.searchParams.get('next'), '/admin');
+const githubOAuthAvailable = isGitHubOAuthConfigured(env);
+const loginErrorMessages: Record<string, string> = {
+  github_unavailable: '站点尚未配置 GitHub 登录，请联系站点管理员配置 GitHub OAuth 应用。',
+  github_unbound:
+    '该 GitHub 账号尚未绑定 Lumiaki 账号。请先使用邮箱和密码登录，然后在「个人资料」中绑定 GitHub。',
+  github_denied: '已取消 GitHub 授权。',
+  github_invalid: 'GitHub 登录请求已失效，请重新发起。',
+  github_state_invalid: 'GitHub 登录请求已失效，请重新发起。',
+  github_session_mismatch:
+    '登录状态已失效。请先使用邮箱和密码登录，再到「个人资料」重新绑定 GitHub。',
+  github_failed: 'GitHub 登录失败，请稍后重试。',
+};
+const errorCode = Astro.url.searchParams.get('error');
+const initialError = errorCode
+  ? (loginErrorMessages[errorCode] ?? loginErrorMessages.github_failed)
+  : null;
+const adminTheme = adminThemeInitialState(Astro.cookies.get('lumia-theme')?.value);
 ---
 
 <!doctype html>
-<html lang="zh-CN">
+<html
+  lang="zh-CN"
+  class={adminTheme.isDark ? 'dark' : undefined}
+  data-default-theme="system"
+  data-theme={adminTheme.resolved}
+  data-theme-mode={adminTheme.mode}
+>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>登录 · Lumia Blog</title>
+    <title>登录 · Lumiaki</title>
     <style is:inline set:html={adminThemeCss()}></style>
+    <AdminThemeBoot />
     <MotionHead />
   </head>
   <body class="admin-body">
     <main class="motion-page login-page" data-page-transition>
       <div class="login-shell">
         <div class="login-panel">
-          <a aria-label="Lumia Blog 首页" class="login-brand" href="/">
-            <svg aria-hidden="true" fill="none" height="24" viewBox="0 0 24 24" width="24">
-              <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.5"></circle>
-              <path d="M12 3.75V20.25" stroke="currentColor" stroke-width="1.5" opacity=".28"></path>
-              <circle cx="12" cy="12" fill="currentColor" r="2.25"></circle>
-            </svg>
-            <span class="login-brand-word">Lumia</span>
-            <span class="login-brand-suffix">Blog</span>
-          </a>
+          <div class="login-header">
+            <a aria-label="Lumiaki 首页" class="login-brand" href="/">
+              <span aria-hidden="true" class="login-brand-mark">
+                <svg fill="none" height="18" viewBox="0 0 24 24" width="18">
+                  <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.5"></circle>
+                  <path d="M12 3.75V20.25" stroke="currentColor" stroke-width="1.5" opacity=".28"></path>
+                  <circle cx="12" cy="12" fill="currentColor" r="2.25"></circle>
+                </svg>
+              </span>
+              <span class="login-brand-word">Lumiaki</span>
+            </a>
+            <AdminThemeToggle client:load />
+          </div>
 
           <div class="login-card">
             <LoginForm
               bootstrapAvailable={Boolean(env.ADMIN_BOOTSTRAP_TOKEN)}
               client:load
+              githubOAuthAvailable={githubOAuthAvailable}
+              initialError={initialError}
               needsBootstrap={userCount === 0}
               nextPath={nextPath}
             />
@@ -53,7 +83,7 @@ const nextPath =
           <p class="login-footnote">
             内容、账号与会话保存在你的 Cloudflare 账户中。
             <br />
-            <a class="admin-section-link" href="/">返回公开站点 →</a>
+            <a href="/">返回公开站点 →</a>
           </p>
         </div>
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiClientError, apiJson } from '@/lib/sse-client';
 import AdminModal from './AdminModal';
 import { AdminIcon } from './AdminIcon';
+import { DEFAULT_LOCALE, LOCALE_META, LOCALES, type Locale } from '@/i18n/config';
 
 export interface PostsManagerItem {
   id: string;
@@ -10,6 +11,7 @@ export interface PostsManagerItem {
   status: 'draft' | 'published';
   category: { id: string; name: string; slug: string } | null;
   updatedAt: string;
+  locale: Locale;
 }
 
 interface PostsManagerProps {
@@ -57,6 +59,10 @@ export default function PostsManager({ posts, csrfToken, canWrite, canManage }: 
   const [pendingAction, setPendingAction] = useState<'delete' | 'publish' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [translateSource, setTranslateSource] = useState<PostsManagerItem | null>(null);
+  const [translateLocale, setTranslateLocale] = useState<Locale>('en');
+  const [translateBusy, setTranslateBusy] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
   const selectAllRef = useRef<HTMLInputElement | null>(null);
   const pageIds = useMemo(() => posts.map((post) => post.id), [posts]);
 
@@ -92,6 +98,39 @@ export default function PostsManager({ posts, csrfToken, canWrite, canManage }: 
     if (busy) return;
     setPendingAction(null);
     setError(null);
+  }
+
+  function openTranslate(post: PostsManagerItem): void {
+    const target = LOCALES.find((item) => item !== post.locale) ?? DEFAULT_LOCALE;
+    setTranslateSource(post);
+    setTranslateLocale(target);
+    setTranslateError(null);
+  }
+
+  function closeTranslate(): void {
+    if (translateBusy) return;
+    setTranslateSource(null);
+    setTranslateError(null);
+  }
+
+  async function runTranslate(): Promise<void> {
+    if (!translateSource || translateBusy) return;
+    setTranslateBusy(true);
+    setTranslateError(null);
+    try {
+      const result = await apiJson<{ post: { id: string }; created: boolean }>(
+        `/api/posts/${encodeURIComponent(translateSource.id)}/translations`,
+        {
+          method: 'POST',
+          csrfToken,
+          body: JSON.stringify({ locale: translateLocale }),
+        },
+      );
+      window.location.assign(`/admin/posts/${encodeURIComponent(result.post.id)}/edit`);
+    } catch (caught) {
+      setTranslateError(caught instanceof ApiClientError ? caught.message : '创建译文失败，请稍后重试。');
+      setTranslateBusy(false);
+    }
   }
 
   async function runBatch(): Promise<void> {
@@ -233,15 +272,20 @@ export default function PostsManager({ posts, csrfToken, canWrite, canManage }: 
                     </td>
                   )}
                   <td>
-                    {canWrite ? (
-                      <a className="admin-post-link" href={editHref} title={post.title}>
-                        {post.title || '未命名文章'}
-                      </a>
-                    ) : (
-                      <span className="admin-post-link" aria-disabled="true" title={post.title}>
-                        {post.title || '未命名文章'}
+                    <div className="admin-post-heading">
+                      {canWrite ? (
+                        <a className="admin-post-link" href={editHref} title={post.title}>
+                          {post.title || '未命名文章'}
+                        </a>
+                      ) : (
+                        <span className="admin-post-link" aria-disabled="true" title={post.title}>
+                          {post.title || '未命名文章'}
+                        </span>
+                      )}
+                      <span className="admin-badge admin-badge--accent admin-post-locale">
+                        {LOCALE_META[post.locale].shortLabel}
                       </span>
-                    )}
+                    </div>
                     <span className="admin-slug">/{post.slug}</span>
                   </td>
                   <td className="admin-col-narrow">
@@ -279,6 +323,17 @@ export default function PostsManager({ posts, csrfToken, canWrite, canManage }: 
                         >
                           <AdminIcon name="pencil" size={15} />
                         </a>
+                      )}
+                      {canWrite && (
+                        <button
+                          aria-label={`译文：${post.title}`}
+                          className="admin-row-action"
+                          onClick={() => openTranslate(post)}
+                          title="译文"
+                          type="button"
+                        >
+                          <AdminIcon name="copy" size={15} />
+                        </button>
                       )}
                     </div>
                   </td>
@@ -320,6 +375,52 @@ export default function PostsManager({ posts, csrfToken, canWrite, canManage }: 
           <p className="admin-form-error" role="alert">
             {error}
           </p>
+        )}
+      </AdminModal>
+
+      <AdminModal
+        description="选择目标语言。已有译文时直接打开；没有时会基于当前已保存版本创建草稿副本。"
+        footer={
+          <>
+            <button className="admin-btn" disabled={translateBusy} onClick={closeTranslate} type="button">
+              取消
+            </button>
+            <button
+              className="admin-btn admin-btn--primary"
+              disabled={translateBusy || !translateSource}
+              onClick={() => void runTranslate()}
+              type="button"
+            >
+              {translateBusy ? '处理中…' : '打开译文'}
+            </button>
+          </>
+        }
+        onClose={closeTranslate}
+        open={translateSource !== null}
+        size="sm"
+        title={translateSource ? `译文：${translateSource.title || '未命名文章'}` : '译文'}
+      >
+        {translateError && (
+          <p className="admin-form-error" role="alert">
+            {translateError}
+          </p>
+        )}
+        {translateSource && (
+          <label className="admin-field">
+            <span className="admin-field-label">目标语言</span>
+            <select
+              className="admin-input admin-select"
+              disabled={translateBusy}
+              onChange={(event) => setTranslateLocale(event.target.value as Locale)}
+              value={translateLocale}
+            >
+              {LOCALES.filter((item) => item !== translateSource.locale).map((item) => (
+                <option key={item} value={item}>
+                  {LOCALE_META[item].label}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
       </AdminModal>
     </>

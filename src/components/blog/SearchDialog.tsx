@@ -6,6 +6,8 @@ import { navigate } from 'astro:transitions/client';
 import { highlightSegments } from '@/lib/content/search';
 import type { SearchResult, SearchResults } from '@/lib/content/types';
 import { formatReadingTime, formatShortDate } from '@/lib/format';
+import { DEFAULT_LOCALE, localizePath, type Locale } from '@/i18n/config';
+import { getT, type Translator } from '@/i18n';
 
 function Highlighted({ text, terms }: { text: string; terms: string[] }) {
   return (
@@ -33,7 +35,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
-function ResultMeta({ item }: { item: SearchResult }) {
+function ResultMeta({ item, locale }: { item: SearchResult; locale: Locale }) {
   return (
     <div className="search-result-meta">
       {item.category && (
@@ -42,14 +44,15 @@ function ResultMeta({ item }: { item: SearchResult }) {
           {item.category.name}
         </span>
       )}
-      <span>{formatShortDate(item.publishedAt)}</span>
-      <span>{formatReadingTime(item.readingMinutes)}</span>
+      <span>{formatShortDate(item.publishedAt, locale)}</span>
+      <span>{formatReadingTime(item.readingMinutes, locale)}</span>
       <span className="search-result-fields">{item.matchedIn.join(' · ')}</span>
     </div>
   );
 }
 
-export default function SearchDialog() {
+export default function SearchDialog({ locale = DEFAULT_LOCALE }: { locale?: Locale }) {
+  const t: Translator = getT(locale);
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [query, setQuery] = useState('');
@@ -95,8 +98,15 @@ export default function SearchDialog() {
         openDialog();
       }
     }
+    function onOpenSearchRequest() {
+      openDialog();
+    }
     window.addEventListener('keydown', onGlobalKeyDown);
-    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+    window.addEventListener('lumia:open-search', onOpenSearchRequest);
+    return () => {
+      window.removeEventListener('keydown', onGlobalKeyDown);
+      window.removeEventListener('lumia:open-search', onOpenSearchRequest);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -155,10 +165,13 @@ export default function SearchDialog() {
     setError(false);
     const timer = window.setTimeout(async () => {
       try {
-        const response = await fetch(`/api/blog/search?q=${encodeURIComponent(term)}`, {
-          headers: { Accept: 'application/json' },
-          signal: controller.signal,
-        });
+        const response = await fetch(
+          `/api/blog/search?q=${encodeURIComponent(term)}&locale=${encodeURIComponent(locale)}`,
+          {
+            headers: { Accept: 'application/json' },
+            signal: controller.signal,
+          },
+        );
         if (!response.ok) throw new Error('Search request failed');
         const payload = (await response.json()) as SearchResults;
         if (controller.signal.aborted) return;
@@ -177,7 +190,7 @@ export default function SearchDialog() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [open, query]);
+  }, [open, query, locale]);
 
   useEffect(() => {
     setActiveIndex(items.length > 0 ? 0 : -1);
@@ -213,7 +226,7 @@ export default function SearchDialog() {
     const item = items[index];
     if (!item) return;
     closeDialog();
-    void navigate(`/posts/${item.slug}`);
+    void navigate(localizePath(`/posts/${item.slug}`, locale));
   }
 
   function handleInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -229,7 +242,7 @@ export default function SearchDialog() {
         navigateTo(activeIndex);
       } else if (!queryIsEmpty) {
         closeDialog();
-        void navigate(`/search?q=${encodeURIComponent(query.trim())}`);
+        void navigate(localizePath(`/search?q=${encodeURIComponent(query.trim())}`, locale));
       }
     }
   }
@@ -240,21 +253,19 @@ export default function SearchDialog() {
     <>
       <button
         aria-haspopup="dialog"
-        aria-label={`搜索文章（${shortcut}）`}
-        className="search-trigger"
-        data-tooltip={`搜索（${shortcut}）`}
+        aria-label={t('search.open', { shortcut })}
+        className="icon-button search-trigger"
+        data-tooltip={t('search.tooltip', { shortcut })}
         onClick={openDialog}
         type="button"
       >
-        <Search aria-hidden size={15} strokeWidth={1.7} />
-        <span className="search-trigger-label">Search</span>
-        <kbd className="search-kbd">{shortcut}</kbd>
+        <Search aria-hidden size={17} strokeWidth={1.7} />
       </button>
 
       {(open || closing) &&
         createPortal(
           <div className={closing ? 'search-layer is-closing' : 'search-layer'}>
-            <button aria-label="关闭搜索" className="search-scrim" onClick={closeDialog} type="button" />
+            <button aria-label={t('search.close')} className="search-scrim" onClick={closeDialog} type="button" />
             <section
               aria-labelledby="search-dialog-title"
               aria-modal="true"
@@ -263,7 +274,7 @@ export default function SearchDialog() {
               role="dialog"
             >
               <h2 className="sr-only" id="search-dialog-title">
-                全站搜索
+                {t('search.title')}
               </h2>
               <div className="search-dialog-head">
                 <Search aria-hidden className="search-dialog-icon" size={18} strokeWidth={1.7} />
@@ -277,7 +288,7 @@ export default function SearchDialog() {
                   enterKeyHint="search"
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={handleInputKeyDown}
-                  placeholder="搜索文章、摘要、正文、分类与标签…"
+                  placeholder={t('search.placeholder')}
                   ref={inputRef}
                   role="combobox"
                   spellCheck={false}
@@ -285,7 +296,7 @@ export default function SearchDialog() {
                   value={query}
                 />
                 {loading && <LoaderCircle aria-hidden className="search-spinner" size={17} />}
-                <button aria-label="关闭搜索" className="search-dialog-close" onClick={closeDialog} type="button">
+                <button aria-label={t('search.close')} className="search-dialog-close" onClick={closeDialog} type="button">
                   <X aria-hidden size={17} strokeWidth={1.7} />
                 </button>
               </div>
@@ -293,20 +304,20 @@ export default function SearchDialog() {
               <div className="search-dialog-body">
                 {queryIsEmpty && (
                   <div className="search-state search-state-idle">
-                    <p className="search-state-title">从一句话开始</p>
-                    <p>支持按标题、摘要、正文、分类与标签查找文章。</p>
+                    <p className="search-state-title">{t('search.idleTitle')}</p>
+                    <p>{t('search.idleDescription')}</p>
                     <div className="search-quick-links">
-                      <a href="/articles">
+                      <a href={localizePath('/articles', locale)}>
                         <FileText aria-hidden size={14} />
-                        全部文章
+                        {t('search.allArticles')}
                       </a>
-                      <a href="/categories">
+                      <a href={localizePath('/categories', locale)}>
                         <Folder aria-hidden size={14} />
-                        分类
+                        {t('search.categories')}
                       </a>
-                      <a href="/tags">
+                      <a href={localizePath('/tags', locale)}>
                         <Hash aria-hidden size={14} />
-                        标签
+                        {t('search.tags')}
                       </a>
                     </div>
                   </div>
@@ -314,14 +325,14 @@ export default function SearchDialog() {
 
                 {!queryIsEmpty && error && (
                   <div className="search-state" role="alert">
-                    <p className="search-state-title">搜索暂时不可用</p>
-                    <p>请稍后再试，或直接浏览全部文章。</p>
+                    <p className="search-state-title">{t('search.errorTitle')}</p>
+                    <p>{t('search.errorDescription')}</p>
                   </div>
                 )}
 
                 {!queryIsEmpty && loading && (
                   <div className="search-state search-state-loading" aria-live="polite">
-                    <p className="sr-only">正在搜索「{query.trim()}」…</p>
+                    <p className="sr-only">{t('search.loading', { query: query.trim() })}</p>
                     <div aria-hidden="true" className="search-skeleton">
                       <div className="search-skeleton-row">
                         <span className="search-skeleton-bar" />
@@ -339,21 +350,21 @@ export default function SearchDialog() {
 
                 {!queryIsEmpty && !loading && !error && hasSearched && items.length === 0 && (
                   <div className="search-state" role="status">
-                    <p className="search-state-title">没有找到相关文章</p>
+                    <p className="search-state-title">{t('search.noResultsTitle')}</p>
                     <p>
-                      没有与「{query.trim()}」匹配的内容。试着换一个更短的词，或
-                      <a href="/articles">浏览全部文章</a>。
+                      {t('search.noResultsPrefix', { query: query.trim() })}
+                      <a href={localizePath('/articles', locale)}>{t('search.browseAll')}</a>。
                     </p>
                   </div>
                 )}
 
                 {!queryIsEmpty && !error && items.length > 0 && (
-                  <div aria-label="搜索结果" className="search-results" id="search-results" role="listbox">
+                  <div aria-label={t('search.resultsLabel')} className="search-results" id="search-results" role="listbox">
                     {items.map((item, index) => (
                       <a
                         aria-selected={index === activeIndex}
                         className={`search-result${index === activeIndex ? ' is-active' : ''}`}
-                        href={`/posts/${item.slug}`}
+                        href={localizePath(`/posts/${item.slug}`, locale)}
                         id={`search-option-${index}`}
                         key={item.id}
                         onClick={() => closeDialog()}
@@ -367,7 +378,7 @@ export default function SearchDialog() {
                           <span className="search-result-excerpt">
                             <Highlighted terms={terms} text={item.excerpt || item.summary} />
                           </span>
-                          <ResultMeta item={item} />
+                          <ResultMeta item={item} locale={locale} />
                         </span>
                         <CornerDownLeft
                           aria-hidden
@@ -384,17 +395,20 @@ export default function SearchDialog() {
               <div className="search-dialog-foot">
                 <span>
                   <kbd>↑</kbd>
-                  <kbd>↓</kbd> 选择
+                  <kbd>↓</kbd> {t('search.footerSelect')}
                 </span>
                 <span>
-                  <kbd>↵</kbd> 打开
+                  <kbd>↵</kbd> {t('search.footerOpen')}
                 </span>
                 <span>
-                  <kbd>Esc</kbd> 关闭
+                  <kbd>Esc</kbd> {t('search.footerClose')}
                 </span>
                 {!queryIsEmpty && hasSearched && (
-                  <a className="search-all-link" href={`/search?q=${encodeURIComponent(query.trim())}`}>
-                    查看全部结果
+                  <a
+                    className="search-all-link"
+                    href={localizePath(`/search?q=${encodeURIComponent(query.trim())}`, locale)}
+                  >
+                    {t('search.viewAll')}
                   </a>
                 )}
               </div>

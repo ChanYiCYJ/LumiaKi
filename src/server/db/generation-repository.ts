@@ -136,6 +136,14 @@ export class GenerationRepository {
     return (results ?? []).map(mapGeneration);
   }
 
+  async countByUserAndStatus(userId: string, status: GenerationStatus): Promise<number> {
+    const row = await this.db
+      .prepare('SELECT COUNT(*) AS total FROM generations WHERE created_by = ? AND status = ?')
+      .bind(userId, status)
+      .first<{ total: number }>();
+    return Number(row?.total ?? 0);
+  }
+
   async updateStatus(input: {
     id: string;
     status: GenerationStatus;

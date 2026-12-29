@@ -122,6 +122,9 @@ interface InsertPostOptions {
   readingMinutes?: number;
   coverImage?: string;
   currentRevisionIsDraft?: boolean;
+  locale?: 'zh-CN' | 'en' | 'ja';
+  translationGroupId?: string;
+  aiTranslation?: Record<string, unknown>;
 }
 
 export function insertPost(db: TestD1, options: InsertPostOptions) {
@@ -167,8 +170,8 @@ export function insertPost(db: TestD1, options: InsertPostOptions) {
     .prepare(
       `INSERT INTO posts (
         id, author_id, slug, status, category_id, current_revision_id, published_revision_id,
-        created_at, updated_at, published_at
-      ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        created_at, updated_at, published_at, locale, translation_group_id
+      ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       options.id,
@@ -180,6 +183,8 @@ export function insertPost(db: TestD1, options: InsertPostOptions) {
       '2026-01-01T00:00:00.000Z',
       NOW,
       publishedAt,
+      options.locale ?? 'zh-CN',
+      options.translationGroupId ?? options.id,
     );
 
   const lexicalJson = JSON.stringify(content);
@@ -191,6 +196,7 @@ export function insertPost(db: TestD1, options: InsertPostOptions) {
     coverImage: options.coverImage,
     readingMinutes: options.readingMinutes ?? 3,
     featured: options.featured ?? false,
+    ...(options.aiTranslation ? { aiTranslation: options.aiTranslation } : {}),
   });
   db.database
     .prepare(

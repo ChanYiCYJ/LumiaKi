@@ -1,4 +1,4 @@
-# Lumia Blog 架构审计与集成方案
+# Lumiaki 架构审计与集成方案
 
 审计日期：2026-12-28
 
@@ -29,7 +29,7 @@
 明确不照搬：
 
 - 不继承 Lumia Chat 的 localStorage / IndexedDB 数据层、浏览器直连模型配置、人工编排降级标签通道。
-- 不复制其 UI、上下文诊断、个人知识库和第三方 MCP/联网实现；Lumia Blog 有自己的业务边界。
+- 不复制其 UI、上下文诊断、个人知识库和第三方 MCP/联网实现；Lumiaki 有自己的业务边界。
 - 所有状态、会话、运行、工具调用均持久化到服务端 D1，浏览器只持有会话 cookie 和 UI 临时状态。
 
 ### 2.2 Haklex
@@ -47,7 +47,7 @@
 
 关键 API 事实：
 
-- Haklex 0.76.1 的 AI Editor Loop 默认在浏览器内执行 `insert_node/replace_node/delete_node/search_document`，通过 `LLMProvider` 的 transport 取模型流。Lumia 必须用 `createProxyTransport` 指向自己的 Worker，不能把 API Key 暴露给它。
+- Haklex 0.76.1 的 AI Editor Loop 默认在浏览器内执行 `insert_node/replace_node/delete_node/search_document`，通过 `LLMProvider` 的 transport 取模型流。Lumiaki 必须用 `createProxyTransport` 指向自己的 Worker，不能把 API Key 暴露给它。
 - 审核批次是不可变操作集合，`DiffReviewOverlayPlugin` 把待审操作显示为 `AgentDiffEditNode`；用户接受/拒绝后，只有事实节点留在编辑器。保存/版本化前必须用 `projectAgentDiffNodesToFactualState` 剥离未决 diff 节点。
 - 发布包 0.76.1 的 `rich-litexml` 是条件导出，必须由构建器和运行时分别验证 Node/Worker 条件解析。
 - 编辑器组件依赖 React/Lexical，不能放进服务端 AI Runtime 的导入图；服务端仅允许导入 `rich-litexml` 与 `rich-headless`（若 Workers 验证通过）。

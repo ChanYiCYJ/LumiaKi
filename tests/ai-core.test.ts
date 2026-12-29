@@ -306,6 +306,33 @@ describe('Tool guard and plugin registry', () => {
     expect(JSON.parse(result.content).metrics.headings).toBe(0);
   });
 
+  it('imports Markdown through the agent tool as a draft', async () => {
+    const services = createFakeServices();
+    const { toolRegistry, pluginRegistry } = await createTestStack({
+      clientFactory: scriptedClientFactory(() => textResponse('unused')),
+      services,
+    });
+    const guard = new ToolGuard({
+      registry: toolRegistry,
+      pluginGuard: (ctx, name) => pluginRegistry.guard(ctx, name),
+    });
+    const executor = new ToolExecutor({ registry: toolRegistry, guard });
+    const ctx = createToolContext(services, 'write');
+    const registered = toolRegistry.get('import_markdown_draft');
+    expect(registered?.permissions).toContain('content:write');
+
+    const result = await executor.execute(
+      'import_markdown_draft',
+      { markdown: '# 标题\n\n正文 **加粗**', title: '导入测试' },
+      ctx,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.content).toContain('导入测试');
+    expect(result.content).toContain('draft');
+    expect(services.content.calls).toContain('createPostDraft');
+    expect(services.content.posts.size).toBe(2);
+  });
+
   it('enforces read-only runs and plugin permissions even when called directly', async () => {
     const services = createFakeServices();
     const { toolRegistry, pluginRegistry } = await createTestStack({
@@ -347,6 +374,16 @@ describe('Tool guard and plugin registry', () => {
     expect(stack.toolRegistry.has('create_category')).toBe(true);
     expect(stack.toolRegistry.has('create_tag')).toBe(true);
     expect(stack.toolRegistry.has('get_blog_overview')).toBe(true);
+    expect(stack.toolRegistry.get('import_markdown_draft')?.risk).toBe('draft_write');
+    expect(
+      stack.toolRegistry
+        .get('generate_page')
+        ?.inputSchema.safeParse({
+          title: 'Lists',
+          brief: 'Books, friends and cards',
+          sections: ['hero', 'bookList', 'friendLinks', 'cardList'],
+        }).success,
+    ).toBe(true);
 
     const guard = new ToolGuard({
       registry: stack.toolRegistry,

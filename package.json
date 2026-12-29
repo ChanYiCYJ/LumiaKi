@@ -1,9 +1,9 @@
 {
-  "name": "lumia-blog",
+  "name": "lumiaki",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Lumia Blog — AI-Native Personal Blogging Platform",
+  "description": "Lumiaki — AI-Native Personal Blogging Platform",
   "repository": {
     "type": "git",
     "url": "https://github.com/ChanYiCYJ/LumiaKi.git"
@@ -26,6 +26,7 @@
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",
     "version:show": "node scripts/version.mjs show",
     "version:check": "node scripts/version.mjs check",
+    "skill:link": "node scripts/link-local-skill.mjs",
     "release": "node scripts/release.mjs",
     "db:migrate:local": "node scripts/run-local.mjs wrangler d1 migrations apply lumia-blog-db --local",
     "db:migrate:remote": "node scripts/run-local.mjs wrangler d1 migrations apply DB --remote --config wrangler.production.jsonc",
@@ -40,10 +41,10 @@
         "description": "首次启动管理员所需的长随机令牌（例如用 `openssl rand -hex 32` 生成）。创建首位管理员后请在 Cloudflare 中轮换或删除。"
       },
       "SITE_URL": {
-        "description": "部署后的站点 HTTPS 地址，例如 `https://lumia-blog.<your-subdomain>.workers.dev` 或你的自定义域名。部署后可在 Worker 的 Variables 中修改。"
+        "description": "部署后的站点 HTTPS 地址，例如 `https://lumiaki.<your-subdomain>.workers.dev` 或你的自定义域名。部署后可在 Worker 的 Variables 中修改。"
       },
       "SITE_NAME": {
-        "description": "站点名称，默认 `Lumia Blog`。"
+        "description": "站点名称，默认 `Lumiaki`。"
       },
       "OPENAI_API_KEY": {
         "description": "可选：OpenAI Provider 密钥；也可以部署后在后台配置。"
@@ -96,6 +97,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "astro": "7.5.3",
     "gitalk": "^1.8.0",
+    "i18next": "^27.2.17",
     "katex": "^0.19.4",
     "lexical": "^0.54.0",
     "linkedom": "^0.18.15",

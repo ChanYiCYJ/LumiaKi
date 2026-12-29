@@ -1,6 +1,6 @@
 # Haklex 编辑器与 AI Diff Review 集成
 
-Lumia 使用已发布的 Haklex `0.76.1` + Lexical `0.54.x`，不重新实现编辑器、节点、Renderer 或 LiteXML 解析。集成模块位于 `src/modules/editor/`，与服务端 AI Core 分离：浏览器负责编辑器与 Agent 文档工具，Worker 负责模型代理和业务持久化。
+Lumiaki 使用已发布的 Haklex `0.76.1` + Lexical `0.54.x`，不重新实现编辑器、节点、Renderer 或 LiteXML 解析。集成模块位于 `src/modules/editor/`，与服务端 AI Core 分离：浏览器负责编辑器与 Agent 文档工具，Worker 负责模型代理和业务持久化。
 
 ## 1. 模块分层
 
@@ -13,32 +13,44 @@ Lumia 使用已发布的 Haklex `0.76.1` + Lexical `0.54.x`，不重新实现编
 | 服务 | `services/editor-document-service.ts` | `/api/posts` 草稿保存/发布/读取 |
 | 服务 | `services/editor-ai-service.ts` | `/api/editor/ai/:operation` 结构化编辑请求 |
 | 服务 | `services/editor-revision-service.ts` | 版本记录/差异展示数据（编辑器元数据） |
-| 组件 | `components/BlogEditor.tsx` | 编辑器组合、Agent store/provider/transport、工具栏、侧栏、保存与发布 |
+| 组件 | `components/BlogEditor.tsx` | 编辑器组合、Agent store/provider/transport、工具栏、文章设置侧栏、保存与发布 |
+| 组件/服务 | `components/EditorMediaButton.tsx`、`EditorSlashMenu.tsx`、`services/editor-media-insert.ts` | 编辑器内共享全局媒体选择器（工具栏「媒体库」与 Slash Menu 条目），捕获光标后将所选素材插入为 Haklex 原生节点 |
+| 组件 | `nodes/lumia-audio.tsx`、`nodes/lumia-audio-headless.ts`、`nodes/lumia-litexml.ts`、`services/browser-document-codec.ts` | 音频自定义节点（编辑器节点、Worker/headless 节点、LiteXML `<audio>` 与 Markdown 回退） |
+| 组件 | `components/EditorSettingsPanel.tsx`、`EditorMediaButton.tsx` | 文章设置侧栏；封面/媒体字段使用共享 `MediaField`/`MediaPickerModal` |
+| 组件 | `components/EditorAiDock.tsx`、`ai/article-ai-context.ts` | 文章 AI 悬浮卡片（复用后台 AI 卡片结构/样式）、实时文章上下文与系统提示词、选区快捷指令与 Diff Review 摘要 |
 | 组件 | `components/EditorAcceptanceSaver.tsx` | 人类接受 Diff 后、Haklex 物化完成时保存新修订 |
 | 组件 | `components/ToolbarAiRewriteButton.tsx` | 选区 AI 改写按钮（真实 `AGENT_PIN_SELECTION_COMMAND`） |
-| 组件 | `components/EditorAiContext.tsx`、`EditorSidebar.tsx`、`EditorToolbar.tsx`、`EditorPreview.tsx` | 共享上下文/版本信息/预览/保存发布 UI |
+| 组件 | `components/EditorAiContext.tsx`、`EditorToolbar.tsx`、`EditorPreview.tsx` | 共享上下文/版本信息/预览/保存发布 UI |
 
 ## 2. 编辑器组合（`BlogHaklexEditor`）
 
 `BlogEditor.tsx` 使用 `BlogHaklexEditor`，并在 `children` 中挂载：
 
 - **Surface plugins**：`SlashMenuPlugin`、`MentionMenuPlugin`、`BlockHandlePlugin`、`ImageEditModalPlugin`、`LiteXmlPastePlugin`、`FloatingToolbarPlugin`（传入 AI Rewrite 与内置 Ask AI 动作）、`FloatingLinkEditorPlugin`、`EmbedPlugin`、`TableRowColumnHandlesPlugin`、`TableCellResizerPlugin`。
-- **Agent 插件**（当存在可用模型 provider 时）：`AgentPanelPlugin`、`AgentSelectionPinPlugin`、`AgentLoopBridge`（`useAgentLoop({ provider, store })`）。
+- **Agent 插件**（当存在可用模型 provider 时）：`AgentPanelPlugin`、`AgentSelectionPinPlugin`、`AgentLoopBridge`（`useAgentLoop({ provider, store, messageEngine })`）。
+- **实时文章上下文**：`BlogEditor` 创建 `ArticleMessagesEngine`（继承 `AgentMessagesEngine`），每次 `processWithEditor` 都从最新标题、保存状态/版本、元数据、正文与选区重建当前文章系统提示词；界面上的文章 AI 卡片 `EditorAiDock` 只负责展示与交互，不直接访问 D1。
 - **Kernel 插件**：`DiffReviewOverlayPlugin`、`EditorAcceptanceSaver`。
 - 自定义节点：`AgentDiffEditNode`（Haklex 提供的 diff 节点）。
 
 编辑器的初始值来自服务端 `lexicalState`；`EditorPreview` 使用公开站同一 `RichRenderer` 组合，预览和正式阅读一致（`CodeBlock`/`Mermaid` 使用同步 static renderer，`lang` 传给 Renderer，图片点击通过 `lumia:image-open` 事件由宿主处理）。
 
-媒体上传：编辑器的 `fileUpload`/`imageUpload` 都走 `POST /api/media`（multipart，带 CSRF），返回 R2 内容 URL 后由 Haklex 图片/文件节点使用。
+媒体集成：
+
+- **统一入口**：`EditorMediaButton` 位于编辑器顶栏（ActiveEditorScope），`EditorSlashMenu` 在 Haklex 原生 Slash Menu 中追加可搜索的「媒体库」项；两者都先捕获当前选区，再打开共享 `MediaPickerModal`（`accept` 为图片/视频/音频/文档，支持多选、搜索/类型/分类筛选、拖放与批量上传、进度/取消/重试），不维护第二套上传 UI。
+- **节点映射**（`services/editor-media-insert.ts`）：单张图片 → `ImageNode`（`altText` 取媒体 alt 或去扩展名文件名，`caption` 取描述，带库中宽高）；连续多张图片 → Haklex `GalleryNode`（`layout: grid`、`aspect: auto`、`fit: cover`，保留顺序）；视频 → Haklex `VideoNode`（库缩略图作为 `poster`）；音频 → `LumiaAudioNode`；文档 → Haklex `FileNode`。插入前恢复捕获的选区，确保落在原光标位置。
+- **文章封面与设置**：`EditorSettingsPanel` 的封面及媒体字段使用共享 `MediaField`，可直接从媒体库选择或上传并写入同一媒体记录。
+- **音频渲染**：`LumiaAudioNode` 由公开站 `RichArticleContent` 注册，渲染共享 `AudioPlayer`；`LumiaAudioHeadlessNode`/`lumia-litexml.ts`/`browser-document-codec.ts` 保证 LiteXML 往返与 Markdown 导出/导入兼容，编辑器预览与正式阅读一致。
+- 图片/图库点击继续派发 `lumia:image-open` 事件，由宿主共享 `ImageLightbox` 打开；公开页面/首页模块的媒体区块使用 `MediaImage`/`MediaVideo`/`AudioPlayer`/`MediaGallery`，不再各自实现展示逻辑。
+- 验证：`.tmp/verify-editor-media.mjs`（本地 dev + 系统 Chrome，22/22 项通过）覆盖媒体库按钮/Slash Menu 打开共享选择器、图片/图集/视频/音频/文件插入、保存草稿后 LiteXML/Markdown 持久化、封面选择，以及公开文章与编辑器预览渲染；全局媒体回归（`.tmp/verify-global-media.mjs`）另验证图片/视频/音频上传、灯箱、损坏图片占位与 Studio/Settings 集成。
 
 ## 3. Haklex Agent 数据流
 
 ```text
-Floating toolbar "AI Rewrite" / "Ask AI"
-        │  (AgentSelectionPinPlugin pins selection to AgentStore)
+Floating toolbar "AI Rewrite" / "Ask AI" / EditorAiDock 输入框或选区快捷指令
+        │  (AgentSelectionPinPlugin pins selection to AgentStore；EditorAiDock 复用同一 AgentStore)
         ▼
-BlogEditor.handleSend / runQuickPrompt
-        │
+BlogEditor.handleSend / runQuickPrompt / starter
+        │  ArticleMessagesEngine 读取实时文章状态与选区并生成当前文章系统提示
         ▼
 useAgentLoop_loop.run(message)
         │  createProvider -> transport = createProxyTransport({ endpoint: '/api/editor/ai/agent' })
@@ -125,14 +137,16 @@ ContentService.savePostDraft -> new post_revisions row (DRAFT) -> current_revisi
 
 ## 7. 预览与公开渲染
 
-- `/admin/posts/:id/edit` 用 `BlogEditor`；版本/状态显示在 `EditorSidebar` 底部。
+- `/admin/posts/:id/edit` 用 `BlogEditor`；顶栏已移除旧的编辑器品牌标题；右侧栏仅承载文章设置（摘要/分类/标签/封面/精选），可收起/展开（`lumia-editor-rail` 记住偏好）；标题区已移除，正文画布无外边距/卡片边框并铺满顶栏与侧栏之间的工作区；当前文章标题在 64px Studio 风格顶栏内直接编辑，标题下方仅保留点状发布状态、未发布修改提示与保存错误（界面不再常驻显示版本号，版本仅用于内部保存/AI 上下文），`EditorAiDock` 上下文条展示实时标题、状态、字数与分类/标签（不显示版本号）。
+- 文章编辑助手更名为 **Pilot**，入口内嵌在编辑器格式工具栏末端（`EditorToolbar` 的纯文字「Pilot」按钮，带 `aria-expanded`/`aria-controls`，不配装饰图标），用于打开/收起浮于右下角的 `EditorAiDock` 卡片（不再渲染底部悬浮按钮）。卡片复用后台 AI 卡片的轻量结构（收紧阴影与圆角，头部以纯文字「当前文章」标识范围并带关闭按钮），上下文条与快捷指令为扁平 hairline 布局，展示当前文章标题/状态/字数与分类/标签、随「正文为空 / 有正文 / 有选区」变化的快捷指令、选区 chip、模型选择、执行轨迹、错误重试与 Diff Review 接受/拒绝卡片；无可用模型时显示 Provider 配置入口。待审核修改未处理完时禁止新建对话，避免丢失 Diff Review 状态。选区浮动工具栏的 AI Rewrite / Ask AI 保留；Studio 的文章 overlay 中同样挂载该卡片且层级位于 Studio 壳层之上。
 - `/preview/posts/:id` 和 `/preview/pages/:id` 读取最新修订并用 `EditorPreview`/页面 renderer 渲染；预览同样通过认证（草稿不可匿名访问）。
-- 公开文章 `/posts/:slug` 只读 `published_revision_id` 的 Lexical JSON，经 `RichArticleContent`（Haklex `RichRenderer` + 真实 CodeBlock/Mermaid static renderers）SSR。
-- 页面 `richText` 区块在服务端把 LiteXML 经 codec 转成 Lexical，再交给 `PageSchemaRenderer`/共享 Haklex renderer；浏览器不解析模型 XML，也不使用 `dangerouslySetInnerHTML` 渲染模型文本。
+- 公开文章 `/posts/:slug` 只读 `published_revision_id` 的 Lexical JSON，经 `RichArticleContent`（Haklex `RichRenderer` + 真实 CodeBlock/Mermaid static renderers）SSR；图片/图库点击通过 `lumia:image-open` 由宿主打开共享 `ImageLightbox`，自定义 `LumiaAudioNode` 渲染 `AudioPlayer`。
+- 页面 `richText` 区块在服务端把 LiteXML 经 codec 转成 Lexical，再交给 `PageSchemaRenderer`/共享 Haklex renderer；浏览器不解析模型 XML，也不使用 `dangerouslySetInnerHTML` 渲染模型文本。页面与首页模块的 `mediaGallery`/`mediaShowcase`、hero 与布局背景图统一使用 `src/components/media/` 的公开展示组件。
 
 ## 8. 测试与验证
 
-- `tests/document-context.test.ts`：LiteXML→Lexical→Markdown 往返能力、Schema 验证、页面 schema 渲染模型、上下文裁剪。
+- `tests/document-context.test.ts`：LiteXML→Lexical→Markdown 往返能力（含 `audio` 节点）、Schema 验证（含 `mediaGallery`/`mediaShowcase` 与 `backgroundImage`）、页面 schema 渲染模型、上下文裁剪。
+- `tests/media-service.test.ts`：媒体上传 MIME/扩展名归一、内容签名校验（拒绝伪装 PNG/视频/音频与缩略图）、SVG 净化、去重、替换保持 ID/URL、引用保护删除（`MEDIA_IN_USE`）与引用扫描。
 - `tests/ai-core.test.ts`：脚本化模型 transport 驱动真实 pi-agent-core；审批/重放/Abort/权限/插件。
 - `scripts/e2e-local.mjs`：
   - `Haklex AI Agent proxy streams a replace_node tool call and final turn`

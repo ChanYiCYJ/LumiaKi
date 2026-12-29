@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `DB` | D1 `lumia-blog-db` | 用户/会话、文章/页面/修订、会话消息、Agent runs/tool calls、Provider 配置（无密钥）、审批、审计、媒体元数据、生成草稿 |
 | `KV` | KV namespace（示例名 `LUMIA_RATE_LIMIT`） | 限流固定窗口；Astro adapter 的 session 支持也使用该 KV 绑定，但业务认证使用 D1 自定义 session |
-| `MEDIA` | R2 `lumia-blog-media` | 上传的图片/PDF 二进制 |
+| `MEDIA` | R2 `lumia-blog-media` | 上传的图片/视频/音频/PDF/Markdown 原文件与可选缩略图（key 由服务端生成，公开经 `/api/media/:id/content` 与 `/thumb` 读取） |
 
 未配置任何 Queue producer/consumer；没有自定义 Worker entrypoint。`wrangler.jsonc` 的 `main` 是 `@astrojs/cloudflare/entrypoints/server`。
 
@@ -46,14 +46,14 @@ npx wrangler r2 bucket create lumia-blog-media
 
 R2 绑定使用 `bucket_name`，不需要额外 ID。若账号已有同名资源，改用 `wrangler d1 list` / `wrangler kv namespace list` / `wrangler r2 bucket list` 获取实际值。
 
-> 仓库维护者的现有生产部署在 `wrangler.production.jsonc` 中：使用独立的 D1/KV/R2 资源，通过 `routes[].custom_domain` 把 `lumiaki.yogofor.top` 绑定到 `lumia-blog`，并设置 `ENVIRONMENT=production`、`SITE_URL=https://lumiaki.yogofor.top`。若要在其他环境部署，必须换用独立的 D1/KV/R2 与站点域名，避免共享数据；`ENVIRONMENT=production` 同时确保 RSS/sitemap 不指向 localhost，且不会启用仅开发期可用的不安全 Provider 配置。
+> 仓库维护者的现有生产部署在 `wrangler.production.jsonc` 中：使用独立的 D1/KV/R2 资源，通过 `routes[].custom_domain` 把 `lumiaki.yogofor.top` 绑定到 Worker `lumia-blog`，并设置 `ENVIRONMENT=production`、`SITE_URL=https://lumiaki.yogofor.top`。Worker 名与 D1/R2 资源名沿用既有 `lumia-blog*` 标识，不影响站点品牌 `Lumiaki`。若要在其他环境部署，必须换用独立的 D1/KV/R2 与站点域名，避免共享数据；`ENVIRONMENT=production` 同时确保 RSS/sitemap 不指向 localhost，且不会启用仅开发期可用的不安全 Provider 配置。
 
 建议用 Wrangler 配置非敏感变量，用 Dashboard 或 `wrangler secret put` 配置密钥：
 
 ```jsonc
 "vars": {
   "ENVIRONMENT": "production",
-  "SITE_NAME": "Lumia Blog",
+  "SITE_NAME": "Lumiaki",
   "SITE_URL": "https://blog.example.com"
 }
 ```
@@ -66,6 +66,15 @@ R2 绑定使用 `bucket_name`，不需要额外 ID。若账号已有同名资源
 - `0002_default_site_settings.sql`：默认站点设置
 - `0003_approval_used_at.sql`：审批消费字段
 - `0004_message_attachments.sql`：会话消息附件字段
+- `0005_studio_global_settings.sql`：仅扩展既有 `site_settings`（主页简介/标签语/页脚/导航/Logo/Favicon，并校正旧默认站点描述），不建新表
+- `0006_import_tokens.sql`：Obsidian 导入令牌
+- `0007_studio_focus.sql`：首页写作主题设置
+- `0008_account_permissions_avatar.sql`：账号附加权限与头像
+- `0009_github_oauth.sql` / `0009_i18n.sql`：GitHub 登录绑定；多语言字段（`posts` / `pages` 的 `locale`、`translation_group_id` 与按语言唯一 slug，以及 `category_translations` / `tag_translations` 表）
+- `0010_brand_lumiaki.sql`：仅在默认站点名仍为旧品牌时将 `siteName` 更新为 `Lumiaki`
+- `0011_media_library.sql`：扩展 `media` 元数据（原始文件名、描述、标签、分类、缩略图、校验和、宽高、更新时间）并回填既有行；既有媒体 URL `/api/media/:id/content` 保持不变，媒体对象仍存于 R2 `MEDIA`，无需迁移 R2 key。若从旧版本升级，先执行本迁移再启用媒体中心/替换/引用保护功能。服务端会对上传内容做扩展名/MIME + 内容签名校验（伪装文件拒绝）、SVG 净化与大小限制（图片 10MB、SVG 5MB、视频 50MB、音频 30MB、文档 10MB、缩略图 2MB），并在删除仍被引用的素材时返回 409 `MEDIA_IN_USE`（需显式 `force=true`），避免误删造成前台断链。
+
+多语言界面文案在 Worker 代码内静态打包，不需要额外迁移或外部翻译服务；内容译文存储在 D1 上述表中。后台/Studio 的 AI 翻译与优化通过全局 AI Core（模型 Provider + 可选 DeepSeek 官方 Search API）生成目标语言草稿，不自动发布。
 
 本地（Wrangler 的 `.wrangler/state`）：
 
@@ -116,6 +125,23 @@ npx wrangler secret put ZHIPU_API_KEY
 
 自定义 OpenAI-compatible Provider 可使用任意合法 Secret 名（如 `CUSTOM_OPENAI_API_KEY`）。密钥不会出现在 `/api/ai/models`、`/api/ai/providers` 或 D1；`model_providers` 只保存 `secret_name`。`hasApiKey` 仅表示 Worker env 是否存在非空值。
 
+启用 `kind=deepseek` 的内置 DeepSeek Provider 并配置 `DEEPSEEK_API_KEY` 后，同一密钥也会用于 DeepSeek 官方 Search API（`POST {baseUrl}/tools/search`），供 `web_search` 工具与 AI 翻译的可选 `useSearch=true` 使用；`GET /api/ai/models` 的 `search` 字段返回可用性（未配置/禁用/缺 Secret 时给出原因）。搜索不会自动触发，仅在显式调用时发生；官方按成功请求计费（5 元/1000 次），不需要额外搜索密钥，也不会把密钥返回给浏览器。
+
+### 可选：GitHub 登录绑定
+
+不配置时登录页不显示 GitHub 登录按钮，个人资料页只提示需要配置，不影响邮箱密码登录；已存在的绑定仍可由本人或管理员解除。GitHub OAuth 仅作为**已绑定现有账号**的登录方式，不开放注册，也不会在首次 GitHub 登录时自动创建或自动绑定账号。
+
+1. 在 GitHub **Settings → Developer settings → OAuth Apps** 新建一个**专用** OAuth App（不要复用 Gitalk 或其它应用的 Client Secret）。
+2. Authorization callback URL 填 `<SITE_URL>/api/auth/github/callback`（本地调试可用 `http://localhost:4321/api/auth/github/callback`，并与 `.dev.vars` 的 `SITE_URL` 保持一致）。
+3. 配置 Worker Secrets：
+
+```bash
+npx wrangler secret put GITHUB_OAUTH_CLIENT_ID
+npx wrangler secret put GITHUB_OAUTH_CLIENT_SECRET
+```
+
+本地开发写入 `.dev.vars`（变量名相同，见 `.env.example`）后重启 dev server。登录后进入 `/admin/account` 点击「绑定 GitHub 账号」完成绑定，之后登录页会出现「使用 GitHub 登录」。OAuth `state` 使用 Client Secret 做 HMAC-SHA256 签名（10 分钟有效），bind 模式还要求当前登录会话与发起绑定的账号一致；GitHub access token 只在回调请求内用于读取用户资料，不写入 D1/KV/日志。审计动作：`auth.github.bind`、`auth.github.unbind`、`auth.github.login`、`auth.github.login.denied`。
+
 ### 可选：Gitalk 评论区
 
 不配置时文章页不会出现评论区。推荐在后台 **Settings → Gitalk** 配置并启停（保存在 D1 `site_settings.gitalk`，环境变量作为兜底）。配置步骤、GitHub OAuth App/回调 URL 要求、专用 OAuth App 的安全注意与排障见 [Gitalk 评论区接入](gitalk-comments.md)。若偏好部署级配置，生产至少需要：
@@ -165,7 +191,7 @@ npm run deploy:prod
 
 1. `GET /`、`GET /api/blog/posts`、`GET /login` 正常。
 2. 用 `ADMIN_BOOTSTRAP_TOKEN` 调 `POST /api/auth/bootstrap` 创建首位管理员，再 `POST /api/auth/login`。
-3. 配置 Provider Secret + 启用模型；`GET /api/ai/models` 显示可用；做一次安全的只读聊天（不要先做写入）。
+3. 配置 Provider Secret + 启用模型；`GET /api/ai/models` 显示可用；如需 DeepSeek 官方搜索，确认 DeepSeek Provider 已启用且 `DEEPSEEK_API_KEY` 存在（`search.available=true`）；做一次安全的只读聊天（不要先做写入）。
 4. 初始化完成后轮换/移除 `ADMIN_BOOTSTRAP_TOKEN`（bootstrap API 会因用户已存在返回 409，但移除可缩小攻击面）。
 5. 若需要生产管理员，使用 admin 账号并保存 CSRF token；当前没有用户 CRUD UI。
 
@@ -201,13 +227,19 @@ Windows 受限环境：如果 Workerd 报临时目录 `CreateDirectory` 拒绝�
 | 启动后 `/api/auth/bootstrap` 返回 401“未配置 ADMIN_BOOTSTRAP_TOKEN” | 本地 dev server 未在设置 `.dev.vars` 后重启，或生产未 `secret put`。重启 dev / 重新部署 |
 | bootstrap 409 | 已有用户，直接 login |
 | 文章页没有评论区 | 检查四项必填 `GITALK_*`、`.dev.vars` 修改后重启 dev、生产重新部署；详见 [Gitalk 接入文档](gitalk-comments.md) |
+| 登录页没有「使用 GitHub 登录」/ 绑定提示未配置 | 检查 `GITHUB_OAUTH_CLIENT_ID` 与 `GITHUB_OAUTH_CLIENT_SECRET` 是否同时存在且非空，修改 `.dev.vars` 后需重启 dev、生产需重新部署 |
+| GitHub 登录跳转 `redirect_uri` 不一致或 `redirect_uri_mismatch` | 确认 GitHub OAuth App 的 Authorization callback URL 为 `<SITE_URL>/api/auth/github/callback`，且 `SITE_URL` 与用户实际访问的协议/域名一致 |
+| GitHub 登录提示「该 GitHub 账号尚未绑定」 | 先用邮箱密码登录，在 `/admin/account` 绑定该 GitHub 账号；系统不会自动注册或自动绑定 |
+| GitHub 绑定返回已失效/失败 | `state` 10 分钟过期或签名不匹配（检查 Client Secret 是否变更）；GitHub 账号已绑定其他 Lumiaki 账号时需先在原账号或由管理员解绑 |
 | `/api/ai/models` 模型不可用 | 检查 Secret 名称与 Provider `secretName` 一致、Provider/模型 enabled、有 streaming 能力；本地测试需 `ALLOW_INSECURE_PROVIDER_URLS=true` 且 4010 上游已启动 |
+| `search.available=false` / `SEARCH_NOT_CONFIGURED` | 检查内置 DeepSeek Provider 已启用、Worker Secret `DEEPSEEK_API_KEY`（或该 Provider 的 `secretName`）非空且非空白；Base URL 需能推导 `/v1/tools/search`；修改 Secret 后需重新部署/重启本地 dev |
+| DeepSeek 搜索 401/402/429 | 检查 `DEEPSEEK_API_KEY` 有效性与账户余额/限流；错误映射为 `SEARCH_AUTH_FAILED` / `SEARCH_INSUFFICIENT_BALANCE` / `SEARCH_RATE_LIMITED`，不会泄露密钥 |
 | 创建文章报 `Invalid LiteXML: DOMParser is not defined` | 使用了不包含 `document-adapter.ts` linkedom 适配的旧构建；确认 `linkedom` 已安装并重新 `npm run build` |
 | AI 请求 401/429/5xx | 看 `X-Request-Id` 与服务端日志；检查上限（chat 30/min、login 20/5min）、上游密钥/配额；`retryable` 字段 |
 | SSE 中途断开 | 查看 `/api/ai/abort` 或 run 状态；服务端在 15s 无事件时发 keep-alive；Worker 不能无限运行，很长的运行可能受平台请求时间限制 |
-| D1 `no such column: rowid` 或迁移缺失 | 确认应用了 0001–0004；不要手工改已应用迁移；在本地重建 `.wrangler` 验证 |
+| D1 `no such column: rowid` 或迁移缺失 | 确认应用了全部迁移（当前 0001–0011）；不要手工改已应用迁移；在本地重建 `.wrangler` 验证 |
 | 审批后仍无法执行 | 审批必须未过期、未使用、同用户、同 conversation、同工具名、同参数哈希；批准后需在聊天中继续并带同一个 `approvalId` |
-| R2 上传失败 | 检查 MIME（PNG/JPEG/WebP/GIF/AVIF/PDF，无 SVG）、≤10MB、R2 binding `MEDIA`、multipart 字段名 `file` |
+| R2 上传失败 | 检查 MIME/扩展名与内容签名（图片 PNG/JPEG/WebP/GIF/AVIF 与净化 SVG、视频 MP4/M4V/WebM/OGV/OGG、音频 MP3/WAV/OGG/OGA/M4A/AAC/FLAC、PDF/Markdown）、大小限制（图片 10MB、SVG 5MB、视频 50MB、音频 30MB、文档 10MB、缩略图 2MB）、R2 binding `MEDIA`、multipart 字段名 `file`；删除返回 409 `MEDIA_IN_USE` 时先查看 `details.references` 解除引用而非强制删除 |
 
 Cloudflare 观测：`observability.enabled=true`。错误日志包含 requestId；需要长期分析时可接 Logpush/Workers Logs，但不要把 Prompt/密钥写入日志。D1 备份可用 `wrangler d1 export`（按 Cloudflare 当前命令帮助执行）。
 
@@ -217,8 +249,9 @@ Cloudflare 观测：`observability.enabled=true`。错误日志包含 requestId�
 - [ ] 生产 `SITE_URL` 为 HTTPS 正式域名；`ENVIRONMENT=production`；
 - [ ] 不设置 `ALLOW_INSECURE_PROVIDER_URLS`；
 - [ ] `ADMIN_BOOTSTRAP_TOKEN` 随机且仅临时使用，初始化后轮换/删除；
-- [ ] 所有模型密钥为 Worker Secrets，不在仓库/构建/前端出现；
-- [ ] 远端应用 0001–0004 迁移；
+- [ ] 所有模型密钥为 Worker Secrets，不在仓库/构建/前端出现；启用 DeepSeek 搜索时确认 `DEEPSEEK_API_KEY` 仅以 Secret 配置，并知悉搜索按成功请求计费；
+- [ ] 如启用 GitHub 登录绑定：使用独立 GitHub OAuth App（回调 URL `<SITE_URL>/api/auth/github/callback`），Client Secret 仅存 Worker Secret，未复用 Gitalk 凭据；
+- [ ] 远端应用全部迁移（当前 0001–0011）；
 - [ ] `/admin`、`/preview`、`/api/posts`、`/api/ai/*` 未登录返回 401/重定向，公开站只读已发布内容；
 - [ ] 验证 `PUT /api/posts/:id` 不改已发布内容、发布需 admin；
 - [ ] 首次管理员创建后检查 `audit_logs`、`agent_runs`、`approvals` 入库。

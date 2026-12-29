@@ -1,60 +1,55 @@
 import { site } from '@/config/site';
+import { DEFAULT_LOCALE, LOCALE_META, type Locale } from '@/i18n/config';
+import { getT } from '@/i18n';
 
-const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
-  timeZone: site.timeZone,
-});
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
-const shortDateFormatter = new Intl.DateTimeFormat('zh-CN', {
-  month: 'short',
-  day: 'numeric',
-  timeZone: site.timeZone,
-});
-
-const archiveMonthFormatter = new Intl.DateTimeFormat('zh-CN', {
-  month: 'long',
-  timeZone: site.timeZone,
-});
-
-const yearFormatter = new Intl.DateTimeFormat('en', {
-  year: 'numeric',
-  timeZone: site.timeZone,
-});
-
-const monthFormatter = new Intl.DateTimeFormat('en', {
-  month: '2-digit',
-  timeZone: site.timeZone,
-});
+function getFormatter(locale: Locale, key: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const intlLocale = LOCALE_META[locale].intlLocale;
+  const cacheKey = `${intlLocale}:${key}`;
+  let formatter = formatterCache.get(cacheKey);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(intlLocale, { ...options, timeZone: site.timeZone });
+    formatterCache.set(cacheKey, formatter);
+  }
+  return formatter;
+}
 
 export function toDate(value: string | Date): Date {
   return value instanceof Date ? value : new Date(value);
 }
 
-export function formatDate(value: string | Date): string {
-  return dateFormatter.format(toDate(value));
+export function formatDate(value: string | Date, locale: Locale = DEFAULT_LOCALE): string {
+  return getFormatter(locale, 'date', { year: 'numeric', month: 'long', day: 'numeric' }).format(toDate(value));
 }
 
-export function formatShortDate(value: string | Date): string {
-  return shortDateFormatter.format(toDate(value));
+export function formatShortDate(value: string | Date, locale: Locale = DEFAULT_LOCALE): string {
+  return getFormatter(locale, 'shortDate', { month: 'short', day: 'numeric' }).format(toDate(value));
 }
 
-export function formatArchiveMonth(value: string | Date): string {
-  return archiveMonthFormatter.format(toDate(value));
+export function formatArchiveMonth(value: string | Date, locale: Locale = DEFAULT_LOCALE): string {
+  return getFormatter(locale, 'archiveMonth', { month: 'long' }).format(toDate(value));
 }
 
-export function archiveParts(value: string | Date): { year: string; month: string; monthLabel: string } {
+export function archiveParts(
+  value: string | Date,
+  locale: Locale = DEFAULT_LOCALE,
+): { year: string; month: string; monthLabel: string } {
   const date = toDate(value);
   return {
-    year: yearFormatter.format(date),
-    month: monthFormatter.format(date),
-    monthLabel: archiveMonthFormatter.format(date),
+    year: getFormatter(locale, 'year', { year: 'numeric' })
+      .format(date)
+      .replace(/\D/g, ''),
+    month: getFormatter(locale, 'month', { month: '2-digit' })
+      .format(date)
+      .replace(/\D/g, '')
+      .padStart(2, '0'),
+    monthLabel: formatArchiveMonth(date, locale),
   };
 }
 
-export function formatReadingTime(minutes: number): string {
-  return `${Math.max(1, Math.round(minutes))} 分钟阅读`;
+export function formatReadingTime(minutes: number, locale: Locale = DEFAULT_LOCALE): string {
+  return getT(locale)('post.readingTime', { minutes: Math.max(1, Math.round(minutes)) });
 }
 
 export function formatIsoDate(value: string | Date): string {

@@ -154,7 +154,7 @@ export default function ArticleGeneratorPanel({ models, csrfToken }: ArticleGene
 
       {available.length === 0 ? (
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          尚未配置可用模型。<a className="font-medium underline" href="/admin/providers">前往 Provider 配置</a>
+          尚未配置可用模型。<a className="font-medium underline" href="/admin?panel=providers">前往 Provider 配置</a>
         </div>
       ) : (
         <form className="mt-4 space-y-4" onSubmit={submit}>
@@ -193,7 +193,7 @@ export default function ArticleGeneratorPanel({ models, csrfToken }: ArticleGene
         </p>
       )}
       {preview && (
-        <pre className="mt-3 max-h-64 overflow-auto rounded-xl bg-zinc-950 p-3 text-[11px] leading-5 text-zinc-200">{preview}</pre>
+        <pre className="mt-3 max-h-64 overflow-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-[11px] leading-5 text-zinc-700">{preview}</pre>
       )}
     </section>
   );

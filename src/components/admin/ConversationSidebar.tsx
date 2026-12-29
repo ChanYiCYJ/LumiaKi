@@ -29,11 +29,18 @@ function closeMobileSidebar(): void {
 }
 
 /**
- * Conversation history rendered inside the global admin sidebar. The AI
- * workspace listens for the matching window events; this keeps a single main
- * sidebar and avoids a second nested history column on the AI page.
+ * Conversation history list shared by the full-page AI workspace, the global
+ * dock card and the admin sidebar. It emits window events consumed by AiChat.
  */
-export default function ConversationSidebar({ csrfToken }: { csrfToken: string }) {
+export default function ConversationSidebar({
+  csrfToken,
+  onNavigate,
+  onClose,
+}: {
+  csrfToken: string;
+  onNavigate?: () => void;
+  onClose?: () => void;
+}) {
   const [conversations, setConversations] = useState<ConversationView[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [streaming, setStreaming] = useState(false);
@@ -149,8 +156,9 @@ export default function ConversationSidebar({ csrfToken }: { csrfToken: string }
     setSearchOpen(false);
     setActiveId(null);
     window.dispatchEvent(new CustomEvent(AI_EVENTS.newConversation));
+    onNavigate?.();
     closeMobileSidebar();
-  }, [streaming]);
+  }, [onNavigate, streaming]);
 
   const selectConversation = useCallback(
     (id: string) => {
@@ -162,9 +170,10 @@ export default function ConversationSidebar({ csrfToken }: { csrfToken: string }
       window.dispatchEvent(
         new CustomEvent(AI_EVENTS.selectConversation, { detail: { id } }),
       );
+      onNavigate?.();
       closeMobileSidebar();
     },
-    [streaming],
+    [onNavigate, streaming],
   );
 
   const beginRename = useCallback((conversation: ConversationView) => {
@@ -279,6 +288,17 @@ export default function ConversationSidebar({ csrfToken }: { csrfToken: string }
           >
             <Plus aria-hidden="true" size={15} />
           </button>
+          {onClose && (
+            <button
+              aria-label="收起对话历史"
+              className="admin-conversation-add admin-conversation-close"
+              onClick={onClose}
+              title="收起对话历史"
+              type="button"
+            >
+              <X aria-hidden="true" size={14} />
+            </button>
+          )}
         </div>
       </div>
       {searchOpen && (

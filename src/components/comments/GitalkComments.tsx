@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getT } from '@/i18n';
+import { DEFAULT_LOCALE, type Locale } from '@/i18n/config';
 
 interface GitalkOptions {
   clientID: string;
@@ -38,7 +40,14 @@ type LoadState = 'loading' | 'ready' | 'error';
  * user. A missing/partial configuration is filtered server-side in
  * src/config/gitalk.ts before this component is rendered.
  */
-export default function GitalkComments({ config }: { config: GitalkOptions }) {
+export default function GitalkComments({
+  config,
+  locale = DEFAULT_LOCALE,
+}: {
+  config: GitalkOptions;
+  locale?: Locale;
+}) {
+  const t = getT(locale);
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<LoadState>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -88,7 +97,7 @@ export default function GitalkComments({ config }: { config: GitalkOptions }) {
     <div className="comments-island" data-gitalk-status={status}>
       {status === 'loading' && (
         <div aria-live="polite" className="comments-loading" role="status">
-          <span className="sr-only">正在加载评论…</span>
+          <span className="sr-only">{t('comment.loading')}</span>
           <span aria-hidden="true" className="comments-skeleton-bar" />
           <span aria-hidden="true" className="comments-skeleton-bar" />
           <span aria-hidden="true" className="comments-skeleton-bar" />
@@ -96,9 +105,9 @@ export default function GitalkComments({ config }: { config: GitalkOptions }) {
       )}
       {status === 'error' && (
         <div className="comments-error" role="alert">
-          <p>评论暂时无法加载。</p>
+          <p>{t('comment.loadFailed')}</p>
           <button className="comments-retry" onClick={retry} type="button">
-            重试
+            {t('comment.retry')}
           </button>
         </div>
       )}

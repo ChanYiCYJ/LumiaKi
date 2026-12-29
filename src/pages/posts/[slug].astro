@@ -2,10 +2,16 @@
 import EmptyState from '@/components/blog/EmptyState.astro';
 import PageIntro from '@/components/blog/PageIntro.astro';
 import { Icon } from '@/components/ui/Icon';
+import { getT } from '@/i18n';
+import { DEFAULT_LOCALE, LOCALES, localizePath, type Locale } from '@/i18n/config';
 import ArticleLayout from '@/layouts/ArticleLayout.astro';
 import PublicLayout from '@/layouts/PublicLayout.astro';
 import type { ArticleDetail, PostSummary } from '@/lib/content/types';
-import { getArticle, getArticleReadingData } from '@/server/blog/service';
+import {
+  getArticleReadingData,
+  resolveArticle,
+  type ResolvedArticle,
+} from '@/server/blog/service';
 
 interface ReadingData {
   newer: PostSummary | null;
@@ -13,14 +19,25 @@ interface ReadingData {
   related: PostSummary[];
 }
 
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
 const slug = Astro.params.slug ?? '';
 let article: ArticleDetail | null = null;
+let resolvedArticle: ResolvedArticle | null = null;
+let fallbackLocale: Locale | null = null;
 let readingData: ReadingData = { newer: null, older: null, related: [] };
 let loadFailed = false;
 
 try {
-  article = await getArticle(slug);
-  if (article) readingData = await getArticleReadingData(article);
+  resolvedArticle = await resolveArticle(slug, locale);
+  if (resolvedArticle?.redirectSlug && resolvedArticle.redirectSlug !== slug) {
+    return Astro.redirect(localizePath(`/posts/${resolvedArticle.redirectSlug}`, locale), 302);
+  }
+  if (resolvedArticle) {
+    article = resolvedArticle.article;
+    fallbackLocale = resolvedArticle.fallback ? resolvedArticle.contentLocale : null;
+    readingData = await getArticleReadingData(article, resolvedArticle.contentLocale);
+  }
 } catch (error) {
   console.error('[posts/:slug]', error);
   loadFailed = true;
@@ -28,43 +45,71 @@ try {
 
 if (!article) Astro.response.status = loadFailed ? 500 : 404;
 
-const theme = Astro.cookies.get('lumia-theme')?.value === 'dark' ? 'dark' : 'light';
-const noTitle = loadFailed ? 'Content unavailable' : 'Article not found';
+const cookieTheme = Astro.cookies.get('lumia-theme')?.value;
+const defaultTheme = Astro.locals.siteConfig?.defaultTheme;
+const theme =
+  cookieTheme === 'dark' || cookieTheme === 'light'
+    ? cookieTheme
+    : cookieTheme !== 'system' && defaultTheme === 'dark'
+      ? 'dark'
+      : 'light';
+const noTitle = t(loadFailed ? 'postError.500Title' : 'postError.404Title');
+
+const alternates: Partial<Record<Locale, string>> = {};
+const localeLinks: Partial<Record<Locale, string>> = {};
+if (article && resolvedArticle) {
+  const publishedSlugs = new Map<Locale, string>();
+  for (const translation of resolvedArticle.translations) {
+    publishedSlugs.set(translation.locale, translation.slug);
+  }
+  // The rendered source locale is always a real published target.
+  publishedSlugs.set(resolvedArticle.contentLocale, article.slug);
+  for (const target of LOCALES) {
+    const targetSlug = publishedSlugs.get(target) ?? article.slug;
+    const path = localizePath(`/posts/${targetSlug}`, target);
+    // Detail pages always expose every locale; missing translations render
+    // the source article with a notice instead of hiding/disappearing.
+    localeLinks[target] = path;
+    if (publishedSlugs.has(target)) alternates[target] = path;
+  }
+}
 ---
 
 {
   article ? (
     <ArticleLayout
+      alternates={alternates}
       article={article}
+      fallbackLocale={fallbackLocale}
+      localeLinks={localeLinks}
       newer={readingData.newer}
       older={readingData.older}
       related={readingData.related}
       theme={theme}
     />
   ) : (
-    <PublicLayout description={loadFailed ? '文章暂时无法加载。' : '这篇文章不存在或尚未公开。'} noindex title={noTitle}>
+    <PublicLayout
+      description={t(loadFailed ? 'postError.500Meta' : 'postError.404Meta')}
+      noindex
+      title={noTitle}
+    >
       <div class="page-shell">
         <PageIntro
-          description={
-            loadFailed
-              ? '文章的存储内容暂时无法解析。请稍后再试，或回到文章列表继续浏览。'
-              : '它可能还没有发布，或者已经被移动到了别处。'
-          }
+          description={t(loadFailed ? 'postError.500Intro' : 'postError.404Intro')}
           eyebrow={loadFailed ? '500' : '404'}
-          title={loadFailed ? 'Something went wrong' : 'This piece is not here'}
+          title={t(loadFailed ? 'postError.500Heading' : 'postError.404Heading')}
         />
         <EmptyState
-          description={loadFailed ? '如果问题持续出现，可以稍后刷新页面。' : '已发布且公开的文章才会出现在这里。'}
-          icon="file-text"
-          title={loadFailed ? '文章暂时不可用' : '没有找到这篇文章'}
+          description={t(loadFailed ? 'postError.500EmptyDescription' : 'postError.404EmptyDescription')}
+          title={t(loadFailed ? 'postError.500EmptyTitle' : 'postError.404EmptyTitle')}
         >
           <div class="empty-state-actions">
-            <a class="text-link" href="/articles">
+            <a class="text-link" href={localizePath('/articles', locale)}>
               <Icon name="arrow-left" size={13} />
-              返回文章列表
+              {t('postError.backToArticles')}
             </a>
-            <a class="text-link" href="/">
-              回到首页
+            <a class="text-link" href={localizePath('/', locale)}>
+              {t('postError.home')}
               <Icon name="arrow-right" size={13} />
             </a>
           </div>

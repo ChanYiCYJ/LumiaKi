@@ -17,7 +17,7 @@ export interface GenerationDraftStorePort {
   }): Promise<{ id: string }>;
 }
 
-const ARTICLE_SYSTEM_PROMPT = `You are a senior editor for Lumia Blog. Write a publishable article as Haklex LiteXML.
+const ARTICLE_SYSTEM_PROMPT = `You are a senior editor for Lumiaki. Write a publishable article as Haklex LiteXML.
 
 Output ONLY one XML document, no Markdown fence, no commentary:
 <doc>

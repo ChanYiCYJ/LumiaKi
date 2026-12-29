@@ -6,7 +6,7 @@ import { safeJson } from './shared';
 const listPlugins = defineTool({
   name: 'list_plugins',
   label: '列出插件',
-  description: 'List registered Lumia Agent plugins, their enabled state, permissions and tools. Read-only.',
+  description: 'List registered Lumiaki Agent plugins, their enabled state, permissions and tools. Read-only.',
   pluginId: 'plugins',
   inputSchema: z.object({}).strict(),
   risk: 'read',

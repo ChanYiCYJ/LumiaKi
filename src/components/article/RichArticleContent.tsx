@@ -37,6 +37,7 @@ import type { SerializedEditorState } from 'lexical';
 import { type ComponentType, type ReactNode, useCallback } from 'react';
 
 import { BlogWhiteboardNode } from './WhiteboardAdapter';
+import { LumiaAudioNode } from '@/modules/editor/nodes/lumia-audio';
 
 type ColorScheme = 'light' | 'dark';
 type Variant = 'article' | 'note' | 'comment' | 'chat';
@@ -75,6 +76,7 @@ function configureModules(): RichRendererModule[] {
     stepsModule,
     videoModule,
     { name: 'lumia-whiteboard', nodes: [BlogWhiteboardNode] },
+    { name: 'lumia-audio', nodes: [LumiaAudioNode] },
   ];
   return baseModules.map((module) => {
     if (module === imageModule) return imageModule.setup({ onImageClick: openImage });

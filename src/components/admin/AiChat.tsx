@@ -2,8 +2,10 @@ import {
   ArrowUp,
   Check,
   FileText,
-  Image as ImageIcon,
+  History,
   LoaderCircle,
+  Paperclip,
+  Plus,
   ShieldAlert,
   Square,
   X,
@@ -15,14 +17,18 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type DragEvent,
   type SubmitEvent,
   type KeyboardEvent,
   type ClipboardEvent,
+  type ReactNode,
 } from 'react';
 import type { AgentEvent } from '@/ai/types/events';
-import { ApiClientError, apiJson, consumeSse, readApiError } from '@/lib/sse-client';
+import { ApiClientError, apiJson, consumeSse } from '@/lib/sse-client';
+import { uploadMediaAsset } from '@/lib/media-client';
 import AiUtilityPanels from './ai/AiUtilityPanels';
+import ConversationSidebar from './ConversationSidebar';
 import { AI_EVENTS } from './ai/ai-events';
 import MarkdownMessage from './ai/MarkdownMessage';
 import {
@@ -120,6 +126,8 @@ interface AiChatProps {
   initialConversationId?: string;
   canWrite: boolean;
   isAdmin?: boolean;
+  embedded?: boolean;
+  embeddedToolbarActions?: ReactNode;
 }
 
 const MAX_ATTACHMENTS = 6;
@@ -132,6 +140,40 @@ const ALLOWED_UPLOAD_TYPES = new Set([
   'image/avif',
   'application/pdf',
 ]);
+const MARKDOWN_FILE = /\.(md|markdown)$/i;
+const MARKDOWN_BROWSER_TYPES = new Set([
+  '',
+  'text/markdown',
+  'text/x-markdown',
+  'text/plain',
+  'application/octet-stream',
+]);
+const UPLOAD_ACCEPT = [
+  '.md',
+  '.markdown',
+  'text/markdown',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+  'application/pdf',
+].join(',');
+
+function baseMime(mimeType: string): string {
+  return mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+}
+
+function isAllowedUpload(file: File): boolean {
+  const type = baseMime(file.type);
+  if (ALLOWED_UPLOAD_TYPES.has(type)) return true;
+  return MARKDOWN_FILE.test(file.name) && MARKDOWN_BROWSER_TYPES.has(type);
+}
+
+function isMarkdownAttachment(attachment: Pick<ChatAttachment, 'filename' | 'mimeType'>): boolean {
+  const type = baseMime(attachment.mimeType);
+  return type === 'text/markdown' || type === 'text/x-markdown' || MARKDOWN_FILE.test(attachment.filename);
+}
 
 function messageOf(error: unknown): string {
   if (error instanceof ApiClientError) return error.message;
@@ -166,6 +208,8 @@ export default function AiChat({
   initialConversationId,
   canWrite,
   isAdmin = false,
+  embedded = false,
+  embeddedToolbarActions,
 }: AiChatProps) {
   const [conversationId, setConversationId] = useState<string | null>(initialConversationId ?? null);
   const conversationIdRef = useRef<string | null>(initialConversationId ?? null);
@@ -190,6 +234,7 @@ export default function AiChat({
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [threadLoading, setThreadLoading] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const runIdRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -201,6 +246,7 @@ export default function AiChat({
   const loadSeqRef = useRef(0);
   const endRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const updateLiveTools = useCallback((updater: (current: ToolTrace[]) => ToolTrace[]) => {
     const next = updater(liveToolsRef.current);
@@ -590,11 +636,13 @@ export default function AiChat({
         setError('只读账号不能上传附件。');
         return;
       }
-      if (uploading > 0) return;
+      if (streaming || uploading > 0) return;
       const accepted: File[] = [];
       for (const file of files) {
-        if (!ALLOWED_UPLOAD_TYPES.has(file.type)) {
-          setError(`不支持 ${file.name} 的类型。可附加 PNG、JPEG、WebP、GIF、AVIF 图片或 PDF。`);
+        if (!isAllowedUpload(file)) {
+          setError(
+            `不支持 ${file.name} 的类型。可附加 PNG、JPEG、WebP、GIF、AVIF 图片、PDF 或 Markdown（.md/.markdown）。`,
+          );
           continue;
         }
         if (file.size > MAX_UPLOAD_BYTES) {
@@ -614,20 +662,11 @@ export default function AiChat({
       for (const file of queue) {
         setUploading((count) => count + 1);
         try {
-          const form = new FormData();
-          form.append('file', file, file.name);
-          const response = await fetch('/api/media', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'X-CSRF-Token': csrfToken },
-            body: form,
-          });
-          if (!response.ok) throw await readApiError(response);
-          const data = (await response.json()) as { media: ChatAttachment };
+          const { media } = await uploadMediaAsset(file, { csrfToken });
           setPendingAttachments((current) =>
-            current.length >= MAX_ATTACHMENTS || current.some((item) => item.id === data.media.id)
+            current.length >= MAX_ATTACHMENTS || current.some((item) => item.id === media.id)
               ? current
-              : [...current, data.media],
+              : [...current, media],
           );
         } catch (caught) {
           setError(messageOf(caught));
@@ -636,7 +675,21 @@ export default function AiChat({
         }
       }
     },
-    [canWrite, csrfToken, pendingAttachments.length, uploading],
+    [canWrite, csrfToken, pendingAttachments.length, streaming, uploading],
+  );
+
+  const openFilePicker = useCallback(() => {
+    if (!canWrite || streaming || loading || uploading > 0) return;
+    fileInputRef.current?.click();
+  }, [canWrite, loading, streaming, uploading]);
+
+  const handleFileInput = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(event.currentTarget.files ?? []);
+      event.currentTarget.value = '';
+      if (files.length > 0) void uploadFiles(files);
+    },
+    [uploadFiles],
   );
 
   const handleSend = useCallback(
@@ -724,6 +777,14 @@ export default function AiChat({
   }, [handleConversationDeleted, loadConversation, newConversation, refreshApprovals, refreshModels]);
 
   useEffect(() => {
+    if (embedded) {
+      setHistoryOpen(false);
+      return;
+    }
+    setHistoryOpen(window.matchMedia('(min-width: 900px)').matches);
+  }, [embedded]);
+
+  useEffect(() => {
     window.dispatchEvent(
       new CustomEvent(AI_EVENTS.conversationChanged, { detail: { id: conversationId } }),
     );
@@ -807,6 +868,7 @@ export default function AiChat({
 
   const handlePaste = useCallback(
     (event: ClipboardEvent<HTMLTextAreaElement>) => {
+      if (streaming) return;
       const files = Array.from(event.clipboardData.files);
       if (files.length === 0) {
         for (const item of Array.from(event.clipboardData.items)) {
@@ -819,7 +881,7 @@ export default function AiChat({
       event.preventDefault();
       void uploadFiles(files);
     },
-    [uploadFiles],
+    [streaming, uploadFiles],
   );
 
   const handleDrop = useCallback(
@@ -884,9 +946,66 @@ export default function AiChat({
   );
 
   return (
-    <div className="ai-workspace">
+    <div
+      className={`ai-workspace${embedded ? ' is-embedded' : ''}${!embedded && historyOpen ? ' has-history' : ''}`}
+    >
+      {!embedded && historyOpen && (
+        <>
+          <button
+            aria-label="关闭对话历史"
+            className="ai-history-scrim"
+            onClick={() => setHistoryOpen(false)}
+            type="button"
+          />
+          <aside className="ai-history-panel" id="ai-history-panel">
+            <ConversationSidebar
+              csrfToken={csrfToken}
+              onClose={() => setHistoryOpen(false)}
+              onNavigate={() => {
+                if (window.matchMedia('(max-width: 899px)').matches) setHistoryOpen(false);
+              }}
+            />
+          </aside>
+        </>
+      )}
       <main className="ai-main">
-        <AiUtilityPanels canWrite={canWrite} csrfToken={csrfToken} isAdmin={isAdmin} />
+        {embedded ? (
+          <div className="ai-embedded-toolbar">
+            {embeddedToolbarActions && (
+              <div className="ai-embedded-actions">{embeddedToolbarActions}</div>
+            )}
+            <AiUtilityPanels canWrite={canWrite} csrfToken={csrfToken} isAdmin={isAdmin} />
+          </div>
+        ) : (
+          <header className="ai-workspace-head">
+            <div className="ai-workspace-head-start">
+              <button
+                aria-controls="ai-history-panel"
+                aria-expanded={historyOpen}
+                aria-label={historyOpen ? '收起对话历史' : '展开对话历史'}
+                className="ai-head-button"
+                onClick={() => setHistoryOpen((value) => !value)}
+                title={historyOpen ? '收起对话历史' : '展开对话历史'}
+                type="button"
+              >
+                <History aria-hidden="true" size={15} />
+                <span>对话历史</span>
+              </button>
+              <button
+                aria-label="新建对话"
+                className="ai-head-button"
+                disabled={streaming}
+                onClick={newConversation}
+                title="新建对话"
+                type="button"
+              >
+                <Plus aria-hidden="true" size={15} />
+                <span>新对话</span>
+              </button>
+            </div>
+            <AiUtilityPanels canWrite={canWrite} csrfToken={csrfToken} isAdmin={isAdmin} />
+          </header>
+        )}
         <div className="ai-thread admin-scroll-thin">
           <div className="ai-thread-inner">
             {loading || threadLoading ? (
@@ -897,7 +1016,7 @@ export default function AiChat({
             ) : messages.length === 0 && !streamText && !streaming ? (
               <div className="ai-empty">
                 <h2>有什么可以帮你？</h2>
-                <p>写文章、改内容、管站点，直接对我说就好。</p>
+                <p>用自然语言管理文章、页面、媒体与站点设置。</p>
                 {feedback}
               </div>
             ) : (
@@ -918,7 +1037,9 @@ export default function AiChat({
                   return (
                     <article className="ai-message ai-message--assistant" key={message.id}>
                       <div className="ai-assistant-body">
-                        {message.content && <MarkdownMessage content={message.content} />}
+                        {message.content && (
+                          <MarkdownMessage content={message.content} />
+                        )}
                         {message.attachments.length > 0 && (
                           <AttachmentList align="start" attachments={message.attachments} />
                         )}
@@ -1021,7 +1142,9 @@ export default function AiChat({
                     ) : (
                       <FileText aria-hidden="true" size={13} />
                     )}
-                    <span className="ai-pending-name">{attachment.filename}</span>
+                    <span className="ai-pending-name" title={attachment.filename}>
+                      {attachment.filename}
+                    </span>
                     <button
                       aria-label={`移除附件 ${attachment.filename}`}
                       disabled={streaming}
@@ -1054,11 +1177,22 @@ export default function AiChat({
               onDrop={handleDrop}
               onSubmit={handleSend}
             >
+              <input
+                accept={UPLOAD_ACCEPT}
+                aria-hidden="true"
+                className="ai-file-input"
+                disabled={!canWrite || streaming || loading || uploading > 0}
+                multiple
+                onChange={handleFileInput}
+                ref={fileInputRef}
+                tabIndex={-1}
+                type="file"
+              />
               <span aria-hidden="true" className="ai-composer-slash">
                 /
               </span>
               <textarea
-                aria-label="给 Lumia AI 发送消息"
+                aria-label="给 Lumiaki AI 发送消息"
                 className="ai-composer-input"
                 disabled={streaming || loading}
                 enterKeyHint="send"
@@ -1069,13 +1203,27 @@ export default function AiChat({
                   streaming
                     ? '正在回复…'
                     : selectedModel
-                      ? '给 Lumia AI 发消息…'
+                      ? '给 Lumiaki AI 发消息…'
                       : '请先配置模型，然后开始对话'
                 }
                 ref={textareaRef}
                 rows={1}
                 value={input}
               />
+              <button
+                aria-label="添加附件"
+                className="ai-attach-button"
+                disabled={!canWrite || streaming || loading || uploading > 0}
+                onClick={openFilePicker}
+                title={canWrite ? '添加图片、PDF 或 Markdown 文件' : '只读账号不能上传附件'}
+                type="button"
+              >
+                {uploading > 0 ? (
+                  <LoaderCircle aria-hidden="true" className="ai-spin" size={15} />
+                ) : (
+                  <Paperclip aria-hidden="true" size={16} />
+                )}
+              </button>
               {streaming ? (
                 <button
                   aria-label="停止生成"
@@ -1108,13 +1256,13 @@ export default function AiChat({
               )}
               {dragActive && (
                 <div className="ai-drop-hint" aria-hidden="true">
-                  松开即可添加图片或 PDF
+                  松开即可添加图片、PDF 或 Markdown
                 </div>
               )}
             </form>
 
             <div className="ai-composer-meta">
-              <span>Enter 发送 · Shift + Enter 换行</span>
+              <span className="ai-composer-hint">Enter 发送 · Shift + Enter 换行</span>
               <span className="ai-composer-model" title={selectedModel?.providerName}>
                 {selectedModel ? (
                   selectedModel.label
@@ -1160,15 +1308,14 @@ function AttachmentList({
             ) : (
               <>
                 <span className="ai-attachment-file-icon">
-                  {attachment.mimeType === 'application/pdf' ? (
-                    <FileText aria-hidden="true" size={16} />
-                  ) : (
-                    <ImageIcon aria-hidden="true" size={16} />
-                  )}
+                  <FileText aria-hidden="true" size={16} />
                 </span>
                 <span className="ai-attachment-file-copy">
                   <span className="ai-attachment-name">{attachment.filename}</span>
-                  <span className="ai-attachment-size">{formatBytes(attachment.size)}</span>
+                  <span className="ai-attachment-size">
+                    {isMarkdownAttachment(attachment) ? 'Markdown · ' : ''}
+                    {formatBytes(attachment.size)}
+                  </span>
                 </span>
               </>
             )}

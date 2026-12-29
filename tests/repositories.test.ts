@@ -7,6 +7,7 @@ import {
   groupCategoryPosts,
   groupTagPosts,
   listCategoryCounts,
+  listPublishedPostTagPairs,
   listPublishedPosts,
   listTagCounts,
   searchPublishedPosts,
@@ -45,6 +46,7 @@ function makeDb() {
     id: 'p3',
     slug: 'draft-post',
     title: '未发布文章',
+    tags: ['tag-astro', 'tag-ai'],
     status: 'draft',
     publishedAt: null,
   });
@@ -52,6 +54,7 @@ function makeDb() {
     id: 'p4',
     slug: 'superseded-pointer',
     title: '过期发布指针',
+    tags: ['tag-astro', 'tag-ai'],
     revisionStatus: 'superseded',
     publishedAt: '2026-07-01T08:00:00.000Z',
   });
@@ -59,6 +62,7 @@ function makeDb() {
     id: 'p6',
     slug: 'scheduled-post',
     title: '定时文章',
+    tags: ['tag-astro', 'tag-ai'],
     publishedAt: '2026-09-01T08:00:00.000Z',
   });
   return db;
@@ -166,5 +170,16 @@ describe('public repository boundaries', () => {
     );
     expect(grouped.find((category) => category.slug === 'life')?.posts).toEqual([]);
     expect(groupTagPosts(tags, [])).toHaveLength(tags.length);
+  });
+
+  it('reads co-occurrence tag pairs only from public published posts', async () => {
+    const db = makeDb();
+    const d1 = db as unknown as D1Database;
+    const pairs = await listPublishedPostTagPairs(d1, NOW);
+    expect(pairs).toEqual([
+      { post_id: 'p1', tag_id: 'tag-ai' },
+      { post_id: 'p1', tag_id: 'tag-astro' },
+      { post_id: 'p2', tag_id: 'tag-ai' },
+    ]);
   });
 });

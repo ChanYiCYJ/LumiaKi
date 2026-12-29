@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ToolDefinition, PageSchemaSection } from '../../types/tool';
 import { defineTool, errorResult, okResult } from '../tool-interface';
-import { pageSchemaDocumentSchema } from '../../generators/schema-generator';
+import { PAGE_SECTION_TYPES, pageSchemaDocumentSchema } from '../../generators/schema-generator';
 import { safeJson } from './shared';
 
 const pageSchemaInput = pageSchemaDocumentSchema;
@@ -43,7 +43,7 @@ const generatePage = defineTool({
     .object({
       title: z.string().trim().min(1).max(160),
       brief: z.string().trim().min(5).max(4_000),
-      sections: z.array(z.enum(['hero', 'richText', 'featureGrid', 'cta'])).max(12).optional(),
+      sections: z.array(z.enum(PAGE_SECTION_TYPES)).max(12).optional(),
     })
     .strict(),
   risk: 'draft_write',

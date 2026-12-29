@@ -38,7 +38,7 @@ export const POST: APIRoute = withApi(
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/x-www-form-urlencoded',
-          'User-Agent': 'Lumia-Blog-Gitalk-Proxy',
+          'User-Agent': 'Lumiaki-Gitalk-Proxy',
         },
         body: new URLSearchParams({
           client_id: clientID,

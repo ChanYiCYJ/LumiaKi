@@ -1,6 +1,10 @@
 ---
-// The AI workspace now lives at /admin. Keep this old URL as a compatible
-// redirect, including the ?conversation= query used by approvals and bookmarks.
-const query = Astro.url.search ? Astro.url.search : '';
-return Astro.redirect(`/admin${query}`, 302);
+const params = Astro.url.searchParams;
+const next = new URLSearchParams();
+for (const key of ['conversation', 'panel']) {
+  const value = params.get(key);
+  if (value) next.set(key, value);
+}
+const query = next.toString();
+return Astro.redirect(query ? `/admin?${query}` : '/admin', 302);
 ---

@@ -1,0 +1,9 @@
+---
+import { hasAccountPermission } from '@/config/account-permissions';
+
+const auth = Astro.locals.auth!;
+if (!hasAccountPermission(auth.user, 'agent:configure')) {
+  return Astro.redirect('/admin');
+}
+return Astro.redirect('/admin/skill');
+---

@@ -11,6 +11,14 @@ export type PageRenderSection =
       type: 'richText';
       title?: string;
       lexicalState: SerializedEditorState;
+      moduleType?: string;
+      background?: 'none' | 'subtle' | 'contrast';
+      backgroundImage?: string;
+      spacing?: 'compact' | 'normal' | 'spacious';
+      width?: 'narrow' | 'standard' | 'full';
+      widthPercent?: number;
+      align?: 'left' | 'center';
+      visible?: boolean;
     };
 
 export interface PageRenderModel {

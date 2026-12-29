@@ -1,5 +1,6 @@
 import { ArticleGenerator } from '@/ai/generators/article-generator';
 import { PageGenerator } from '@/ai/generators/page-generator';
+import { TranslationGenerator } from '@/ai/generators/translation-generator';
 import { createDefaultPromptRegistry } from '@/ai/prompts/system-prompt';
 import {
   ConversationContext,
@@ -20,6 +21,7 @@ import {
 import { ApprovalRepository } from '../db/approval-repository';
 import { AuditRepository } from '../db/audit-repository';
 import { ConversationRepository } from '../db/conversation-repository';
+import { ContentImportRepository } from '../db/content-import-repository';
 import { GenerationRepository } from '../db/generation-repository';
 import { MediaRepository } from '../db/media-repository';
 import { PageRepository } from '../db/page-repository';
@@ -32,6 +34,7 @@ import {
   ApprovalService,
 } from './approval-service';
 import { ContentService } from './content-service';
+import { ObsidianImportService } from './obsidian-import-service';
 import { GenerationService } from './generation-service';
 import { MediaService } from './media-service';
 import { PageService } from './page-service';
@@ -68,6 +71,7 @@ export async function buildAiStack(options: BuildAiStackOptions) {
 
   const providerService = new ProviderService(env, providerRepo);
   const gateway = await providerService.createGateway();
+  const searchGateway = await providerService.createSearchGateway();
   // Resolve once early so /api/ai/models and the UI can show a clear error
   // before persisting a user message/run.
   const resolved = gateway.resolveModel(options.selection);
@@ -77,6 +81,12 @@ export async function buildAiStack(options: BuildAiStackOptions) {
   const approvals = new ApprovalService(approvalRepo, auditRepo);
   const documents = getDocumentCodec();
   const content = new ContentService(new PostRepository(db));
+  // Same pipeline as POST /api/import/obsidian, exposed to the agent as a tool.
+  const imports = new ObsidianImportService(
+    content,
+    new ContentImportRepository(db),
+    documents,
+  );
   const pages = new PageService(new PageRepository(db), documents);
   const media = new MediaService(new MediaRepository(db), env);
   const taxonomy = new TaxonomyService(new TaxonomyRepository(db));
@@ -110,10 +120,17 @@ export async function buildAiStack(options: BuildAiStackOptions) {
     },
   });
   const pageGenerator = new PageGenerator({ gateway, selection: options.selection });
+  const translationGenerator = new TranslationGenerator({
+    gateway,
+    codec: documents,
+    search: searchGateway,
+    selection: options.selection,
+  });
 
   const services: ToolServices = {
     documents,
     content,
+    imports,
     pages,
     media,
     taxonomy,
@@ -122,6 +139,7 @@ export async function buildAiStack(options: BuildAiStackOptions) {
     plugins: pluginService,
     articleGenerator,
     pageGenerator,
+    search: searchGateway,
   };
   const { toolRegistry, pluginRegistry } = pluginRuntime;
   const toolGuard = new ToolGuard({
@@ -157,6 +175,7 @@ export async function buildAiStack(options: BuildAiStackOptions) {
     selection: options.selection,
     resolved,
     gateway,
+    searchGateway,
     providerService,
     pluginRuntime,
     pluginService,
@@ -169,6 +188,7 @@ export async function buildAiStack(options: BuildAiStackOptions) {
     generations,
     articleGenerator,
     pageGenerator,
+    translationGenerator,
     services,
     toolRegistry,
     pluginRegistry,

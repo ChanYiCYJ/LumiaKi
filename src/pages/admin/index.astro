@@ -1,26 +1,128 @@
 ---
 import AdminLayout from '@/layouts/AdminLayout.astro';
-import AiChat from '@/components/admin/AiChat';
-import '@/styles/admin-ai.css';
+import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
+import AdminBadge from '@/components/admin/AdminBadge.astro';
+import AdminEmptyState from '@/components/admin/AdminEmptyState.astro';
+import NewPostButton from '@/components/admin/NewPostButton';
+import { getEnv } from '@/server/env';
+import { PostRepository } from '@/server/db/post-repository';
+import { PageRepository } from '@/server/db/page-repository';
+import { MediaRepository } from '@/server/db/media-repository';
+import { TaxonomyRepository } from '@/server/db/taxonomy-repository';
 
 const auth = Astro.locals.auth!;
-const rawConversation = Astro.url.searchParams.get('conversation');
-const initialConversationId =
-  rawConversation && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawConversation)
-    ? rawConversation
-    : undefined;
+const env = getEnv();
+const canWrite = auth.user.role !== 'viewer';
+const isAdmin = auth.user.role === 'admin';
+
+const postRepo = new PostRepository(env.DB);
+const pageRepo = new PageRepository(env.DB);
+const mediaRepo = new MediaRepository(env.DB);
+const taxonomyRepo = new TaxonomyRepository(env.DB);
+
+const [postCounts, pageCounts, mediaTotal, categories, tags, recentPosts] = await Promise.all([
+  postRepo.countByStatus(),
+  pageRepo.countByStatus(),
+  mediaRepo.count(),
+  taxonomyRepo.listCategories(),
+  taxonomyRepo.listTags(),
+  postRepo.listAdmin({ page: 1, pageSize: 5 }),
+]);
+
+function formatDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+const pageMeta = [
+  `已发布 ${pageCounts.published}`,
+  `草稿 ${pageCounts.draft}`,
+  ...(pageCounts.unpublishedChanges > 0 ? [`待发布修改 ${pageCounts.unpublishedChanges}`] : []),
+].join(' · ');
 ---
 
-<AdminLayout
-  description="通过一个统一的消息框，用自然语言管理 Lumia Blog 的文章、媒体与站点配置。"
-  fluid
-  title="Lumia AI"
->
-  <AiChat
-    client:load
-    canWrite={auth.user.role !== 'viewer'}
-    csrfToken={auth.csrfToken}
-    isAdmin={auth.user.role === 'admin'}
-    {...(initialConversationId ? { initialConversationId } : {})}
-  />
+<AdminLayout description="查看 Lumiaki 的站点内容概况" title="总览">
+  <AdminPageHeader description="站点内容概况。" title="总览">
+    {canWrite && (
+      <NewPostButton canWrite={canWrite} client:load csrfToken={auth.csrfToken} />
+    )}
+  </AdminPageHeader>
+
+  <section aria-label="内容数据概览" class="admin-stat-row admin-stat-row--4">
+    <a class="admin-stat" href="/admin/posts">
+      <span class="admin-stat-label">文章</span>
+      <span class="admin-stat-value">{postCounts.total}</span>
+      <span class="admin-stat-meta">已发布 {postCounts.published} · 草稿 {postCounts.draft}</span>
+    </a>
+
+    {isAdmin ? (
+      <a class="admin-stat" href="/admin/studio">
+        <span class="admin-stat-label">页面</span>
+        <span class="admin-stat-value">{pageCounts.total}</span>
+        <span class="admin-stat-meta">{pageMeta}</span>
+      </a>
+    ) : (
+      <div class="admin-stat admin-stat--static">
+        <span class="admin-stat-label">页面</span>
+        <span class="admin-stat-value">{pageCounts.total}</span>
+        <span class="admin-stat-meta">{pageMeta}</span>
+      </div>
+    )}
+
+    <a class="admin-stat" href="/admin/media">
+      <span class="admin-stat-label">媒体</span>
+      <span class="admin-stat-value">{mediaTotal}</span>
+      <span class="admin-stat-meta">图片、PDF 与 Markdown 资源</span>
+    </a>
+
+    <a class="admin-stat" href="/admin/categories">
+      <span class="admin-stat-label">分类与标签</span>
+      <span class="admin-stat-value">{categories.length + tags.length}</span>
+      <span class="admin-stat-meta">{categories.length} 个分类 · {tags.length} 个标签</span>
+    </a>
+  </section>
+
+  <section aria-labelledby="recent-posts-title" class="admin-overview-section">
+    <div class="admin-section-head">
+      <div>
+        <h2 class="admin-section-title" id="recent-posts-title">最近文章</h2>
+        <p class="admin-section-description">最近编辑或创建的 5 篇文章。</p>
+      </div>
+      <a class="admin-section-link" href="/admin/posts">全部文章</a>
+    </div>
+    {recentPosts.items.length === 0 ? (
+      <AdminEmptyState
+        description={canWrite ? '创建第一篇草稿后，它会出现在这里。' : '当前没有可查看的文章。'}
+        icon="file-text"
+        title="还没有文章"
+      >
+        {canWrite && (
+          <NewPostButton canWrite={canWrite} client:load csrfToken={auth.csrfToken} size="sm" />
+        )}
+      </AdminEmptyState>
+    ) : (
+      <ul class="admin-recent-list">
+        {recentPosts.items.map((post) => (
+          <li>
+            <a class="admin-recent-link" href={`/admin/posts/${encodeURIComponent(post.id)}/edit`}>
+              <span class="admin-recent-copy">
+                <span class="admin-recent-title">{post.title || '未命名文章'}</span>
+                <span class="admin-recent-meta">
+                  {post.category?.name ?? '未分类'} · 更新于 {formatDate(post.updatedAt)}
+                </span>
+              </span>
+              <AdminBadge dot tone={post.status === 'published' ? 'success' : 'warning'}>
+                {post.status === 'published' ? '已发布' : '草稿'}
+              </AdminBadge>
+            </a>
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
 </AdminLayout>

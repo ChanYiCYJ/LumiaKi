@@ -4,13 +4,17 @@ import { getEnv } from '@/server/env';
 import { withApi, jsonResponse, requireAuth } from '@/server/http/api';
 import { ForbiddenError, BadRequestError } from '@/server/http/errors';
 import { AuditRepository } from '@/server/db/audit-repository';
-import { MediaRepository } from '@/server/db/media-repository';
-import { MediaService } from '@/server/services/media-service';
 import { recordAudit } from '@/server/services/audit-helper';
+import { createMediaService } from '@/server/services/media-factory';
+import { readMediaUploadFields } from '@/server/services/media-form';
 
 const querySchema = z.object({
   q: z.string().trim().max(200).optional(),
-  limit: z.coerce.number().int().min(1).max(50).default(30),
+  kind: z.enum(['all', 'image', 'video', 'audio', 'document']).optional(),
+  category: z.string().trim().max(60).optional(),
+  tag: z.string().trim().max(40).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(60),
+  offset: z.coerce.number().int().min(0).default(0),
 });
 
 export const GET: APIRoute = withApi(
@@ -19,15 +23,25 @@ export const GET: APIRoute = withApi(
     const env = getEnv();
     const parsed = querySchema.safeParse({
       q: context.url.searchParams.get('q') ?? undefined,
+      kind: context.url.searchParams.get('kind') ?? undefined,
+      category: context.url.searchParams.get('category') ?? undefined,
+      tag: context.url.searchParams.get('tag') ?? undefined,
       limit: context.url.searchParams.get('limit') ?? undefined,
+      offset: context.url.searchParams.get('offset') ?? undefined,
     });
     if (!parsed.success) throw new BadRequestError('查询参数不合法', parsed.error.issues);
-    const service = new MediaService(new MediaRepository(env.DB), env);
-    const media = await service.searchMedia({
+    const service = createMediaService(env);
+    const result = await service.queryMedia({
       ...(parsed.data.q ? { query: parsed.data.q } : {}),
+      ...(parsed.data.kind && parsed.data.kind !== 'all' ? { kind: parsed.data.kind } : {}),
+      ...(parsed.data.category && parsed.data.category !== 'all'
+        ? { category: parsed.data.category }
+        : {}),
+      ...(parsed.data.tag ? { tag: parsed.data.tag } : {}),
       limit: parsed.data.limit,
+      offset: parsed.data.offset,
     });
-    return jsonResponse({ media }, context);
+    return jsonResponse(result, context);
   },
   { auth: 'required', csrf: false },
 );
@@ -43,21 +57,33 @@ export const POST: APIRoute = withApi(
     } catch {
       throw new BadRequestError('请求体必须是 multipart/form-data');
     }
-    const file = form.get('file');
-    if (!(file instanceof File)) throw new BadRequestError('缺少 file 字段');
-    const altRaw = form.get('altText');
-    const altText = typeof altRaw === 'string' ? altRaw : undefined;
-    const service = new MediaService(new MediaRepository(env.DB), env);
-    const media = await service.upload({ file, ...(altText ? { altText } : {}), uploadedBy: auth.user.id });
+    const fields = readMediaUploadFields(form);
+    const service = createMediaService(env);
+    const { media, deduplicated } = await service.uploadAsset({
+      file: fields.file,
+      ...(fields.thumbnail ? { thumbnail: fields.thumbnail } : {}),
+      ...(fields.altText !== undefined ? { altText: fields.altText } : {}),
+      ...(fields.description !== undefined ? { description: fields.description } : {}),
+      ...(fields.category !== undefined ? { category: fields.category } : {}),
+      ...(fields.tags !== undefined ? { tags: fields.tags } : {}),
+      ...(fields.width !== undefined ? { width: fields.width } : {}),
+      ...(fields.height !== undefined ? { height: fields.height } : {}),
+      uploadedBy: auth.user.id,
+    });
     await recordAudit(new AuditRepository(env.DB), {
       requestId: context.locals.requestId,
       actorId: auth.user.id,
       action: 'media.upload',
       resourceType: 'media',
       resourceId: media.id,
-      metadata: { filename: media.filename, mimeType: media.mimeType, size: media.size },
+      metadata: {
+        filename: media.filename,
+        mimeType: media.mimeType,
+        size: media.size,
+        deduplicated,
+      },
     });
-    return jsonResponse({ media }, context, { status: 201 });
+    return jsonResponse({ media, deduplicated }, context, { status: 201 });
   },
   {
     auth: 'required',

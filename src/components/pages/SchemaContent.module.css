@@ -1,0 +1,132 @@
+.listing {
+  display: grid;
+  gap: 16px;
+}
+
+.description {
+  margin: 0;
+  color: var(--rc-text-secondary, #52525b);
+  font-size: 0.95rem;
+  line-height: 1.75;
+  white-space: pre-line;
+}
+
+.callout {
+  border: 1px solid var(--rc-border, #e4e4e7);
+  border-left: 4px solid var(--rc-accent, #4f46e5);
+  border-radius: 14px;
+  background: var(--rc-bg-secondary, #fafafa);
+  padding: 18px 20px;
+}
+
+.callout[data-tone='tip'] {
+  border-left-color: #059669;
+  background: color-mix(in oklab, #059669 8%, var(--rc-bg-primary, #fff));
+}
+
+.callout[data-tone='warning'] {
+  border-left-color: #d97706;
+  background: color-mix(in oklab, #d97706 9%, var(--rc-bg-primary, #fff));
+}
+
+.callout[data-tone='success'] {
+  border-left-color: #16a34a;
+  background: color-mix(in oklab, #16a34a 8%, var(--rc-bg-primary, #fff));
+}
+
+.callout[data-tone='info'] {
+  border-left-color: #4f46e5;
+}
+
+.calloutBody {
+  margin: 0;
+  color: var(--rc-text, #27272a);
+  font-size: 0.95rem;
+  line-height: 1.8;
+  white-space: pre-line;
+}
+
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  gap: 14px;
+  border: 1px solid var(--rc-border, #e4e4e7);
+  border-radius: 14px;
+  background: var(--rc-bg-secondary, #fafafa);
+  padding: 16px 18px;
+}
+
+.stepIndex {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--rc-text, #18181b);
+  color: var(--rc-bg-primary, #fff);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.stepBody {
+  min-width: 0;
+}
+
+.stepBody h3 {
+  margin: 0;
+  color: var(--rc-text, #18181b);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.stepBody p {
+  margin: 6px 0 0;
+  color: var(--rc-text-secondary, #52525b);
+  font-size: 0.9rem;
+  line-height: 1.75;
+  white-space: pre-line;
+}
+
+.faqList {
+  display: grid;
+  gap: 10px;
+}
+
+.faqItem {
+  border: 1px solid var(--rc-border, #e4e4e7);
+  border-radius: 12px;
+  background: var(--rc-bg-secondary, #fafafa);
+  padding: 0 16px;
+}
+
+.faqItem summary {
+  cursor: pointer;
+  padding: 14px 0;
+  color: var(--rc-text, #18181b);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.faqItem summary:focus-visible {
+  outline: 2px solid var(--rc-accent, #4f46e5);
+  outline-offset: 2px;
+}
+
+.faqItem p {
+  margin: 0 0 14px;
+  color: var(--rc-text-secondary, #52525b);
+  font-size: 0.9rem;
+  line-height: 1.75;
+  white-space: pre-line;
+}

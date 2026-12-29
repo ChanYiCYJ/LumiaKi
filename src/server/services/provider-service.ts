@@ -1,4 +1,5 @@
 import { ModelGateway } from '@/ai/providers/model-gateway';
+import { SearchGateway } from '@/ai/providers/search-gateway';
 import {
   validateProviderBaseUrl,
   providerUpsertSchema,
@@ -63,12 +64,26 @@ export class ProviderService {
     });
   }
 
+  async createSearchGateway(): Promise<SearchGateway> {
+    const configs = await this.getProviderConfigs();
+    return new SearchGateway({
+      providers: configs,
+      secrets: this.env as unknown as Record<string, unknown>,
+      defaultTimeoutMs: 30_000,
+    });
+  }
+
   async listProviderInfos(): Promise<ProviderInfo[]> {
     return (await this.createGateway()).listProviders();
   }
 
   async listModels(): Promise<AvailableModelInfo[]> {
     return (await this.createGateway()).listModels();
+  }
+
+  async listCatalog(): Promise<{ providers: ProviderInfo[]; models: AvailableModelInfo[] }> {
+    const gateway = await this.createGateway();
+    return { providers: gateway.listProviders(), models: gateway.listModels() };
   }
 
   async getProviderInfo(id: string): Promise<ProviderInfo | null> {

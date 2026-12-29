@@ -6,9 +6,12 @@ import ArticleRenderer from '@/components/article/ArticleRenderer';
 import ArticleTOC from '@/components/article/ArticleTOC.astro';
 import RelatedArticles from '@/components/article/RelatedArticles.astro';
 import ArticleComments from '@/components/comments/ArticleComments.astro';
-import { site } from '@/config/site';
+import LocaleFallbackNotice from '@/components/blog/LocaleFallbackNotice.astro';
+import AiTranslationNotice from '@/components/blog/AiTranslationNotice.astro';
+import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
 import type { ArticleDetail, PostSummary } from '@/lib/content/types';
 import PublicLayout from './PublicLayout.astro';
+import { DEFAULT_LOCALE, LOCALE_META, localizePath, type Locale } from '@/i18n/config';
 
 interface Props {
   article: ArticleDetail;
@@ -16,16 +19,37 @@ interface Props {
   older: PostSummary | null;
   related: PostSummary[];
   theme?: 'light' | 'dark';
+  alternates?: Partial<Record<Locale, string>>;
+  localeLinks?: Partial<Record<Locale, string>>;
+  /** Source locale when the requested locale has no published translation. */
+  fallbackLocale?: Locale | null;
 }
 
-const { article, newer, older, related, theme = 'light' } = Astro.props;
+const {
+  article,
+  newer,
+  older,
+  related,
+  theme = 'light',
+  alternates,
+  localeLinks,
+  fallbackLocale = null,
+} = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const contentLocale = fallbackLocale ?? locale;
+const site = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
 const description = (article.summary || site.description).slice(0, 180);
 ---
 
 <PublicLayout
+  alternates={alternates}
+  canonicalHref={fallbackLocale ? localizePath(`/posts/${article.slug}`, fallbackLocale) : undefined}
+  canonicalPath={`/posts/${article.slug}`}
   description={description}
   image={article.coverImage}
+  localeLinks={localeLinks}
   modifiedTime={article.updatedAt}
+  noindex={Boolean(fallbackLocale)}
   publishedTime={article.publishedAt}
   title={article.title}
   type="article"
@@ -33,13 +57,19 @@ const description = (article.summary || site.description).slice(0, 180);
   <ArticleProgress />
   <div class="article-page">
     <div class="article-head-wrap">
+      {fallbackLocale && <LocaleFallbackNotice contentLocale={fallbackLocale} />}
       <ArticleHeader post={article} />
     </div>
+    {article.aiTranslation && (
+      <div class="article-ai-notice">
+        <AiTranslationNotice info={article.aiTranslation} />
+      </div>
+    )}
     <div class="article-grid">
       <article class="article-shell">
         <ArticleTOC toc={article.toc} variant="mobile" />
         <div class="article-body" data-article-content>
-          <ArticleRenderer client:load lang="zh-CN" theme={theme} value={article.content} />
+          <ArticleRenderer client:load lang={LOCALE_META[contentLocale].htmlLang} locale={locale} theme={theme} value={article.content} />
         </div>
       </article>
       <ArticleTOC toc={article.toc} variant="aside" />

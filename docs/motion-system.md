@@ -46,7 +46,7 @@
 | --- | --- |
 | 首页 | Header、Logo、Hero eyebrow/标题词/句点/bio/meta 分层进入；Featured/Latest/Browse 区块与标题/卡片/分类标签组 reveal；卡片 Hover 上浮、阴影、封面缩放、标题颜色过渡 |
 | 文章详情 | 标题、meta、日期、标签、封面分层进入（cover 仅淡入不位移）；正文直接子块在 hydration 后对折叠线以下做逐块 reveal；图片 Hover 轻缩放；代码块 Hover 阴影；目录平滑滚动与 `aria-current` 平滑高亮；阅读进度条使用 rAF + 140ms 线性插值；上一篇/下一篇与 Related 标题/文章 cards 错峰 |
-| 列表/分类/标签/归档/搜索/关于 | PageIntro 分层 intro；筛选栏/搜索表单 intro；Block 与文章 cards 滚动 reveal；空状态、分页、搜索结果项 reveal；列表数据/排序/链接不变 |
+| 列表/分类/标签/归档/搜索/关于 | PageIntro 分层 intro；搜索表单 intro；Block 与文章 cards 滚动 reveal；空状态、搜索结果项 reveal；Articles 时间轴年份/月份索引平滑跳转与 `aria-current` 高亮（触底高亮最后月份）；列表数据/排序/链接不变 |
 | 导航栏 | sticky header 在滚动超过 12px 时加 `data-scrolled`，背景透明度、阴影与 backdrop blur 平滑变化；导航区 JS 指示器在 Hover/Focus/当前路由之间滑动（无当前项时隐藏）；Logo 按压缩放 + 品牌标记微旋转反馈 |
 | 移动菜单 | 改用 `.is-open` + 过渡（opacity/translateY），关闭时延迟 340ms 再设置 `hidden`；菜单项依次进入；Escape/断点/点击链接关闭；减少动态效果时立即切换 |
 | 搜索面板 | 遮罩层、数据面板 340ms 淡入与轻微下滑；关闭时加 `.is-closing` 播放 180ms 退出后卸载；无结果/报错状态保持原逻辑；加载时显示轻量骨架条 |
@@ -85,7 +85,7 @@
 - 首页 → 文章列表（ClientRouter）：页面 JS 状态保持、旧 body 收到 `is-leaving`、新 main 带 `data-motion-enter`、`motion-js` 保持、无 full reload；连续导航/返回正常。
 - 主题：切换暗色后经 client navigation 到 /tags 保持 dark；再切回 light。
 - 前进/后退：首页滚动 950 → 点击文章 → 浏览器后退，恢复 `scrollY=950`；文章页 1100 → 另一篇 → 后退恢复 1100 且正文存在。
-- 文章正文：hydration 后 11 个折叠线以下块被准备，滚动后全部 reveal；进度条 `scaleX` 更新；目录点击滚动并更新 `aria-current`。
+- 文章正文：hydration 后 11 个折叠线以下块被准备，滚动后全部 reveal；进度条 `scaleX` 更新；目录点击滚动并更新 `aria-current`；Articles 时间轴索引点击后 URL hash 与 scrollY 同步，滚动与页面触底时当前年份/月份高亮正确。
 - 搜索：打开/关闭动画状态、关闭后 DOM 卸载、结果列表、点击结果经 ClientRouter 跳转。
 - 移动端 390×844：菜单打开过渡中 opacity 介于 0–1、关闭先移除 `.is-open` 再延迟隐蔽、点击链接经 ClientRouter 跳转。
 - `prefers-reduced-motion`：内容全部可见、无待 reveal 元素、导航不添加退出 class。

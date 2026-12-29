@@ -5,8 +5,17 @@ import {
   normalizeLiteXml,
 } from '@/modules/editor/adapters/document-adapter';
 import { extractLiteXmlDocument, extractTitleFromLiteXml } from '@/ai/generators/document-generator';
+import { PageGenerator } from '@/ai/generators/page-generator';
 import { pageSchemaToRenderModel } from '@/server/services/page-render';
-import { isSafePageUrl, pageSchemaDocumentSchema } from '@/ai/generators/schema-generator';
+import {
+  PAGE_SECTION_TYPES,
+  PAGE_SCHEMA_EXAMPLE,
+  PAGE_TEMPLATE_IDS,
+  createPageSchemaSpec,
+  createPageTemplateSchema,
+  isSafePageUrl,
+  pageSchemaDocumentSchema,
+} from '@/ai/generators/schema-generator';
 import {
   estimateTokens,
   fitMessagesToBudget,
@@ -107,6 +116,440 @@ describe('schema-generated pages', () => {
     const rich = model.sections.find((section) => section.type === 'richText');
     expect(rich?.type === 'richText' && rich.lexicalState.root.type).toBe('root');
   });
+
+  it('accepts chart sections and clamps the canvas width override', async () => {
+    const chart = {
+      type: 'chart' as const,
+      title: 'Weekly reads',
+      chartType: 'bar' as const,
+      data: [
+        { label: 'Mon', value: 12 },
+        { label: 'Tue', value: 18 },
+      ],
+      unit: '次',
+      width: 'standard' as const,
+      widthPercent: 74,
+    };
+    const schema = { version: 1 as const, title: 'Stats', sections: [chart] };
+    expect(pageSchemaDocumentSchema.parse(schema).sections[0]?.type).toBe('chart');
+
+    const model = await pageSchemaToRenderModel(schema, new HaklexDocumentCodec());
+    expect(model.sections[0]).toMatchObject({ type: 'chart', widthPercent: 74, chartType: 'bar' });
+
+    expect(() =>
+      pageSchemaDocumentSchema.parse({
+        ...schema,
+        sections: [{ ...chart, widthPercent: 120 }],
+      }),
+    ).toThrow();
+    expect(() => pageSchemaDocumentSchema.parse({ ...schema, sections: [{ ...chart, data: [] }] })).toThrow();
+  });
+
+  it('accepts bookList, friendLinks and cardList sections with safe URLs, limits and layout', async () => {
+    const lists = {
+      version: 1 as const,
+      title: 'Lists',
+      sections: [
+        {
+          type: 'bookList' as const,
+          title: 'Reading',
+          description: 'Books I recommend.',
+          width: 'standard' as const,
+          widthPercent: 88,
+          books: [
+            {
+              title: 'The Design of Everyday Things',
+              author: 'Don Norman',
+              coverUrl: '/api/media/cover/content',
+              url: 'https://example.com/books/design',
+              description: 'A classic on design.',
+              tag: '已读',
+              rating: 5,
+            },
+          ],
+        },
+        {
+          type: 'friendLinks' as const,
+          title: 'Friends',
+          links: [
+            {
+              name: 'Example Blog',
+              url: 'https://example.com',
+              description: 'Notes on building for the web.',
+              avatarUrl: 'https://cdn.example.com/avatar.png',
+            },
+          ],
+        },
+        {
+          type: 'cardList' as const,
+          title: 'Resources',
+          background: 'subtle' as const,
+          items: [
+            {
+              title: 'Writing guide',
+              description: 'Practical notes.',
+              meta: 'Guide',
+              badge: '推荐',
+              imageUrl: '/api/media/card/content',
+              href: '/posts',
+            },
+          ],
+        },
+      ],
+    };
+    const parsed = pageSchemaDocumentSchema.parse(lists);
+    expect(parsed.sections.map((section) => section.type)).toEqual([
+      'bookList',
+      'friendLinks',
+      'cardList',
+    ]);
+    const model = await pageSchemaToRenderModel(lists, new HaklexDocumentCodec());
+    expect(model.sections[0]).toMatchObject({ type: 'bookList', widthPercent: 88 });
+    expect(model.sections[1]?.type).toBe('friendLinks');
+    expect(model.sections[2]?.type).toBe('cardList');
+
+    const unsafeSections = [
+      { type: 'bookList', books: [{ title: 'Bad', coverUrl: 'javascript:alert(1)' }] },
+      { type: 'friendLinks', links: [{ name: 'Bad', url: '//evil.example' }] },
+      { type: 'cardList', items: [{ title: 'Bad', href: 'data:text/html,x' }] },
+      { type: 'bookList', books: [{ title: 'Bad', rating: 6 }] },
+      { type: 'bookList', widthPercent: 120, books: [{ title: 'Bad' }] },
+      { type: 'bookList', books: [] },
+      { type: 'friendLinks', links: [] },
+      { type: 'cardList', items: [] },
+      {
+        type: 'friendLinks',
+        links: Array.from({ length: 33 }, (_, index) => ({
+          name: `Friend ${index}`,
+          url: 'https://example.com',
+        })),
+      },
+      {
+        type: 'cardList',
+        items: Array.from({ length: 25 }, (_, index) => ({ title: `Card ${index}` })),
+      },
+    ];
+    for (const section of unsafeSections) {
+      expect(() =>
+        pageSchemaDocumentSchema.parse({ version: 1, title: 'Invalid', sections: [section] }),
+      ).toThrow();
+    }
+  });
+
+  it('accepts mediaGallery and mediaShowcase with safe media URLs, backgrounds and limits', async () => {
+    const media = {
+      version: 1 as const,
+      title: 'Media page',
+      sections: [
+        {
+          type: 'hero' as const,
+          heading: 'Work',
+          imageUrl: '/api/media/hero/content',
+          backgroundImage: '/api/media/hero-bg/content',
+        },
+        {
+          type: 'mediaGallery' as const,
+          title: 'Gallery',
+          description: 'Images, video and audio.',
+          layout: 'masonry' as const,
+          columns: 3,
+          aspect: 'landscape' as const,
+          backgroundImage: '/api/media/gallery-bg/content',
+          widthPercent: 86,
+          items: [
+            {
+              type: 'image' as const,
+              src: '/api/media/g1/content',
+              mediaId: 'g1',
+              alt: 'First image',
+              caption: 'A caption',
+              width: 1200,
+              height: 800,
+            },
+            {
+              type: 'video' as const,
+              src: '/api/media/v1/content',
+              posterUrl: '/api/media/v1-thumb/content',
+              title: 'Clip',
+            },
+            {
+              type: 'audio' as const,
+              src: '/api/media/a1/content',
+              posterUrl: '/api/media/a1-cover/content',
+              title: 'Voice note',
+            },
+          ],
+        },
+        {
+          type: 'mediaShowcase' as const,
+          title: 'Selected work',
+          description: 'Projects and recordings.',
+          items: [
+            {
+              title: 'Project one',
+              description: 'A project.',
+              badge: 'Featured',
+              meta: '2026',
+              mediaType: 'audio' as const,
+              src: '/api/media/p1-audio/content',
+              posterUrl: '/api/media/p1-cover/content',
+              href: '/pages/project-one',
+              alt: 'Project audio',
+            },
+            {
+              title: 'Project two',
+              mediaType: 'video' as const,
+              src: 'https://cdn.example.com/p2.mp4',
+              posterUrl: 'https://cdn.example.com/p2.jpg',
+            },
+          ],
+        },
+      ],
+    };
+    const parsed = pageSchemaDocumentSchema.parse(media);
+    expect(parsed.sections.map((section) => section.type)).toEqual([
+      'hero',
+      'mediaGallery',
+      'mediaShowcase',
+    ]);
+
+    const model = await pageSchemaToRenderModel(media, new HaklexDocumentCodec());
+    expect(model.sections[0]).toMatchObject({ type: 'hero', backgroundImage: '/api/media/hero-bg/content' });
+    expect(model.sections[1]).toMatchObject({
+      type: 'mediaGallery',
+      layout: 'masonry',
+      columns: 3,
+      aspect: 'landscape',
+      backgroundImage: '/api/media/gallery-bg/content',
+      widthPercent: 86,
+    });
+    const gallery = model.sections[1];
+    expect(gallery?.type === 'mediaGallery' && gallery.items).toHaveLength(3);
+    expect(model.sections[2]?.type).toBe('mediaShowcase');
+
+    const invalidSections = [
+      { type: 'mediaGallery', items: [] },
+      { type: 'mediaGallery', items: [{ src: 'javascript:alert(1)' }] },
+      { type: 'mediaGallery', items: [{ src: '//evil.example/a.png' }] },
+      { type: 'mediaGallery', items: [{ type: 'image', src: '/api/media/a/content' }], columns: 5 },
+      { type: 'mediaGallery', items: [{ type: 'image', src: '/api/media/a/content' }], columns: 1 },
+      { type: 'mediaGallery', items: [{ type: 'image', src: '/api/media/a/content' }], layout: 'slider' },
+      { type: 'mediaGallery', items: [{ type: 'image', src: '/api/media/a/content' }], aspect: 'wide' },
+      {
+        type: 'mediaGallery',
+        backgroundImage: 'javascript:alert(1)',
+        items: [{ type: 'image', src: '/api/media/a/content' }],
+      },
+      {
+        type: 'mediaGallery',
+        items: Array.from({ length: 25 }, (_, index) => ({
+          type: 'image',
+          src: `/api/media/a${index}/content`,
+        })),
+      },
+      { type: 'mediaShowcase', items: [] },
+      { type: 'mediaShowcase', items: [{ title: '', src: '/api/media/a/content' }] },
+      { type: 'mediaShowcase', items: [{ title: 'Bad', src: 'javascript:alert(1)' }] },
+      { type: 'mediaShowcase', items: [{ title: 'Bad', mediaType: 'file' }] },
+      {
+        type: 'mediaGallery',
+        items: [{ type: 'image', src: '/api/media/a/content', extra: true }],
+      },
+    ];
+    for (const section of invalidSections) {
+      expect(() =>
+        pageSchemaDocumentSchema.parse({ version: 1, title: 'Invalid', sections: [section] }),
+      ).toThrow();
+    }
+  });
+
+  it('accepts callout, steps, faq and featureGrid blocks with shared layout fields', async () => {
+    const structured = {
+      version: 1 as const,
+      title: 'Structured guide',
+      sections: [
+        { type: 'hero' as const, heading: 'Guide' },
+        {
+          type: 'callout' as const,
+          tone: 'warning' as const,
+          title: 'Before you start',
+          body: 'Back up important data first.',
+          background: 'subtle' as const,
+          spacing: 'compact' as const,
+          width: 'narrow' as const,
+          widthPercent: 92,
+          align: 'center' as const,
+          visible: true,
+        },
+        {
+          type: 'steps' as const,
+          title: 'Steps',
+          description: 'Follow in order.',
+          steps: [
+            { title: 'Prepare', description: 'Check prerequisites.' },
+            { title: 'Run', description: 'Apply the change.' },
+          ],
+          width: 'standard' as const,
+        },
+        {
+          type: 'faq' as const,
+          title: 'FAQ',
+          items: [{ question: 'Can I undo it?', answer: 'Yes, restore from backup.' }],
+          spacing: 'spacious' as const,
+        },
+        {
+          type: 'featureGrid' as const,
+          title: 'Features',
+          features: [{ title: 'Fast', description: 'Renders quickly.', icon: 'zap' }],
+          background: 'contrast' as const,
+          align: 'center' as const,
+        },
+      ],
+    };
+    const parsed = pageSchemaDocumentSchema.parse(structured);
+    expect(parsed.sections.map((section) => section.type)).toEqual([
+      'hero',
+      'callout',
+      'steps',
+      'faq',
+      'featureGrid',
+    ]);
+    const model = await pageSchemaToRenderModel(structured, new HaklexDocumentCodec());
+    expect(model.sections[1]).toMatchObject({
+      type: 'callout',
+      tone: 'warning',
+      background: 'subtle',
+      spacing: 'compact',
+      widthPercent: 92,
+      align: 'center',
+    });
+    expect(model.sections[2]).toMatchObject({ type: 'steps', width: 'standard' });
+    expect(model.sections[4]).toMatchObject({ type: 'featureGrid', background: 'contrast' });
+
+    const invalidSections = [
+      { type: 'callout', body: '' },
+      { type: 'callout', tone: 'danger', body: 'x' },
+      { type: 'callout', title: 'Missing body' },
+      { type: 'callout', body: 'x', extra: true },
+      { type: 'callout', body: 'x', widthPercent: 120 },
+      { type: 'steps', steps: [] },
+      { type: 'steps', steps: [{ title: 'Missing description' }] },
+      {
+        type: 'steps',
+        steps: Array.from({ length: 13 }, (_, index) => ({
+          title: `Step ${index}`,
+          description: 'Do it.',
+        })),
+      },
+      { type: 'faq', items: [] },
+      { type: 'faq', items: [{ question: 'Q', answer: '' }] },
+      {
+        type: 'faq',
+        items: Array.from({ length: 21 }, (_, index) => ({
+          question: `Question ${index}`,
+          answer: 'Answer',
+        })),
+      },
+      { type: 'featureGrid', features: [] },
+      { type: 'featureGrid', features: [{ title: 'F', description: 'D' }], widthPercent: 49 },
+    ];
+    for (const section of invalidSections) {
+      expect(() =>
+        pageSchemaDocumentSchema.parse({ version: 1, title: 'Invalid', sections: [section] }),
+      ).toThrow();
+    }
+  });
+
+  it('builds valid localized page templates that start with hero and end with cta', async () => {
+    const codec = new HaklexDocumentCodec();
+    for (const template of PAGE_TEMPLATE_IDS) {
+      const sectionSets = new Set<string>();
+      for (const locale of ['zh-CN', 'en', 'ja'] as const) {
+        const page = createPageTemplateSchema(template, 'Template Title', locale);
+        expect(pageSchemaDocumentSchema.parse(page).title).toBe('Template Title');
+        expect(page.sections[0]?.type).toBe('hero');
+        expect(page.sections[page.sections.length - 1]?.type).toBe('cta');
+        expect(page.sections.length).toBeGreaterThanOrEqual(4);
+        expect(page.sections.length).toBeLessThanOrEqual(20);
+        for (const section of page.sections) {
+          if (section.type === 'richText') {
+            await expect(codec.validateLitexml(section.litexml)).resolves.toBeUndefined();
+          }
+        }
+        const model = await pageSchemaToRenderModel(page, codec);
+        expect(model.sections.map((section) => section.type)).toEqual(
+          page.sections.map((section) => section.type),
+        );
+        if (locale !== 'ja') sectionSets.add(page.sections.map((section) => section.type).join(','));
+      }
+      // ja currently shares the English fallback copy, so expect two distinct layouts max.
+      expect(sectionSets.size).toBe(1);
+    }
+  });
+
+  it('publishes all section types in the schema spec and keeps the example valid', () => {
+    const spec = createPageSchemaSpec();
+    expect(spec.sections.map((section) => section.type)).toEqual([...PAGE_SECTION_TYPES]);
+    for (const type of [
+      'callout',
+      'steps',
+      'faq',
+      'bookList',
+      'friendLinks',
+      'cardList',
+      'featureGrid',
+      'mediaGallery',
+      'mediaShowcase',
+    ]) {
+      expect(spec.sections.some((section) => section.type === type)).toBe(true);
+    }
+    expect(spec.templates.map((template) => template.id)).toEqual([...PAGE_TEMPLATE_IDS]);
+    expect(spec.guidelines.length).toBeGreaterThanOrEqual(5);
+    expect(spec.guidelines.join('\n')).toContain('template');
+    expect(JSON.stringify(spec).length).toBeLessThan(32_000);
+    expect(pageSchemaDocumentSchema.parse(spec.example).sections.map((section) => section.type)).toEqual(
+      expect.arrayContaining(['callout', 'bookList', 'friendLinks', 'cardList']),
+    );
+    expect(pageSchemaDocumentSchema.parse(PAGE_SCHEMA_EXAMPLE).version).toBe(1);
+  });
+
+  it('lets the page generator use the new list sections when allowed', async () => {
+    const gateway = {
+      completeChat: async () => ({
+        content: JSON.stringify({
+          version: 1,
+          title: 'Shelf',
+          sections: [
+            { type: 'bookList', title: 'Books', books: [{ title: 'A Book', rating: 4 }] },
+            {
+              type: 'friendLinks',
+              title: 'Friends',
+              links: [{ name: 'Friend', url: 'https://example.com' }],
+            },
+          ],
+        }),
+        usage: {
+          inputTokens: 1,
+          outputTokens: 1,
+          cacheReadTokens: 0,
+          totalTokens: 2,
+        },
+      }),
+    };
+    const generator = new PageGenerator({
+      gateway: gateway as unknown as ConstructorParameters<typeof PageGenerator>[0]['gateway'],
+      maxRepairAttempts: 0,
+    });
+    const result = await generator.generate({
+      title: 'Shelf',
+      brief: 'Show my books and friend links.',
+      sections: ['bookList', 'friendLinks'],
+    });
+    expect(result.schema.sections.map((section) => section.type)).toEqual([
+      'bookList',
+      'friendLinks',
+    ]);
+  });
 });
 
 describe('context compression', () => {
@@ -134,12 +577,12 @@ describe('context compression', () => {
 describe('site context sanitization', () => {
   it('allowlists public metadata, clamps values, and rejects secret fields in AI patches', () => {
     const formatted = formatSiteContext({
-      siteName: 'Lumia Blog',
+      siteName: 'Lumiaki',
       siteUrl: 'https://example.com',
       secretToken: 'do-not-leak',
       description: 'x'.repeat(800),
     });
-    expect(formatted).toContain('siteName: Lumia Blog');
+    expect(formatted).toContain('siteName: Lumiaki');
     expect(formatted).not.toContain('do-not-leak');
     expect(formatted.length).toBeLessThan(700);
     expect(() => sanitizeSitePatch({ openaiApiKey: 'x' })).toThrow(/敏感/);

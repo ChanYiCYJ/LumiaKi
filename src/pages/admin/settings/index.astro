@@ -12,11 +12,10 @@ const result = await new AdminSiteSettingsService(new SiteSettingsRepository(env
 const canEdit = auth.user.role === 'admin';
 ---
 
-<AdminLayout description="管理 Lumia Blog 的站点设置" title="Settings">
+<AdminLayout description="管理 Lumiaki 的站点设置" title="设置">
   <AdminPageHeader
-    description="站点信息、外观、社交链接、写作偏好与 Gitalk 评论设置。"
-    eyebrow="Workspace"
-    title="Settings"
+    description="管理站点信息、导航、写作偏好与评论集成。"
+    title="设置"
   />
   <SettingsPanel
     canEdit={canEdit}

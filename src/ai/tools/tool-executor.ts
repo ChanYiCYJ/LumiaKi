@@ -131,7 +131,7 @@ export class ToolExecutor {
   }
 
   /**
-   * Bridges Lumia's Zod tool definitions into pi-agent-core AgentTool objects.
+   * Bridges Lumiaki's Zod tool definitions into pi-agent-core AgentTool objects.
    * Guarding happens in both layers: pi's beforeToolCall (runtime) and this
    * executor.
    */

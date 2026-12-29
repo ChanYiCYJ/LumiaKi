@@ -1,0 +1,39 @@
+---
+import type { TimelineYear } from '@/lib/content/timeline';
+import { DEFAULT_LOCALE } from '@/i18n/config';
+import { getT } from '@/i18n';
+
+interface Props {
+  groups: TimelineYear[];
+  variant?: 'aside' | 'mobile';
+}
+
+const { groups, variant = 'aside' } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+---
+
+<nav aria-label={t('timeline.navAria')} class:list={['timeline-nav', `timeline-nav--${variant}`]}>
+  <ol class="timeline-index-years">
+    {
+      groups.map((yearGroup) => (
+        <li class="timeline-index-year" data-timeline-index-year={yearGroup.id}>
+          <a class="timeline-index-year-link" data-timeline-link={yearGroup.id} href={`#${yearGroup.id}`}>
+            <span>{yearGroup.year}</span>
+            <span class="timeline-index-count">{yearGroup.postCount}</span>
+          </a>
+          <ol class="timeline-index-months">
+            {yearGroup.months.map((month) => (
+              <li>
+                <a class="timeline-index-month" data-timeline-link={month.id} href={`#${month.id}`}>
+                  <span>{month.label}</span>
+                  <span class="timeline-index-count">{month.posts.length}</span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </li>
+      ))
+    }
+  </ol>
+</nav>

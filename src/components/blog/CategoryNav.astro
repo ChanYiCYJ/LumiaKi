@@ -1,0 +1,37 @@
+---
+import { DEFAULT_LOCALE } from '@/i18n/config';
+import { getT } from '@/i18n';
+
+interface CategoryNavItem {
+  slug: string;
+  name: string;
+  postCount: number;
+}
+
+interface Props {
+  categories: CategoryNavItem[];
+}
+
+const { categories } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+---
+
+<nav aria-label={t('categories.index')} class="category-nav">
+  <ol class="category-nav-list">
+    {
+      categories.map((category) => (
+        <li class="category-nav-item">
+          <a
+            class="category-nav-link"
+            data-category-link={category.slug}
+            href={`#category-${category.slug}`}
+          >
+            <span class="category-nav-name">{category.name}</span>
+            <span class="category-nav-count">{category.postCount}</span>
+          </a>
+        </li>
+      ))
+    }
+  </ol>
+</nav>

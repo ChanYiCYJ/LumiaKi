@@ -1,3 +1,6 @@
+import { isLocale } from '@/i18n/config';
+import type { AiTranslationInfo } from './types';
+
 export interface MappedPostRow {
   id: string;
   slug: string;
@@ -41,6 +44,33 @@ export function parseTags(tagsJson: string | null | undefined): TagJson[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * Reads the AI translation marker written by `/api/posts/:id/translate`.
+ * Rows carry the raw JSON text (or already-parsed value in tests).
+ */
+export function parseAiTranslation(value: unknown): AiTranslationInfo | null {
+  let raw: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      raw = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof raw !== 'object' || raw === null) return null;
+  const candidate = raw as Record<string, unknown>;
+  if (!isLocale(candidate.sourceLocale)) return null;
+  return {
+    sourceLocale: candidate.sourceLocale,
+    ...(typeof candidate.sourcePostId === 'string' ? { sourcePostId: candidate.sourcePostId } : {}),
+    ...(typeof candidate.providerId === 'string' ? { providerId: candidate.providerId } : {}),
+    ...(typeof candidate.modelId === 'string' ? { modelId: candidate.modelId } : {}),
+    ...(typeof candidate.translatedAt === 'string'
+      ? { translatedAt: candidate.translatedAt }
+      : {}),
+  };
 }
 
 export function toPostSummary(row: MappedPostRow) {

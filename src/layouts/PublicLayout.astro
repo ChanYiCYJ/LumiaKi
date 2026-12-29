@@ -1,6 +1,5 @@
 ---
 import '@haklex/rich-compose/style.css';
-import '@haklex/rich-editor-ui/style.css';
 import 'katex/dist/katex.min.css';
 import '@/styles/global.css';
 import '@/styles/motion.css';
@@ -10,7 +9,15 @@ import BlogHeader from '@/components/blog/BlogHeader.astro';
 import MotionHead from '@/components/motion/MotionHead.astro';
 import PageTransition from '@/components/motion/PageTransition.astro';
 import BaseHead from '@/components/seo/BaseHead.astro';
-import { site } from '@/config/site';
+import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
+import {
+  DEFAULT_LOCALE,
+  LOCALE_META,
+  localizePath,
+  localizedVariants,
+  type Locale,
+} from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   title?: string;
@@ -22,14 +29,39 @@ interface Props {
   noindex?: boolean;
   mainClass?: string;
   canonicalPath?: string;
+  /** Already-localized canonical path override (used by fallback detail pages). */
+  canonicalHref?: string;
+  alternates?: Partial<Record<Locale, string>>;
+  localeLinks?: Partial<Record<Locale, string>>;
 }
 
-const { title, description = site.description, type, image, publishedTime, modifiedTime, noindex, mainClass = '', canonicalPath } = Astro.props;
-const pathname = Astro.url.pathname;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const siteConfig = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
+const t = getT(locale);
+const cookieTheme = Astro.cookies.get('lumia-theme')?.value;
+const themeMode =
+  cookieTheme === 'light' || cookieTheme === 'dark' || cookieTheme === 'system'
+    ? cookieTheme
+    : siteConfig.defaultTheme;
+const initialTheme = themeMode === 'dark' ? 'dark' : 'light';
+const studioMode =
+  Astro.url.searchParams.get('studio') === '1' && Astro.locals.auth?.user.role === 'admin';
+const { title, description = siteConfig.description, type, image, publishedTime, modifiedTime, noindex, mainClass = '', canonicalPath, canonicalHref } = Astro.props;
+const basePath = canonicalPath ?? Astro.locals.canonicalPath ?? '/';
+const localizedRoutePath = localizePath(basePath, locale);
+const localizedCanonicalPath = canonicalHref ?? localizedRoutePath;
+const defaultLinks = localizedVariants(basePath);
+const alternates = Astro.props.alternates ?? defaultLinks;
+const localeLinks = Astro.props.localeLinks ?? defaultLinks;
 ---
 
 <!doctype html>
-<html lang={site.locale} data-theme="light">
+<html
+  lang={LOCALE_META[locale].htmlLang}
+  data-default-theme={siteConfig.defaultTheme}
+  data-theme={initialTheme}
+  data-theme-mode={themeMode}
+>
   <head>
     <BaseHead
       title={title}
@@ -39,16 +71,22 @@ const pathname = Astro.url.pathname;
       publishedTime={publishedTime}
       modifiedTime={modifiedTime}
       noindex={noindex}
-      canonicalPath={canonicalPath}
+      canonicalPath={localizedCanonicalPath}
+      locale={locale}
+      alternates={alternates}
     />
     <MotionHead />
   </head>
-  <body>
-    <a class="skip-link" href="#main-content">跳到正文</a>
-    <BlogHeader pathname={pathname} />
+  <body style={`--site-background-tint:${siteConfig.backgroundTint}`}>
+    <a class="skip-link" href="#main-content">{t('common.skipToContent')}</a>
+    <BlogHeader pathname={localizedRoutePath} localeLinks={localeLinks} />
     <PageTransition mainClass={mainClass}>
       <slot />
     </PageTransition>
     <BlogFooter />
+    <script>
+      import '@/scripts/media-fallback';
+    </script>
+    {studioMode && <script is:inline src="/studio-bridge.js"></script>}
   </body>
 </html>

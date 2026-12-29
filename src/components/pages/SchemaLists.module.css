@@ -1,0 +1,368 @@
+.listing {
+  display: grid;
+  gap: 16px;
+}
+
+.description {
+  margin: 0;
+  color: var(--rc-text-secondary, #52525b);
+  font-size: 0.95rem;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.featureGrid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.featureCard {
+  border: 1px solid var(--rc-border, #e4e4e7);
+  border-radius: 20px;
+  background: var(--rc-bg-secondary, #fafafa);
+  padding: 22px;
+}
+
+.featureIndex {
+  color: #818cf8;
+  font-family: var(--rc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.featureCard h3 {
+  margin: 18px 0 8px;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.featureCard p {
+  margin: 0;
+  color: var(--rc-text-secondary, #52525b);
+  font-size: 0.875rem;
+  line-height: 1.75;
+}
+
+.bookGrid,
+.friendGrid,
+.cardGrid {
+  display: grid;
+  gap: 12px;
+}
+
+.bookGrid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+
+.friendGrid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+}
+
+.cardGrid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+}
+
+.bookCard,
+.friendCard,
+.cardItem {
+  min-width: 0;
+  border: 1px solid var(--rc-border, #e4e4e7);
+  border-radius: 16px;
+  background: var(--rc-bg, #fff);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.bookCard:hover,
+.friendCard:hover,
+.cardItem:hover {
+  border-color: var(--rc-text-quaternary, #a3a3a3);
+  background: var(--rc-bg-secondary, #fafafa);
+}
+
+.bookCard {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+}
+
+.bookCover {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border: 1px solid var(--rc-border-subtle, #ececec);
+  border-radius: 8px;
+  background: var(--rc-bg-secondary, #f4f4f5);
+  color: var(--rc-text-tertiary, #737373);
+}
+
+.bookCover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bookBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.bookHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bookTitle {
+  margin: 0;
+  color: var(--rc-text, #18181b);
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.bookBadge,
+.cardBadge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border: 1px solid var(--rc-border-subtle, #ececec);
+  border-radius: 999px;
+  background: var(--rc-bg-secondary, #fafafa);
+  color: var(--rc-text-secondary, #52525b);
+  padding: 1px 7px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.bookMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--rc-text-tertiary, #737373);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.bookRating {
+  color: #d97706;
+  letter-spacing: 0.04em;
+}
+
+.bookDescription,
+.cardDescription {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--rc-text-secondary, #52525b);
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.bookMore,
+.cardMore {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: auto;
+  padding-top: 2px;
+  color: var(--rc-text-tertiary, #737373);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.friendCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 14px;
+}
+
+.friendAvatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  overflow: hidden;
+  border: 1px solid var(--rc-border-subtle, #ececec);
+  border-radius: 12px;
+  background: var(--rc-bg-secondary, #f4f4f5);
+  color: var(--rc-text-secondary, #52525b);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.friendAvatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.friendBody {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.friendHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.friendName {
+  overflow: hidden;
+  color: var(--rc-text, #18181b);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.friendArrow {
+  flex: none;
+  color: var(--rc-text-quaternary, #a3a3a3);
+}
+
+.friendDescription {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--rc-text-secondary, #52525b);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.cardItem {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cardImage {
+  display: block;
+  width: 100%;
+  border-bottom: 1px solid var(--rc-border-subtle, #ececec);
+  border-radius: 0;
+}
+
+.showcaseGrid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+
+.showcaseCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--rc-border, #e4e4e7);
+  border-radius: 18px;
+  background: var(--rc-bg, #fff);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.showcaseCard:hover {
+  border-color: var(--rc-text-quaternary, #a3a3a3);
+}
+
+.showcaseMedia {
+  padding: 8px 8px 0;
+}
+
+.showcaseMedia .lumia-media-image {
+  border-radius: 12px;
+}
+
+.showcaseMedia .lumia-audio-player {
+  margin: 4px 0 8px;
+  max-width: none;
+  border: 1px solid var(--rc-border-subtle, #ececec);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.showcaseBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px 16px 16px;
+}
+
+.cardBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px 16px 16px;
+}
+
+.cardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cardMeta {
+  color: var(--rc-text-tertiary, #737373);
+  font-family: var(--rc-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.cardTitle {
+  margin: 0;
+  color: var(--rc-text, #18181b);
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cardDescription {
+  -webkit-line-clamp: 3;
+}
+
+@media (max-width: 600px) {
+  .featureCard {
+    padding: 18px;
+  }
+
+  .bookCard {
+    padding: 11px;
+  }
+
+  .bookCover {
+    width: 58px;
+  }
+}

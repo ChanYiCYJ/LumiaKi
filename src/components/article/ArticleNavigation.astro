@@ -1,6 +1,8 @@
 ---
 import { Icon } from '@/components/ui/Icon';
 import type { PostSummary } from '@/lib/content/types';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   newer: PostSummary | null;
@@ -8,22 +10,24 @@ interface Props {
 }
 
 const { newer, older } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
 ---
 
 {
   (newer || older) && (
     <nav
-      aria-label="上一篇与下一篇"
+      aria-label={t('post.pagerAria')}
       class="article-pager"
       data-motion-group="article-after"
       data-motion-reveal
       style="--motion-order: 0"
     >
       {older ? (
-        <a class="article-pager-item article-pager-prev" href={`/posts/${older.slug}`} rel="prev">
+        <a class="article-pager-item article-pager-prev" href={localizePath(`/posts/${older.slug}`, locale)} rel="prev">
           <span class="article-pager-label">
             <Icon name="arrow-left" size={13} />
-            上一篇
+            {t('post.prev')}
           </span>
           <span class="article-pager-title">{older.title}</span>
         </a>
@@ -31,9 +35,9 @@ const { newer, older } = Astro.props;
         <span />
       )}
       {newer ? (
-        <a class="article-pager-item article-pager-next" href={`/posts/${newer.slug}`} rel="next">
+        <a class="article-pager-item article-pager-next" href={localizePath(`/posts/${newer.slug}`, locale)} rel="next">
           <span class="article-pager-label">
-            下一篇
+            {t('post.next')}
             <Icon name="arrow-right" size={13} />
           </span>
           <span class="article-pager-title">{newer.title}</span>

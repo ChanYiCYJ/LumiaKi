@@ -5,12 +5,13 @@ import AdminEmptyState from '@/components/admin/AdminEmptyState.astro';
 import AdminPagination from '@/components/admin/AdminPagination.astro';
 import PostsManager from '@/components/admin/PostsManager';
 import AdminFlash from '@/components/admin/AdminFlash';
-import NewPostForm from '@/components/admin/NewPostForm';
+import NewPostButton from '@/components/admin/NewPostButton';
 import { AdminIcon } from '@/components/admin/AdminIcon';
 import { getEnv } from '@/server/env';
 import { PostRepository } from '@/server/db/post-repository';
 import { TaxonomyRepository } from '@/server/db/taxonomy-repository';
 import { TaxonomyService } from '@/server/services/taxonomy-service';
+import { DEFAULT_LOCALE, LOCALE_META, LOCALES, isLocale, type Locale } from '@/i18n/config';
 
 const auth = Astro.locals.auth!;
 const env = getEnv();
@@ -19,6 +20,8 @@ const q = Astro.url.searchParams.get('q')?.trim() ?? '';
 const statusParam = Astro.url.searchParams.get('status');
 const status = statusParam === 'draft' || statusParam === 'published' ? statusParam : undefined;
 const category = Astro.url.searchParams.get('category')?.trim() ?? '';
+const localeParam = Astro.url.searchParams.get('locale');
+const locale: Locale | undefined = isLocale(localeParam) ? localeParam : undefined;
 const pageParam = Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10);
 const requestedPage = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
 const categoryService = new TaxonomyService(new TaxonomyRepository(env.DB));
@@ -28,6 +31,7 @@ const [result, categories] = await Promise.all([
     ...(q ? { query: q } : {}),
     ...(status ? { status } : {}),
     ...(category ? { categorySlug: category } : {}),
+    ...(locale ? { locale } : {}),
     page: requestedPage,
     pageSize: 20,
   }),
@@ -36,14 +40,15 @@ const [result, categories] = await Promise.all([
 
 const canWrite = auth.user.role !== 'viewer';
 const canManage = auth.user.role === 'admin';
-const hasFilters = Boolean(q || status || category);
-const autoOpen = Astro.url.searchParams.get('new') === '1';
+const hasFilters = Boolean(q || status || category || locale);
+const autoStart = Astro.url.searchParams.get('new') === '1';
 
 function buildHref(page: number): string {
   const params = new URLSearchParams();
   if (q) params.set('q', q);
   if (status) params.set('status', status);
   if (category) params.set('category', category);
+  if (locale) params.set('locale', locale);
   if (page > 1) params.set('page', String(page));
   const query = params.toString();
   return query ? `/admin/posts?${query}` : '/admin/posts';
@@ -56,12 +61,19 @@ const items = result.items.map((post) => ({
   status: post.status,
   category: post.category,
   updatedAt: post.updatedAt,
+  locale: post.locale,
 }));
 ---
 
-<AdminLayout description="管理 Lumia Blog 的文章草稿与发布状态" title="Posts">
-  <AdminPageHeader description="管理草稿、发布状态与分类。AI 修改只进入草稿，发布需要明确的发布操作。" eyebrow="Workspace" title="Posts">
-    <NewPostForm autoOpen={autoOpen} canWrite={canWrite} client:load csrfToken={auth.csrfToken} />
+<AdminLayout description="管理 Lumiaki 的文章草稿与发布状态" title="文章">
+  <AdminPageHeader description="管理草稿、发布状态与分类。AI 修改只进入草稿，发布前需要明确确认。" title="文章">
+    <NewPostButton
+      autoStart={autoStart}
+      canWrite={canWrite}
+      client:load
+      csrfToken={auth.csrfToken}
+      defaultLocale={locale ?? DEFAULT_LOCALE}
+    />
   </AdminPageHeader>
 
   <AdminFlash client:load />
@@ -86,15 +98,21 @@ const items = result.items.map((post) => ({
       <option selected={status === 'published'} value="published">已发布</option>
       <option selected={status === 'draft'} value="draft">草稿</option>
     </select>
+    <select aria-label="按语言筛选" class="admin-input admin-select" name="locale">
+      <option selected={!locale} value="">全部语言</option>
+      {LOCALES.map((item) => (
+        <option selected={locale === item} value={item}>{LOCALE_META[item].label}</option>
+      ))}
+    </select>
     <select aria-label="按分类筛选" class="admin-input admin-select" name="category">
       <option selected={!category} value="">全部分类</option>
       {categories.map((item) => (
         <option selected={category === item.slug} value={item.slug}>{item.name}</option>
       ))}
     </select>
-    <button class="admin-btn admin-btn--sm" type="submit">筛选</button>
+    <button class="admin-btn" type="submit">筛选</button>
     {hasFilters && (
-      <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/posts">清除</a>
+      <a class="admin-btn admin-btn--ghost" href="/admin/posts">清除</a>
     )}
   </form>
 
@@ -118,9 +136,13 @@ const items = result.items.map((post) => ({
         <a class="admin-btn admin-btn--sm" href="/admin/posts">清除筛选</a>
       ) : (
         canWrite && (
-          <a class="admin-btn admin-btn--sm admin-btn--primary" href="/admin/posts?new=1">
-            New post
-          </a>
+          <NewPostButton
+            canWrite={canWrite}
+            client:load
+            csrfToken={auth.csrfToken}
+            defaultLocale={locale ?? DEFAULT_LOCALE}
+            size="sm"
+          />
         )
       )}
     </AdminEmptyState>

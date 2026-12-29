@@ -1,4 +1,5 @@
 import { apiJson } from '@/lib/sse-client';
+import type { Locale } from '@/i18n/config';
 import type { EditorPostApiResponse, EditorPostData, LexicalState } from '../types';
 
 export interface EditorSavePayload {
@@ -21,7 +22,7 @@ export async function savePostDraft(
 }
 
 export async function createPostDraft(
-  input: { title: string; lexicalState?: LexicalState },
+  input: { title: string; slug?: string; lexicalState?: LexicalState; locale?: Locale },
   csrfToken: string,
 ): Promise<EditorPostApiResponse['post']> {
   const result = await apiJson<EditorPostApiResponse>('/api/posts', {
@@ -62,5 +63,7 @@ export async function fetchPostForEditor(postId: string): Promise<EditorPostData
     currentRevisionId: post.currentRevisionId ?? null,
     publishedRevisionId: post.publishedRevisionId ?? null,
     taxonomy: post.taxonomy ?? { category: null, tags: [] },
+    ...(post.locale ? { locale: post.locale } : {}),
+    ...(post.translationGroupId !== undefined ? { translationGroupId: post.translationGroupId } : {}),
   };
 }

@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { RichArticleContent } from './RichArticleContent';
+import { DEFAULT_LOCALE, type Locale } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 type ColorScheme = 'light' | 'dark';
 
@@ -13,6 +15,7 @@ interface ArticleRendererProps {
   value: SerializedEditorState;
   theme?: ColorScheme;
   lang?: string;
+  locale?: Locale;
 }
 
 interface LightboxState {
@@ -24,11 +27,14 @@ function ImageLightbox({
   state,
   onChange,
   onClose,
+  locale,
 }: {
   state: LightboxState;
   onChange: (index: number) => void;
   onClose: () => void;
+  locale: Locale;
 }) {
+  const t = getT(locale);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const image = state.images[state.index];
@@ -68,15 +74,15 @@ function ImageLightbox({
 
   return (
     <div className="lightbox-layer">
-      <button aria-label="关闭图片预览" className="lightbox-scrim" onClick={onClose} type="button" />
+      <button aria-label={t('post.imageClose')} className="lightbox-scrim" onClick={onClose} type="button" />
       <figure
-        aria-label="图片预览"
+        aria-label={t('post.imagePreview')}
         aria-modal="true"
         className="lightbox-figure"
         role="dialog"
       >
         <button
-          aria-label="关闭图片预览"
+          aria-label={t('post.imageClose')}
           className="lightbox-close"
           onClick={onClose}
           ref={closeButtonRef}
@@ -88,7 +94,7 @@ function ImageLightbox({
         <div className="lightbox-image-wrap">
           {hasMultiple && (
             <button
-              aria-label="上一张图片"
+              aria-label={t('post.imagePrev')}
               className="lightbox-nav lightbox-nav-prev"
               onClick={() =>
                 onChange((state.index - 1 + state.images.length) % state.images.length)
@@ -99,7 +105,7 @@ function ImageLightbox({
             </button>
           )}
           <img
-            alt={image.alt || image.caption || '文章图片'}
+            alt={image.alt || image.caption || t('post.imageAlt')}
             className="lightbox-image"
             height={image.height}
             src={image.src}
@@ -107,7 +113,7 @@ function ImageLightbox({
           />
           {hasMultiple && (
             <button
-              aria-label="下一张图片"
+              aria-label={t('post.imageNext')}
               className="lightbox-nav lightbox-nav-next"
               onClick={() => onChange((state.index + 1) % state.images.length)}
               type="button"
@@ -134,6 +140,7 @@ export default function ArticleRenderer({
   value,
   theme = 'light',
   lang = 'zh-CN',
+  locale = DEFAULT_LOCALE,
 }: ArticleRendererProps) {
   const [currentTheme, setCurrentTheme] = useState<ColorScheme>(theme);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
@@ -171,7 +178,7 @@ export default function ArticleRenderer({
       <RichArticleContent lang={lang} theme={currentTheme} value={value} />
       {lightbox &&
         createPortal(
-          <ImageLightbox onChange={changeImage} onClose={closeLightbox} state={lightbox} />,
+          <ImageLightbox locale={locale} onChange={changeImage} onClose={closeLightbox} state={lightbox} />,
           document.body,
         )}
     </>

@@ -1,5 +1,7 @@
 ---
 import { navItems } from '@/config/site';
+import { DEFAULT_LOCALE, localizePath, matchLocalePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   pathname: string;
@@ -8,24 +10,31 @@ interface Props {
   indicator?: boolean;
 }
 
-const { pathname, ariaLabel = '主导航', className = '', indicator = true } = Astro.props;
+const { pathname, ariaLabel, className = '', indicator = true } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const navigation = Astro.locals.siteConfig?.navigation ?? navItems;
+const activePath = matchLocalePath(pathname).canonicalPath;
 
 function isActive(href: string): boolean {
-  if (href === '/') return pathname === '/';
-  if (pathname === href || pathname.startsWith(`${href}/`)) return true;
-  return href === '/articles' && pathname.startsWith('/posts/');
+  if (!href.startsWith('/') || href.startsWith('//')) return false;
+  const target = matchLocalePath(href).canonicalPath;
+  if (target === '/') return activePath === '/';
+  if (activePath === target || activePath.startsWith(`${target}/`)) return true;
+  return target === '/articles' && activePath.startsWith('/posts/');
 }
 ---
 
-<nav class={className} aria-label={ariaLabel}>
+<nav class={className} aria-label={ariaLabel ?? t('common.mainNav')} data-studio-nav>
   {indicator && <span aria-hidden="true" class="site-nav-indicator" data-nav-indicator></span>}
   <ul class="site-nav-list">
     {
-      navItems.map((item) => (
+      navigation.map((item, index) => (
         <li>
           <a
             class="site-nav-link"
-            href={item.href}
+            data-studio-nav-index={index}
+            href={localizePath(item.href, locale)}
             aria-current={isActive(item.href) ? 'page' : undefined}
           >
             {item.label}

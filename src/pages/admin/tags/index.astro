@@ -20,15 +20,22 @@ const items = tags.map((tag) => ({
   slug: tag.slug,
   description: null,
   postCount: tag.postCount,
+  translations: tag.translations,
 }));
 ---
 
-<AdminLayout description="管理 Lumia Blog 的文章标签" title="Tags">
-  <AdminPageHeader description="为文章添加轻量主题标记。删除标签不会删除文章，只会移除关联。" eyebrow="Workspace" title="Tags">
+<AdminLayout description="管理 Lumiaki 的文章标签" title="标签">
+  <AdminPageHeader description="为文章添加轻量主题标记。删除标签不会删除文章，只会移除关联。" title="标签">
     {canEdit && (
-      <a class="admin-btn admin-btn--primary" href="/admin/tags?new=1">
+      <a
+        class="admin-btn admin-btn--primary"
+        data-astro-prefetch="false"
+        data-astro-reload
+        data-taxonomy-create
+        href="/admin/tags?new=1"
+      >
         <AdminIcon name="plus" size={15} />
-        New tag
+        新建标签
       </a>
     )}
   </AdminPageHeader>

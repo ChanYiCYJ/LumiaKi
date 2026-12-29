@@ -1,5 +1,6 @@
 import { getSearchTerms, likePattern } from '@/lib/content/search';
 import { toPostSummary, type MappedPostRow } from '@/lib/content/mapper';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@/i18n/config';
 import type {
   PostListResult,
   PostSummary,
@@ -7,7 +8,7 @@ import type {
 } from '@/lib/content/types';
 
 /**
- * Public read model for the Lumia content schema.
+ * Public read model for the Lumiaki content schema.
  *
  * The public site never reads `posts.current_revision_id`: display data comes
  * from the revision explicitly referenced by `posts.published_revision_id`.
@@ -21,6 +22,7 @@ const PUBLIC_FROM = `
    AND pr.post_id = p.id
   LEFT JOIN users u ON u.id = p.author_id
   LEFT JOIN categories c ON c.id = p.category_id
+  LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = p.locale
 `;
 
 const SUMMARY_COLUMNS = `
@@ -42,21 +44,28 @@ const SUMMARY_COLUMNS = `
       MAX(1, (length(COALESCE(pr.markdown, '')) + 499) / 500)
     ) AS INTEGER
   ) AS reading_minutes,
-  c.name AS category_name,
+  COALESCE(NULLIF(ct.name, ''), c.name) AS category_name,
   c.slug AS category_slug,
   COALESCE(
     (
-      SELECT json_group_array(json_object('id', t.id, 'name', t.name, 'slug', t.slug))
+      SELECT json_group_array(
+        json_object('id', t.id, 'name', COALESCE(NULLIF(tt.name, ''), t.name), 'slug', t.slug)
+      )
       FROM post_tags pt
       JOIN tags t ON t.id = pt.tag_id
+      LEFT JOIN tag_translations tt ON tt.tag_id = t.id AND tt.locale = p.locale
       WHERE pt.post_id = p.id
     ),
     '[]'
-  ) AS tags_json
+  ) AS tags_json,
+  CAST(json_extract(pr.metadata_json, '$.aiTranslation') AS TEXT) AS ai_translation_json
 `;
 
 export interface PublishedPostRow extends MappedPostRow {
   content_json: string;
+  locale: string;
+  translation_group_id: string;
+  ai_translation_json: string | null;
 }
 
 export interface SearchRow extends MappedPostRow {
@@ -78,14 +87,23 @@ export interface TagCountRow {
   post_count: number;
 }
 
-export function publicCondition(now: string): { sql: string; params: string[] } {
+export interface PostTagPairRow {
+  post_id: string;
+  tag_id: string;
+}
+
+export function publicCondition(
+  now: string,
+  locale: Locale = DEFAULT_LOCALE,
+): { sql: string; params: string[] } {
   return {
     sql: `p.status = 'published'
       AND p.published_revision_id IS NOT NULL
       AND p.published_at IS NOT NULL
       AND p.published_at <= ?
-      AND pr.status = 'published'`,
-    params: [now],
+      AND pr.status = 'published'
+      AND p.locale = ?`,
+    params: [now, locale],
   };
 }
 
@@ -100,13 +118,14 @@ function appendSearchConditions(
       lower(pr.title) LIKE ? ESCAPE '\\'
       OR lower(COALESCE(CAST(json_extract(pr.metadata_json, '$.excerpt') AS TEXT), '')) LIKE ? ESCAPE '\\'
       OR lower(COALESCE(pr.markdown, '')) LIKE ? ESCAPE '\\'
-      OR lower(COALESCE(c.name, '')) LIKE ? ESCAPE '\\'
+      OR lower(COALESCE(NULLIF(ct.name, ''), c.name, '')) LIKE ? ESCAPE '\\'
       OR EXISTS (
         SELECT 1
         FROM post_tags spt
         JOIN tags st ON st.id = spt.tag_id
+        LEFT JOIN tag_translations stt ON stt.tag_id = st.id AND stt.locale = p.locale
         WHERE spt.post_id = p.id
-          AND lower(st.name) LIKE ? ESCAPE '\\'
+          AND lower(COALESCE(NULLIF(stt.name, ''), st.name)) LIKE ? ESCAPE '\\'
       )
     )`);
     params.push(pattern, pattern, pattern, pattern, pattern);
@@ -126,7 +145,7 @@ interface ListFilter {
 function buildListFilter(options: PublishedListQuery, now: string): ListFilter {
   const conditions: string[] = [];
   const params: string[] = [];
-  const publicFilter = publicCondition(now);
+  const publicFilter = publicCondition(now, options.locale ?? DEFAULT_LOCALE);
   conditions.push(publicFilter.sql);
   params.push(...publicFilter.params);
 
@@ -191,8 +210,9 @@ export async function getFeaturedPosts(
   db: D1Database,
   limit: number,
   now: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<PostSummary[]> {
-  const publicFilter = publicCondition(now);
+  const publicFilter = publicCondition(now, locale);
   const rows = await db
     .prepare(
       `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
@@ -206,15 +226,31 @@ export async function getFeaturedPosts(
   return rows.results.map(toPostSummary);
 }
 
+const DETAIL_COLUMNS = `
+  ${SUMMARY_COLUMNS},
+  p.locale,
+  COALESCE(p.translation_group_id, p.id) AS translation_group_id,
+  pr.lexical_state_json AS content_json
+`;
+
+const PUBLISHED_VISIBILITY = `
+  p.status = 'published'
+  AND p.published_revision_id IS NOT NULL
+  AND p.published_at IS NOT NULL
+  AND p.published_at <= ?
+  AND pr.status = 'published'
+`;
+
 export async function getPublishedPostBySlug(
   db: D1Database,
   slug: string,
   now: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<PublishedPostRow | null> {
-  const publicFilter = publicCondition(now);
+  const publicFilter = publicCondition(now, locale);
   return db
     .prepare(
-      `SELECT ${SUMMARY_COLUMNS}, pr.lexical_state_json AS content_json ${PUBLIC_FROM}
+      `SELECT ${DETAIL_COLUMNS} ${PUBLIC_FROM}
        WHERE ${publicFilter.sql} AND p.slug = ?
        LIMIT 1`,
     )
@@ -222,12 +258,56 @@ export async function getPublishedPostBySlug(
     .first<PublishedPostRow>();
 }
 
+/**
+ * Finds a published post by slug without restricting to one locale. Used only
+ * for public detail fallback rendering: prefer the requested locale, then the
+ * default locale, then any other published match. Drafts and scheduled posts
+ * remain invisible because the same published-only predicate is applied.
+ */
+export async function getPublishedPostBySlugAnyLocale(
+  db: D1Database,
+  slug: string,
+  now: string,
+  preferredLocale: Locale = DEFAULT_LOCALE,
+): Promise<PublishedPostRow | null> {
+  return db
+    .prepare(
+      `SELECT ${DETAIL_COLUMNS} ${PUBLIC_FROM}
+       WHERE ${PUBLISHED_VISIBILITY} AND p.slug = ?
+       ORDER BY CASE WHEN p.locale = ? THEN 0 WHEN p.locale = ? THEN 1 ELSE 2 END,
+                p.published_at DESC, p.id DESC
+       LIMIT 1`,
+    )
+    .bind(now, slug, preferredLocale, DEFAULT_LOCALE)
+    .first<PublishedPostRow>();
+}
+
+/** Looks up a published translation inside one translation group. */
+export async function getPublishedPostByGroupAndLocale(
+  db: D1Database,
+  translationGroupId: string,
+  locale: Locale,
+  now: string,
+): Promise<PublishedPostRow | null> {
+  return db
+    .prepare(
+      `SELECT ${DETAIL_COLUMNS} ${PUBLIC_FROM}
+       WHERE COALESCE(p.translation_group_id, p.id) = ?
+         AND p.locale = ?
+         AND ${PUBLISHED_VISIBILITY}
+       LIMIT 1`,
+    )
+    .bind(translationGroupId, locale, now)
+    .first<PublishedPostRow>();
+}
+
 export async function getAdjacentPosts(
   db: D1Database,
   cursor: { id: string; publishedAt: string },
   now: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<{ newer: PostSummary | null; older: PostSummary | null }> {
-  const publicFilter = publicCondition(now);
+  const publicFilter = publicCondition(now, locale);
   const [newerRow, olderRow] = await Promise.all([
     db
       .prepare(
@@ -262,8 +342,9 @@ export async function getRelatedPosts(
   post: PostSummary,
   limit: number,
   now: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<PostSummary[]> {
-  const publicFilter = publicCondition(now);
+  const publicFilter = publicCondition(now, locale);
   const conditions: string[] = [publicFilter.sql, 'p.id <> ?'];
   const matchConditions: string[] = [];
   const baseParams: string[] = [...publicFilter.params, post.id];
@@ -326,8 +407,9 @@ export async function listAllPublishedSummaries(
   db: D1Database,
   limit: number,
   now: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<PostSummary[]> {
-  const publicFilter = publicCondition(now);
+  const publicFilter = publicCondition(now, locale);
   const rows = await db
     .prepare(
       `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
@@ -344,8 +426,9 @@ export async function listPublishedPostsForCategories(
   db: D1Database,
   perCategory: number,
   now: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<MappedPostRow[]> {
-  const publicFilter = publicCondition(now);
+  const publicFilter = publicCondition(now, locale);
   const result = await db
     .prepare(
       `SELECT * FROM (
@@ -365,12 +448,35 @@ export async function listPublishedPostsForCategories(
   return result.results;
 }
 
+export async function listPublishedPostTagPairs(
+  db: D1Database,
+  now: string,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<PostTagPairRow[]> {
+  const publicFilter = publicCondition(now, locale);
+  const result = await db
+    .prepare(
+      `SELECT DISTINCT pt.post_id, pt.tag_id
+       FROM post_tags pt
+       JOIN posts p ON p.id = pt.post_id
+       JOIN post_revisions pr
+         ON pr.id = p.published_revision_id
+        AND pr.post_id = p.id
+       WHERE ${publicFilter.sql}
+       ORDER BY pt.post_id, pt.tag_id`,
+    )
+    .bind(...publicFilter.params)
+    .all<PostTagPairRow>();
+  return result.results;
+}
+
 export async function listPublishedPostsForTags(
   db: D1Database,
   perTag: number,
   now: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<Array<MappedPostRow & { filter_tag_id: string }>> {
-  const publicFilter = publicCondition(now);
+  const publicFilter = publicCondition(now, locale);
   const result = await db
     .prepare(
       `SELECT * FROM (
@@ -388,6 +494,7 @@ export async function listPublishedPostsForTags(
           AND pr.post_id = p.id
          LEFT JOIN users u ON u.id = p.author_id
          LEFT JOIN categories c ON c.id = p.category_id
+         LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = p.locale
          WHERE ${publicFilter.sql}
        ) ranked
        WHERE rn <= ?
@@ -402,13 +509,14 @@ export async function searchPublishedPosts(
   db: D1Database,
   options: { query: string; limit?: number; offset?: number },
   now: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<{ total: number; rows: SearchRow[] }> {
   const terms = getSearchTerms(options.query);
   if (terms.length === 0) return { total: 0, rows: [] };
 
   const conditions: string[] = [];
   const params: string[] = [];
-  const publicFilter = publicCondition(now);
+  const publicFilter = publicCondition(now, locale);
   conditions.push(publicFilter.sql);
   params.push(...publicFilter.params);
   appendSearchConditions(terms, conditions, params);
@@ -461,42 +569,159 @@ export async function searchPublishedPosts(
 export async function listCategoryCounts(
   db: D1Database,
   now: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<CategoryCountRow[]> {
-  const publicFilter = publicCondition(now);
+  const publicFilter = publicCondition(now, locale);
   const result = await db
     .prepare(
-      `SELECT c.id, c.slug, c.name, COALESCE(c.description, '') AS description,
+      `SELECT c.id, c.slug,
+         COALESCE(NULLIF(ct.name, ''), c.name) AS name,
+         COALESCE(NULLIF(ct.description, ''), c.description, '') AS description,
          COUNT(DISTINCT p.id) AS post_count
        ${PUBLIC_FROM}
        WHERE ${publicFilter.sql} AND p.category_id IS NOT NULL
-       GROUP BY c.id, c.slug, c.name, c.description
+       GROUP BY c.id, c.slug, COALESCE(NULLIF(ct.name, ''), c.name),
+         COALESCE(NULLIF(ct.description, ''), c.description, '')
        HAVING COUNT(DISTINCT p.id) > 0
-       ORDER BY c.name COLLATE NOCASE`,
+       ORDER BY name COLLATE NOCASE`,
     )
     .bind(...publicFilter.params)
     .all<CategoryCountRow>();
   return result.results.map((row) => ({ ...row, post_count: Number(row.post_count) }));
 }
 
-export async function listTagCounts(db: D1Database, now: string): Promise<TagCountRow[]> {
-  const publicFilter = publicCondition(now);
+export async function listTagCounts(
+  db: D1Database,
+  now: string,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<TagCountRow[]> {
+  const publicFilter = publicCondition(now, locale);
   const result = await db
     .prepare(
-      `SELECT t.id, t.slug, t.name, COUNT(DISTINCT p.id) AS post_count
+      `SELECT t.id, t.slug,
+         COALESCE(NULLIF(tt.name, ''), t.name) AS name,
+         COUNT(DISTINCT p.id) AS post_count
        FROM tags t
        JOIN post_tags pt ON pt.tag_id = t.id
        JOIN posts p ON p.id = pt.post_id
        JOIN post_revisions pr
          ON pr.id = p.published_revision_id
         AND pr.post_id = p.id
+       LEFT JOIN tag_translations tt ON tt.tag_id = t.id AND tt.locale = p.locale
        WHERE ${publicFilter.sql}
-       GROUP BY t.id, t.slug, t.name
+       GROUP BY t.id, t.slug, COALESCE(NULLIF(tt.name, ''), t.name)
        HAVING COUNT(DISTINCT p.id) > 0
-       ORDER BY post_count DESC, t.name COLLATE NOCASE`,
+       ORDER BY post_count DESC, name COLLATE NOCASE`,
     )
     .bind(...publicFilter.params)
     .all<TagCountRow>();
   return result.results.map((row) => ({ ...row, post_count: Number(row.post_count) }));
+}
+
+export interface PublishedTranslationRow {
+  translation_group_id: string;
+  locale: Locale;
+  slug: string;
+  updated_at: string;
+}
+
+/** Published post rows across all locales, used for sitemap and alternates. */
+export async function listPublishedTranslationRows(
+  db: D1Database,
+  now: string,
+): Promise<PublishedTranslationRow[]> {
+  const result = await db
+    .prepare(
+      `SELECT COALESCE(p.translation_group_id, p.id) AS translation_group_id, p.locale, p.slug,
+              COALESCE(p.updated_at, p.published_at) AS updated_at
+       FROM posts p
+       JOIN post_revisions pr
+         ON pr.id = p.published_revision_id
+        AND pr.post_id = p.id
+       WHERE p.status = 'published'
+         AND p.published_revision_id IS NOT NULL
+         AND p.published_at IS NOT NULL
+         AND p.published_at <= ?
+         AND pr.status = 'published'
+       ORDER BY translation_group_id, p.locale`,
+    )
+    .bind(now)
+    .all<{
+      translation_group_id: string;
+      locale: string;
+      slug: string;
+      updated_at: string;
+    }>();
+  return (result.results ?? []).map((row) => ({
+    translation_group_id: row.translation_group_id,
+    locale: isLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
+    slug: row.slug,
+    updated_at: row.updated_at,
+  }));
+}
+
+export async function getPublishedTranslationsForPost(
+  db: D1Database,
+  postId: string,
+  now: string,
+): Promise<Array<{ locale: Locale; slug: string; updatedAt: string }>> {
+  const result = await db
+    .prepare(
+      `SELECT p.locale, p.slug, COALESCE(p.updated_at, p.published_at) AS updated_at
+       FROM posts p
+       JOIN post_revisions pr
+         ON pr.id = p.published_revision_id
+        AND pr.post_id = p.id
+       WHERE COALESCE(p.translation_group_id, p.id) = (
+           SELECT COALESCE(translation_group_id, id) FROM posts WHERE id = ? LIMIT 1
+         )
+         AND p.status = 'published'
+         AND p.published_revision_id IS NOT NULL
+         AND p.published_at IS NOT NULL
+         AND p.published_at <= ?
+         AND pr.status = 'published'
+       ORDER BY p.locale`,
+    )
+    .bind(postId, now)
+    .all<{ locale: string; slug: string; updated_at: string }>();
+  const rows: Array<{ locale: Locale; slug: string; updatedAt: string }> = [];
+  for (const row of result.results ?? []) {
+    if (isLocale(row.locale)) {
+      rows.push({ locale: row.locale, slug: row.slug, updatedAt: row.updated_at });
+    }
+  }
+  return rows;
+}
+
+export async function getPublishedTranslationsForGroup(
+  db: D1Database,
+  translationGroupId: string,
+  now: string,
+): Promise<Array<{ locale: Locale; slug: string; updatedAt: string }>> {
+  const result = await db
+    .prepare(
+      `SELECT p.locale, p.slug, COALESCE(p.updated_at, p.published_at) AS updated_at
+       FROM posts p
+       JOIN post_revisions pr
+         ON pr.id = p.published_revision_id
+        AND pr.post_id = p.id
+       WHERE COALESCE(p.translation_group_id, p.id) = ?
+         AND p.status = 'published'
+         AND p.published_revision_id IS NOT NULL
+         AND p.published_at IS NOT NULL
+         AND p.published_at <= ?
+         AND pr.status = 'published'
+       ORDER BY p.locale`,
+    )
+    .bind(translationGroupId, now)
+    .all<{ locale: string; slug: string; updated_at: string }>();
+  const rows: Array<{ locale: Locale; slug: string; updatedAt: string }> = [];
+  for (const row of result.results ?? []) {
+    if (isLocale(row.locale)) {
+      rows.push({ locale: row.locale, slug: row.slug, updatedAt: row.updated_at });
+    }
+  }
+  return rows;
 }
 
 export function groupCategoryPosts(

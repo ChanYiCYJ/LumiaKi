@@ -1,24 +1,61 @@
 ---
 import PublicLayout from '@/layouts/PublicLayout.astro';
+import LocaleFallbackNotice from '@/components/blog/LocaleFallbackNotice.astro';
 import { PageSchemaRenderer } from '@/components/pages/PageSchemaRenderer';
 import { getEnv } from '@/server/env';
 import { PageRepository } from '@/server/db/page-repository';
+import { PageService } from '@/server/services/page-service';
 import { pageSchemaToRenderModel } from '@/server/services/page-render';
 import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
+import { DEFAULT_LOCALE, LOCALES, localizePath, type Locale } from '@/i18n/config';
 
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 const slug = Astro.params.slug;
+if (!slug || slug === 'home-modules') return Astro.rewrite('/404');
 const env = getEnv();
-const page = slug ? await new PageRepository(env.DB).getPublishedBySlug(slug) : null;
-if (!page) return Astro.rewrite('/404');
-const model = await pageSchemaToRenderModel(page.schema, getDocumentCodec());
+const codec = getDocumentCodec();
+const service = new PageService(new PageRepository(env.DB), codec);
+const resolved = await service.resolvePublishedPage(slug, locale);
+if (!resolved) return Astro.rewrite('/404');
+if (resolved.redirectSlug && resolved.redirectSlug !== slug) {
+  return Astro.redirect(localizePath(`/pages/${resolved.redirectSlug}`, locale), 302);
+}
+const { page, fallbackLocale } = resolved;
+const contentLocale = fallbackLocale ?? locale;
+const model = await pageSchemaToRenderModel(page.schema, codec);
+
+const alternates: Partial<Record<Locale, string>> = {};
+const localeLinks: Partial<Record<Locale, string>> = {};
+const publishedSlugs = new Map<Locale, string>();
+for (const translation of resolved.translations) {
+  publishedSlugs.set(translation.locale, translation.slug);
+}
+publishedSlugs.set(page.locale, page.slug);
+for (const target of LOCALES) {
+  const targetSlug = publishedSlugs.get(target) ?? page.slug;
+  const path = localizePath(`/pages/${targetSlug}`, target);
+  localeLinks[target] = path;
+  if (publishedSlugs.has(target)) alternates[target] = path;
+}
 ---
 
 <PublicLayout
+  alternates={alternates}
+  canonicalHref={fallbackLocale ? localizePath(`/pages/${page.slug}`, fallbackLocale) : undefined}
   canonicalPath={`/pages/${page.slug}`}
   description={model.description ?? page.title}
+  localeLinks={localeLinks}
   modifiedTime={page.updatedAt}
+  noindex={Boolean(fallbackLocale)}
   publishedTime={page.publishedAt ?? undefined}
   title={page.title}
 >
-  <PageSchemaRenderer model={model} />
+  {
+    fallbackLocale && (
+      <div class="page-fallback-wrap">
+        <LocaleFallbackNotice contentLocale={fallbackLocale} />
+      </div>
+    )
+  }
+  <PageSchemaRenderer client:load locale={contentLocale} model={model} />
 </PublicLayout>

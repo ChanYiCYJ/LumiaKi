@@ -1,41 +1,6 @@
 ---
-import AdminLayout from '@/layouts/AdminLayout.astro';
-import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
-import { AdminIcon } from '@/components/admin/AdminIcon';
-import PageSchemaEditor from '@/components/admin/PageSchemaEditor';
-import { getEnv } from '@/server/env';
-import { PageRepository } from '@/server/db/page-repository';
-
-const auth = Astro.locals.auth!;
+// Legacy deep link: open the same page inside Studio instead of the removed
+// standalone Schema editor.
 const id = Astro.params.id;
-if (!id) return Astro.redirect('/admin/pages');
-const env = getEnv();
-const page = await new PageRepository(env.DB).getCurrentById(id);
-if (!page) return Astro.redirect('/admin/pages');
-const editorPage = {
-  id: page.id,
-  title: page.title,
-  slug: page.slug,
-  status: page.status,
-  schema: page.schema,
-  version: page.version,
-  updatedAt: page.updatedAt,
-  hasUnpublishedChanges: page.hasUnpublishedChanges,
-};
+return Astro.redirect(id ? `/admin/studio?page=${encodeURIComponent(id)}` : '/admin/studio');
 ---
-
-<AdminLayout description={`编辑页面 ${page.title}`} title={`Page · ${page.title}`}>
-  <AdminPageHeader
-    description="编辑受约束的页面结构；保存后可以在预览中检查实际渲染。"
-    eyebrow={`Pages / ${page.slug}`}
-    title={page.title}
-  >
-    <a class="admin-btn" href="/admin/pages">
-      <AdminIcon name="arrow-left" size={15} />
-      返回页面列表
-    </a>
-  </AdminPageHeader>
-  <div class="mt-6">
-    <PageSchemaEditor client:load canPublish={auth.user.role === 'admin'} csrfToken={auth.csrfToken} initialPage={editorPage} />
-  </div>
-</AdminLayout>

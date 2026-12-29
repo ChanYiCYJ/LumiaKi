@@ -1,10 +1,12 @@
 import type { SerializedEditorState } from 'lexical';
+import { useResolvedTheme } from '@/lib/use-resolved-theme';
 import { BlogHaklexRenderer } from '../adapters/haklex-renderer-adapter';
 import { isSerializedEditorState } from '../schema/editor-config';
 
 interface EditorPreviewProps {
   value: unknown;
   theme?: 'light' | 'dark';
+  initialTheme?: 'light' | 'dark';
   variant?: 'article' | 'note' | 'comment' | 'chat';
   lang?: string;
   className?: string;
@@ -16,11 +18,14 @@ interface EditorPreviewProps {
  */
 export function EditorPreview({
   value,
-  theme = 'light',
+  theme,
+  initialTheme,
   variant = 'article',
   lang = 'zh-CN',
   className,
 }: EditorPreviewProps) {
+  const resolvedTheme = useResolvedTheme(initialTheme);
+  const previewTheme = theme ?? resolvedTheme;
   if (!isSerializedEditorState(value)) {
     return (
       <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50 px-6 py-14 text-center text-sm text-zinc-500">
@@ -32,7 +37,7 @@ export function EditorPreview({
     <BlogHaklexRenderer
       className={className}
       lang={lang}
-      theme={theme}
+      theme={previewTheme}
       value={value as SerializedEditorState}
       variant={variant}
     />

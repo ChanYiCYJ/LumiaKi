@@ -21,6 +21,14 @@ export async function pageSchemaToRenderModel(
       sections.push({
         type: 'richText',
         ...(section.title ? { title: section.title } : {}),
+        ...(section.moduleType ? { moduleType: section.moduleType } : {}),
+        ...(section.background ? { background: section.background } : {}),
+        ...(section.backgroundImage ? { backgroundImage: section.backgroundImage } : {}),
+        ...(section.spacing ? { spacing: section.spacing } : {}),
+        ...(section.width ? { width: section.width } : {}),
+        ...(section.widthPercent !== undefined ? { widthPercent: section.widthPercent } : {}),
+        ...(section.align ? { align: section.align } : {}),
+        ...(section.visible !== undefined ? { visible: section.visible } : {}),
         lexicalState,
       });
     } else {

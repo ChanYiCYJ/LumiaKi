@@ -1,6 +1,7 @@
 import type { Db } from './repository';
 import { allocateUniqueSlug, isoNow, newId, parseJson } from './repository';
 import type { PageSchemaDocument } from '@/ai/types/tool';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@/i18n/config';
 
 export type PageStatus = 'draft' | 'published';
 
@@ -9,6 +10,8 @@ export interface PageRecordDb {
   authorId: string | null;
   slug: string;
   status: PageStatus;
+  locale: Locale;
+  translationGroupId: string | null;
   currentRevisionId: string | null;
   publishedRevisionId: string | null;
   createdAt: string;
@@ -27,6 +30,8 @@ interface PageJoinRow {
   author_id: string | null;
   slug: string;
   status: PageStatus;
+  locale: string;
+  translation_group_id: string | null;
   current_revision_id: string | null;
   published_revision_id: string | null;
   created_at: string;
@@ -42,7 +47,7 @@ interface PageJoinRow {
 const CURRENT_JOIN = `FROM pages p JOIN page_revisions r ON r.id = p.current_revision_id`;
 const PUBLISHED_JOIN = `FROM pages p JOIN page_revisions r ON r.id = p.published_revision_id`;
 const PAGE_COLUMNS = `
-  p.id, p.author_id, p.slug, p.status, p.current_revision_id, p.published_revision_id,
+  p.id, p.author_id, p.slug, p.status, p.locale, p.translation_group_id, p.current_revision_id, p.published_revision_id,
   p.created_at, p.updated_at, p.published_at,
   r.id AS revision_id, r.version, r.title, r.schema_json, r.status AS revision_status`;
 
@@ -52,6 +57,8 @@ function mapPage(row: PageJoinRow): PageRecordDb {
     authorId: row.author_id,
     slug: row.slug,
     status: row.status,
+    locale: isLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
+    translationGroupId: row.translation_group_id ?? row.id,
     currentRevisionId: row.current_revision_id,
     publishedRevisionId: row.published_revision_id,
     createdAt: row.created_at,
@@ -71,6 +78,16 @@ function mapPage(row: PageJoinRow): PageRecordDb {
   };
 }
 
+export interface PageTranslationSummary {
+  id: string;
+  locale: Locale;
+  slug: string;
+  title: string;
+  status: PageStatus;
+  updatedAt: string;
+  hasUnpublishedChanges: boolean;
+}
+
 export class PageRepository {
   constructor(private readonly db: Db) {}
 
@@ -80,6 +97,233 @@ export class PageRepository {
       .bind(id)
       .first<PageJoinRow>();
     return row ? mapPage(row) : null;
+  }
+
+  async getCurrentBySlug(
+    slug: string,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<PageRecordDb | null> {
+    const row = await this.db
+      .prepare(`SELECT ${PAGE_COLUMNS} ${CURRENT_JOIN} WHERE p.slug = ? AND p.locale = ? LIMIT 1`)
+      .bind(slug, locale)
+      .first<PageJoinRow>();
+    return row ? mapPage(row) : null;
+  }
+
+  async getCurrentByGroupAndLocale(
+    translationGroupId: string,
+    locale: Locale,
+  ): Promise<PageRecordDb | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT ${PAGE_COLUMNS} ${CURRENT_JOIN}
+         WHERE p.translation_group_id = ? AND p.locale = ? LIMIT 1`,
+      )
+      .bind(translationGroupId, locale)
+      .first<PageJoinRow>();
+    return row ? mapPage(row) : null;
+  }
+
+  async listGroupTranslations(translationGroupId: string): Promise<PageTranslationSummary[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.id, p.locale, p.slug, p.status, p.updated_at, r.title,
+                CASE WHEN p.status = 'published' AND p.published_revision_id IS NOT NULL
+                  AND p.published_revision_id != p.current_revision_id THEN 1 ELSE 0 END AS has_changes
+         FROM pages p JOIN page_revisions r ON r.id = p.current_revision_id
+         WHERE p.translation_group_id = ?
+         ORDER BY p.locale, p.updated_at DESC`,
+      )
+      .bind(translationGroupId)
+      .all<{
+        id: string;
+        locale: string;
+        slug: string;
+        status: PageStatus;
+        updated_at: string;
+        title: string;
+        has_changes: number;
+      }>();
+    return (results ?? []).map((row) => ({
+      id: row.id,
+      locale: isLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
+      slug: row.slug,
+      title: row.title,
+      status: row.status,
+      updatedAt: row.updated_at,
+      hasUnpublishedChanges: Number(row.has_changes) === 1,
+    }));
+  }
+
+  /**
+   * Creates a draft translation of a page for `targetLocale`, reusing the
+   * source slug (unique per locale) and copying the current revision schema.
+   * Existing translations are returned unchanged with `created: false`.
+   */
+  async createTranslation(
+    sourceId: string,
+    targetLocale: Locale,
+    actorId: string | null,
+  ): Promise<{ record: PageRecordDb; created: boolean } | null> {
+    const source = await this.getCurrentById(sourceId);
+    if (!source) return null;
+    if (source.locale === targetLocale) return { record: source, created: false };
+    const groupId = source.translationGroupId ?? source.id;
+    const existing = await this.getCurrentByGroupAndLocale(groupId, targetLocale);
+    if (existing) return { record: existing, created: false };
+
+    const sourceRevision = await this.db
+      .prepare('SELECT title, schema_json FROM page_revisions WHERE id = ? LIMIT 1')
+      .bind(source.revisionId)
+      .first<{ title: string; schema_json: string }>();
+    if (!sourceRevision) return null;
+
+    const id = newId();
+    const revisionId = newId();
+    const now = isoNow();
+    if (!source.translationGroupId) {
+      await this.db
+        .prepare('UPDATE pages SET translation_group_id = ? WHERE id = ?')
+        .bind(groupId, source.id)
+        .run();
+    }
+    const conflict = await this.db
+      .prepare('SELECT id FROM pages WHERE locale = ? AND slug = ? LIMIT 1')
+      .bind(targetLocale, source.slug)
+      .first<{ id: string }>();
+    const slug = conflict
+      ? await allocateUniqueSlug(this.db, 'pages', source.slug, targetLocale)
+      : source.slug;
+
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO pages
+            (id, author_id, slug, status, current_revision_id, created_at, updated_at, locale, translation_group_id)
+           VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?)`,
+        )
+        .bind(id, actorId ?? source.authorId, slug, revisionId, now, now, targetLocale, groupId),
+      this.db
+        .prepare(
+          `INSERT INTO page_revisions (id, page_id, version, title, schema_json, status, created_by, created_at)
+           VALUES (?, ?, 1, ?, ?, 'draft', ?, ?)`,
+        )
+        .bind(revisionId, id, sourceRevision.title, sourceRevision.schema_json, actorId, now),
+    ]);
+    const record = await this.getCurrentById(id);
+    if (!record) return null;
+    return { record, created: true };
+  }
+
+  async getPublishedTranslationsForGroup(
+    translationGroupId: string,
+  ): Promise<Array<{ locale: Locale; slug: string; updatedAt: string }>> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.locale, p.slug, COALESCE(p.published_at, p.updated_at) AS updated_at
+         FROM pages p
+         WHERE p.translation_group_id = ?
+           AND p.status = 'published'
+           AND p.published_revision_id IS NOT NULL
+         ORDER BY p.locale`,
+      )
+      .bind(translationGroupId)
+      .all<{ locale: string; slug: string; updated_at: string }>();
+    const rows: Array<{ locale: Locale; slug: string; updatedAt: string }> = [];
+    for (const row of results ?? []) {
+      if (isLocale(row.locale)) {
+        rows.push({ locale: row.locale, slug: row.slug, updatedAt: row.updated_at });
+      }
+    }
+    return rows;
+  }
+
+  async getPublishedTranslationsForPage(
+    pageId: string,
+  ): Promise<Array<{ locale: Locale; slug: string; updatedAt: string }>> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.locale, p.slug, COALESCE(p.published_at, p.updated_at) AS updated_at
+         FROM pages p
+         WHERE COALESCE(p.translation_group_id, p.id) = (
+             SELECT COALESCE(translation_group_id, id) FROM pages WHERE id = ? LIMIT 1
+           )
+           AND p.status = 'published'
+           AND p.published_revision_id IS NOT NULL
+         ORDER BY p.locale`,
+      )
+      .bind(pageId)
+      .all<{ locale: string; slug: string; updated_at: string }>();
+    const rows: Array<{ locale: Locale; slug: string; updatedAt: string }> = [];
+    for (const row of results ?? []) {
+      if (isLocale(row.locale)) {
+        rows.push({ locale: row.locale, slug: row.slug, updatedAt: row.updated_at });
+      }
+    }
+    return rows;
+  }
+
+  /** Published page rows across all locales, used for the sitemap. */
+  async listPublishedTranslationRows(): Promise<
+    Array<{
+      translation_group_id: string;
+      locale: Locale;
+      slug: string;
+      updated_at: string;
+    }>
+  > {
+    const { results } = await this.db
+      .prepare(
+        `SELECT COALESCE(p.translation_group_id, p.id) AS translation_group_id, p.locale, p.slug,
+                COALESCE(p.published_at, p.updated_at) AS updated_at
+         FROM pages p
+         JOIN page_revisions r ON r.id = p.published_revision_id
+         WHERE p.status = 'published'
+           AND p.published_revision_id IS NOT NULL
+           AND p.slug != 'home-modules'
+         ORDER BY translation_group_id, p.locale`,
+      )
+      .all<{
+        translation_group_id: string;
+        locale: string;
+        slug: string;
+        updated_at: string;
+      }>();
+    const rows: Array<{
+      translation_group_id: string;
+      locale: Locale;
+      slug: string;
+      updated_at: string;
+    }> = [];
+    for (const row of results ?? []) {
+      if (isLocale(row.locale)) {
+        rows.push({
+          translation_group_id: row.translation_group_id,
+          locale: row.locale,
+          slug: row.slug,
+          updated_at: row.updated_at,
+        });
+      }
+    }
+    return rows;
+  }
+
+  async updateSlug(pageId: string, desiredSlug: string): Promise<PageRecordDb | null> {
+    const page = await this.getCurrentById(pageId);
+    if (!page) return null;
+    const requested = desiredSlug.trim();
+    if (!requested || requested === page.slug) return page;
+    const slug = await allocateUniqueSlug(this.db, 'pages', requested, page.locale);
+    await this.db
+      .prepare('UPDATE pages SET slug = ?, updated_at = ? WHERE id = ?')
+      .bind(slug, isoNow(), pageId)
+      .run();
+    return this.getCurrentById(pageId);
+  }
+
+  async delete(pageId: string): Promise<boolean> {
+    const result = await this.db.prepare('DELETE FROM pages WHERE id = ?').bind(pageId).run();
+    return Number(result.meta.changes ?? 0) > 0;
   }
 
   async getPublishedById(id: string): Promise<PageRecordDb | null> {
@@ -93,31 +337,127 @@ export class PageRepository {
     return row ? mapPage(row) : null;
   }
 
-  async getPublishedBySlug(slug: string): Promise<PageRecordDb | null> {
+  async getPublishedBySlug(
+    slug: string,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<PageRecordDb | null> {
     const row = await this.db
       .prepare(
         `SELECT ${PAGE_COLUMNS} ${PUBLISHED_JOIN}
-         WHERE p.slug = ? AND p.status = 'published' AND p.published_revision_id IS NOT NULL LIMIT 1`,
+         WHERE p.slug = ? AND p.locale = ? AND p.status = 'published' AND p.published_revision_id IS NOT NULL LIMIT 1`,
       )
-      .bind(slug)
+      .bind(slug, locale)
       .first<PageJoinRow>();
     return row ? mapPage(row) : null;
   }
 
-  async listAll(limit = 100): Promise<Array<{ id: string; title: string; slug: string; status: PageStatus; updatedAt: string }>> {
+  /**
+   * Published page lookup without a locale restriction, for public detail
+   * fallback. Prefers the requested locale, then the default locale, then the
+   * most recently updated published page; drafts never match.
+   */
+  async getPublishedBySlugAnyLocale(
+    slug: string,
+    preferredLocale: Locale = DEFAULT_LOCALE,
+  ): Promise<PageRecordDb | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT ${PAGE_COLUMNS} ${PUBLISHED_JOIN}
+         WHERE p.slug = ?
+           AND p.status = 'published'
+           AND p.published_revision_id IS NOT NULL
+         ORDER BY CASE WHEN p.locale = ? THEN 0 WHEN p.locale = ? THEN 1 ELSE 2 END,
+                  p.updated_at DESC, p.id DESC
+         LIMIT 1`,
+      )
+      .bind(slug, preferredLocale, DEFAULT_LOCALE)
+      .first<PageJoinRow>();
+    return row ? mapPage(row) : null;
+  }
+
+  /** Published translation lookup within one translation group. */
+  async getPublishedByGroupAndLocale(
+    translationGroupId: string,
+    locale: Locale,
+  ): Promise<PageRecordDb | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT ${PAGE_COLUMNS} ${PUBLISHED_JOIN}
+         WHERE COALESCE(p.translation_group_id, p.id) = ?
+           AND p.locale = ?
+           AND p.status = 'published'
+           AND p.published_revision_id IS NOT NULL
+         LIMIT 1`,
+      )
+      .bind(translationGroupId, locale)
+      .first<PageJoinRow>();
+    return row ? mapPage(row) : null;
+  }
+
+  async countByStatus(): Promise<{
+    total: number;
+    published: number;
+    draft: number;
+    unpublishedChanges: number;
+  }> {
+    const row = await this.db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS published,
+                COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS draft,
+                COALESCE(SUM(CASE WHEN status = 'published'
+                  AND (published_revision_id IS NULL OR published_revision_id != current_revision_id)
+                  THEN 1 ELSE 0 END), 0) AS unpublished_changes
+         FROM pages`,
+      )
+      .first<{
+        total: number;
+        published: number;
+        draft: number;
+        unpublished_changes: number;
+      }>();
+    return {
+      total: Number(row?.total ?? 0),
+      published: Number(row?.published ?? 0),
+      draft: Number(row?.draft ?? 0),
+      unpublishedChanges: Number(row?.unpublished_changes ?? 0),
+    };
+  }
+
+  async listAll(limit = 100): Promise<
+    Array<{
+      id: string;
+      title: string;
+      slug: string;
+      status: PageStatus;
+      locale: Locale;
+      translationGroupId: string | null;
+      updatedAt: string;
+    }>
+  > {
     const { results } = await this.db
       .prepare(
-        `SELECT p.id, r.title, p.slug, p.status, p.updated_at FROM pages p
+        `SELECT p.id, r.title, p.slug, p.status, p.locale, p.translation_group_id, p.updated_at FROM pages p
          JOIN page_revisions r ON r.id = p.current_revision_id
          ORDER BY p.updated_at DESC LIMIT ?`,
       )
       .bind(Math.min(Math.max(limit, 1), 200))
-      .all<{ id: string; title: string; slug: string; status: PageStatus; updated_at: string }>();
+      .all<{
+        id: string;
+        title: string;
+        slug: string;
+        status: PageStatus;
+        locale: string;
+        translation_group_id: string | null;
+        updated_at: string;
+      }>();
     return (results ?? []).map((row) => ({
       id: row.id,
       title: row.title,
       slug: row.slug,
       status: row.status,
+      locale: isLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
+      translationGroupId: row.translation_group_id ?? row.id,
       updatedAt: row.updated_at,
     }));
   }
@@ -126,23 +466,26 @@ export class PageRepository {
     authorId: string | null;
     title: string;
     slug?: string;
+    locale?: Locale;
     schema: PageSchemaDocument;
   }): Promise<PageRecordDb> {
     const id = newId();
     const revisionId = newId();
     const now = isoNow();
+    const locale = input.locale ?? DEFAULT_LOCALE;
     const slug = await allocateUniqueSlug(
       this.db,
       'pages',
       input.slug?.trim() ? input.slug : input.title,
+      locale,
     );
     await this.db.batch([
       this.db
         .prepare(
-          `INSERT INTO pages (id, author_id, slug, status, current_revision_id, created_at, updated_at)
-           VALUES (?, ?, ?, 'draft', ?, ?, ?)`,
+          `INSERT INTO pages (id, author_id, slug, status, current_revision_id, created_at, updated_at, locale, translation_group_id)
+           VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?)`,
         )
-        .bind(id, input.authorId, slug, revisionId, now, now),
+        .bind(id, input.authorId, slug, revisionId, now, now, locale, id),
       this.db
         .prepare(
           `INSERT INTO page_revisions (id, page_id, version, title, schema_json, status, created_by, created_at)

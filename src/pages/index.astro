@@ -6,16 +6,38 @@ import FeaturedArticle from '@/components/blog/FeaturedArticle.astro';
 import TagList from '@/components/blog/TagList.astro';
 import FadeIn from '@/components/motion/FadeIn.astro';
 import StaggerContainer from '@/components/motion/StaggerContainer.astro';
+import HomeModules from '@/components/home/HomeModules.astro';
 import PublicLayout from '@/layouts/PublicLayout.astro';
+import { getEnv } from '@/server/env';
+import { getHomeModules } from '@/server/blog/home-modules';
 import { getHomePageData } from '@/server/blog/service';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
+import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
 
-const { featured, latest, categories, tags } = await getHomePageData();
+const env = getEnv();
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const siteConfig = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
+const homeBackgroundStyle = siteConfig.homeBackgroundImage
+  ? `--home-bg-image:url(${JSON.stringify(siteConfig.homeBackgroundImage)})`
+  : undefined;
+const studioDraft =
+  Astro.url.searchParams.get('studio') === '1' && Astro.locals.auth?.user.role === 'admin';
+const [{ featured, latest, categories, tags }, homeModules] = await Promise.all([
+  getHomePageData(locale),
+  getHomeModules(env, { studioDraft, locale }),
+]);
 const topTags = tags.slice(0, 12);
 ---
 
 <PublicLayout canonicalPath="/">
-  <div class="page-shell home">
+  <div
+    class:list={['page-shell', 'home', { 'home--with-bg': Boolean(siteConfig.homeBackgroundImage) }]}
+    style={homeBackgroundStyle}
+  >
     <BlogProfile />
+    <HomeModules locale={locale} model={homeModules} studio={studioDraft} />
 
     {
       featured && (
@@ -28,10 +50,10 @@ const topTags = tags.slice(0, 12);
         >
           <FadeIn as="header" class="section-heading" order={0}>
             <h2 class="section-title" id="featured-heading">
-              Featured
+              {t('home.featured')}
             </h2>
-            <a class="section-link" href={`/posts/${featured.slug}`}>
-              阅读全文
+            <a class="section-link" href={localizePath(`/posts/${featured.slug}`, locale)}>
+              {t('home.readMore')}
               <span aria-hidden="true">→</span>
             </a>
           </FadeIn>
@@ -43,16 +65,16 @@ const topTags = tags.slice(0, 12);
     <StaggerContainer as="section" aria-labelledby="latest-heading" class="home-section" group="home-latest" stagger={65}>
       <FadeIn as="header" class="section-heading" order={0}>
         <h2 class="section-title" id="latest-heading">
-          Latest writing
+          {t('home.latest')}
         </h2>
-        <a class="section-link" href="/articles">
-          全部文章
+        <a class="section-link" href={localizePath('/articles', locale)}>
+          {t('home.allArticles')}
           <span aria-hidden="true">→</span>
         </a>
       </FadeIn>
       <ArticleList
-        emptyDescription="第一篇文章发布后，会出现在这里。"
-        emptyTitle="更多文章正在路上"
+        emptyDescription={t('home.emptyDescription')}
+        emptyTitle={t('home.emptyTitle')}
         headingLevel="h3"
         posts={latest}
       />
@@ -63,17 +85,17 @@ const topTags = tags.slice(0, 12);
         <StaggerContainer as="section" aria-labelledby="browse-heading" class="home-section" group="home-browse">
           <FadeIn as="header" class="section-heading" order={0}>
             <h2 class="section-title" id="browse-heading">
-              Browse
+              {t('home.browse')}
             </h2>
-            <span class="section-note">按主题与标签继续探索</span>
+            <span class="section-note">{t('home.browseNote')}</span>
           </FadeIn>
           <StaggerContainer as="div" class="taxonomy-grid" group="home-taxonomy" stagger={80}>
             <FadeIn order={0}>
-              <h3 class="taxonomy-subtitle">Categories</h3>
+              <h3 class="taxonomy-subtitle">{t('home.categories')}</h3>
               <CategoryList categories={categories.slice(0, 6)} />
             </FadeIn>
             <FadeIn order={1}>
-              <h3 class="taxonomy-subtitle">Tags</h3>
+              <h3 class="taxonomy-subtitle">{t('home.tags')}</h3>
               <TagList tags={topTags} />
             </FadeIn>
           </StaggerContainer>

@@ -32,7 +32,7 @@ export function emptyPiUsage(): Usage {
 
 /**
  * Builds the pi-ai model descriptor for an admin-configured OpenAI-compatible
- * endpoint. The actual HTTP call still goes through Lumia's ModelGateway.
+ * endpoint. The actual HTTP call still goes through Lumiaki's ModelGateway.
  */
 export function toPiModel(resolved: ResolvedModel): Model<Api> {
   const supportsReasoning = /reasoner|o1|o3|o4|thinking|r1|qwq/i.test(resolved.model.id);
@@ -149,7 +149,7 @@ function makeErrorAssistant(
 }
 
 /**
- * Adapter from Lumia's ModelGateway events to pi-ai's AssistantMessageEventStream.
+ * Adapter from Lumiaki's ModelGateway events to pi-ai's AssistantMessageEventStream.
  * This keeps pi-agent-core's internal event shapes inside the runtime and lets
  * the OpenAI-compatible protocol be implemented exactly once.
  */

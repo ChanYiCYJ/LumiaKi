@@ -33,10 +33,41 @@ html.motion-js body.is-leaving {
   animation: none !important;
 }
 
+/* Theme switch: a same-document View Transition reveals the new theme as a
+   circular clip growing from the toggle button. Scoped to the
+   `theme-transitioning` class so page transitions stay untouched. */
+html.theme-transitioning::view-transition-old(root),
+html.theme-transitioning::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+
+html.theme-transitioning::view-transition-old(root) {
+  z-index: 1;
+}
+
+html.theme-transitioning::view-transition-new(root) {
+  z-index: 2;
+  animation: lumia-theme-reveal var(--motion-duration-theme) var(--motion-ease-soft) both !important;
+}
+
+@keyframes lumia-theme-reveal {
+  from {
+    clip-path: circle(0px at var(--theme-reveal-x, 50%) var(--theme-reveal-y, 50%));
+  }
+  to {
+    clip-path: circle(
+      var(--theme-reveal-radius, 150vmax) at var(--theme-reveal-x, 50%) var(--theme-reveal-y, 50%)
+    );
+  }
+}
+
 /* Only applied to new documents after a ClientRouter navigation. Initial loads
-   skip this opacity wrapper so above-the-fold content paints immediately. */
+   skip this opacity wrapper so above-the-fold content paints immediately.
+   `backwards` avoids leaving a permanent translate3d layer (blurry, jittery
+   text while scrolling). */
 .motion-page[data-motion-enter] {
-  animation: lumia-page-enter var(--motion-duration-page-enter) var(--motion-ease-standard) both;
+  animation: lumia-page-enter var(--motion-duration-page-enter) var(--motion-ease-standard)
+    backwards;
 }
 
 @keyframes lumia-page-enter {
@@ -51,7 +82,7 @@ html.motion-js body.is-leaving {
 /* ── Intro (immediate) and reveal (IntersectionObserver) ─────────────────── */
 
 [data-motion-intro] {
-  animation: lumia-intro-rise var(--motion-duration-intro) var(--motion-ease-standard) both;
+  animation: lumia-intro-rise var(--motion-duration-intro) var(--motion-ease-standard) backwards;
   animation-delay: calc(
     var(--motion-delay, 0ms) + var(--motion-order, 0) * var(--motion-stagger, 60ms)
   );
@@ -85,7 +116,7 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
 /* Hero title layers. The word and dot enter separately after the eyebrow. */
 .motion-title-text {
   display: inline-block;
-  animation: lumia-title-rise var(--motion-duration-hero) var(--motion-ease-standard) both;
+  animation: lumia-title-rise var(--motion-duration-hero) var(--motion-ease-standard) backwards;
   animation-delay: var(--motion-delay, 60ms);
 }
 
@@ -102,26 +133,22 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
 
 /* ── Header: scroll-aware blur, logo feedback, active route indicator ────── */
 
-.site-header {
-  transition:
-    background-color var(--motion-duration-micro) var(--motion-ease-soft),
-    border-color var(--motion-duration-micro) var(--motion-ease-soft),
-    box-shadow var(--motion-duration-micro) var(--motion-ease-soft),
-    -webkit-backdrop-filter 0.32s ease,
-    backdrop-filter 0.32s ease;
-}
-
-.site-header[data-scrolled] {
-  background: color-mix(in oklab, var(--rc-bg) 82%, transparent);
-  border-bottom-color: color-mix(in oklab, var(--rc-border) 70%, transparent);
-  box-shadow: 0 12px 34px -26px color-mix(in oklab, var(--rc-text) 34%, transparent);
-  -webkit-backdrop-filter: saturate(1.35) blur(20px);
-  backdrop-filter: saturate(1.35) blur(20px);
-}
-
 .header-inner {
-  animation: lumia-intro-rise var(--motion-duration-intro) var(--motion-ease-standard) both;
+  animation: lumia-intro-rise var(--motion-duration-intro) var(--motion-ease-standard) backwards;
   animation-delay: 40ms;
+  /* Never transition the blur itself: interpolating backdrop-filter forces a
+     full-viewport repaint on every scroll-frame and makes text stutter. */
+  transition:
+    width 0.32s var(--motion-ease-standard),
+    background-color var(--motion-duration-micro) var(--motion-ease-soft),
+    border-color var(--motion-duration-micro) var(--motion-ease-soft);
+}
+
+.site-header[data-scrolled] .header-inner {
+  background: color-mix(in oklab, var(--rc-bg-elevated) 97%, transparent);
+  border-color: color-mix(in oklab, var(--rc-border) 70%, transparent);
+  -webkit-backdrop-filter: saturate(1.1) blur(8px);
+  backdrop-filter: saturate(1.1) blur(8px);
 }
 
 .site-brand .brand-mark {
@@ -165,6 +192,47 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
 
 .site-nav[data-indicator-ready] .site-nav-link[aria-current='page'] {
   background: transparent;
+}
+
+/* ── Theme toggle: stacked sun/moon swap ────────────────────────────────── */
+
+.theme-toggle-icon {
+  position: relative;
+  display: block;
+  width: 17px;
+  height: 17px;
+  transition: transform 0.36s var(--motion-ease-standard);
+}
+
+.theme-icon {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.45);
+  transition:
+    opacity 0.24s var(--motion-ease-soft),
+    transform 0.46s var(--motion-ease-standard);
+}
+
+html[data-theme-mode='light'] .theme-toggle .theme-icon-sun {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+html[data-theme-mode='dark'] .theme-toggle .theme-icon-moon {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+html[data-theme-mode='system'] .theme-toggle .theme-icon-system {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .theme-toggle:hover .theme-toggle-icon {
+    transform: rotate(-14deg);
+  }
 }
 
 .site-nav-list {
@@ -289,10 +357,7 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
 :where(
     button:not([disabled]):not(.search-scrim):not(.lightbox-scrim):not(.lightbox-nav),
     .admin-button,
-    .filter-submit,
     .search-page-submit,
-    .pagination-page,
-    .pagination-step,
     .site-brand
   ):active {
   scale: 0.97;
@@ -300,7 +365,6 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
 
 /* ── Inputs ──────────────────────────────────────────────────────────────── */
 
-.filter-control,
 .search-page-field input {
   transition:
     border-color var(--motion-duration-micro) var(--motion-ease-soft),
@@ -309,7 +373,6 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
     outline-color var(--motion-duration-micro) var(--motion-ease-soft);
 }
 
-.filter-control:focus-visible,
 .search-page-field input:focus-visible {
   border-color: color-mix(in oklab, var(--rc-text) 30%, var(--rc-border));
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--rc-accent) 10%, transparent);
@@ -323,7 +386,11 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
   transition: transform 0.14s linear;
 }
 
-.toc-link {
+.toc-link,
+.timeline-index-month,
+.timeline-index-year-link,
+.category-nav-link,
+.tag-nav-link {
   transition:
     color 0.22s var(--motion-ease-soft),
     border-color 0.22s var(--motion-ease-soft);
@@ -469,6 +536,176 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
   }
 }
 
+/* ── Tag semantic graph ─────────────────────────────────────────────────── */
+
+/* Edges draw in with a normalized path length; nodes pop in right behind them.
+   Delay order is capped in markup so large graphs never wait seconds to settle. */
+.tag-graph-edge {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: lumia-tag-edge-in 0.72s var(--motion-ease-standard) backwards;
+  animation-delay: calc(60ms + var(--edge-order, 0) * 18ms);
+  transition:
+    opacity 0.24s var(--motion-ease-soft),
+    stroke 0.24s var(--motion-ease-soft),
+    stroke-width 0.24s var(--motion-ease-soft);
+}
+
+@keyframes lumia-tag-edge-in {
+  from {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+}
+
+.tag-graph-node {
+  animation: lumia-tag-node-in var(--motion-duration-reveal) var(--motion-ease-standard) backwards;
+  animation-delay: calc(80ms + var(--node-order, 0) * 24ms);
+  transition:
+    opacity 0.24s var(--motion-ease-soft),
+    color 0.24s var(--motion-ease-soft);
+}
+
+@keyframes lumia-tag-node-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+.tag-graph-dot {
+  transition:
+    transform 0.28s var(--motion-ease-standard),
+    background-color 0.22s var(--motion-ease-soft),
+    border-color 0.22s var(--motion-ease-soft),
+    box-shadow 0.28s var(--motion-ease-soft);
+}
+
+.tag-graph-label {
+  transition:
+    opacity 0.22s var(--motion-ease-soft),
+    transform 0.22s var(--motion-ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tag-graph-node:hover .tag-graph-dot {
+    transform: scale(1.16);
+  }
+}
+
+.tag-graph-node:focus-visible {
+  outline: none;
+}
+
+.tag-graph-node:focus-visible .tag-graph-dot {
+  box-shadow:
+    0 0 0 2px var(--rc-bg),
+    0 0 0 4px var(--rc-accent);
+  transform: scale(1.12);
+}
+
+.tag-graph-node.is-dimmed {
+  opacity: 0.18;
+}
+
+.tag-graph-node.is-dimmed .tag-graph-label {
+  opacity: 0;
+}
+
+.tag-graph-node.is-neighbor {
+  color: var(--rc-text-secondary);
+}
+
+.tag-graph-node.is-neighbor .tag-graph-dot {
+  border-color: var(--rc-text-secondary);
+}
+
+.tag-graph-node.is-active {
+  color: var(--rc-text);
+}
+
+.tag-graph-node.is-active:not([aria-current='true']) .tag-graph-dot {
+  border-color: var(--rc-text);
+  box-shadow: 0 0 0 4px var(--rc-fill-tertiary);
+}
+
+.tag-graph-node[aria-current='true'] {
+  color: var(--rc-text);
+}
+
+.tag-graph-node[aria-current='true'] .tag-graph-dot {
+  border-color: var(--rc-accent);
+  background: var(--rc-accent);
+  box-shadow: 0 0 0 4px var(--rc-accent-light);
+}
+
+.tag-graph-edge.is-active {
+  stroke: var(--rc-accent);
+  stroke-width: calc(1.3px + var(--edge-weight, 0.5) * 1.2px);
+  opacity: 0.62;
+}
+
+.tag-graph-edge.is-dimmed {
+  opacity: 0.08;
+}
+
+.tag-detail-panel {
+  animation: lumia-tag-panel-in 0.34s var(--motion-ease-standard) backwards;
+}
+
+@keyframes lumia-tag-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+}
+
+/* ── Admin workspace ─────────────────────────────────────────────────────── */
+
+/* Icon lift on hover mirrors the public nav, without moving the label. */
+.admin-nav-link .admin-nav-icon {
+  transition:
+    transform 0.24s var(--motion-ease-standard),
+    color var(--motion-duration-micro) var(--motion-ease-soft);
+}
+
+.admin-nav-link:hover .admin-nav-icon {
+  transform: translate3d(0, -1px, 0);
+}
+
+.admin-nav-link[aria-current='page'] .admin-nav-icon {
+  transform: none;
+}
+
+/* Row actions fade in on hover/focus instead of appearing instantly. */
+.admin-row-actions .admin-row-action {
+  transition:
+    opacity var(--motion-duration-micro) var(--motion-ease-soft),
+    background-color var(--motion-duration-micro) var(--motion-ease-soft),
+    color var(--motion-duration-micro) var(--motion-ease-soft);
+}
+
+/* New admin documents fade in like public pages; layout never shifts.
+   `backwards` keeps the pre-paint state but releases the transform afterwards,
+   so long pages are not left on a promoted compositing layer while scrolling. */
+html.motion-js [data-page-transition] > * {
+  animation: lumia-admin-enter var(--motion-duration-page-enter) var(--motion-ease-standard)
+    backwards;
+}
+
+/* The tags backdrop is position: fixed; a retained transform here would make
+   this wrapper its containing block and unstick the graph from the viewport. */
+html.motion-js [data-page-transition] > .tags-page {
+  animation-name: lumia-page-enter;
+}
+
+@keyframes lumia-admin-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+}
+
 /* ── Delayed tooltip utility ─────────────────────────────────────────────── */
 
 [data-tooltip] {
@@ -520,9 +757,9 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
 /* ── Responsive and reduced-motion fallbacks ────────────────────────────── */
 
 @media (max-width: 760px) {
-  .site-header[data-scrolled] {
-    -webkit-backdrop-filter: saturate(1.25) blur(16px);
-    backdrop-filter: saturate(1.25) blur(16px);
+  .site-header[data-scrolled] .header-inner {
+    -webkit-backdrop-filter: saturate(1.1) blur(8px);
+    backdrop-filter: saturate(1.1) blur(8px);
   }
 }
 
@@ -553,7 +790,10 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
   .lightbox-layer,
   .lightbox-scrim,
   .lightbox-figure,
-  .search-skeleton-bar {
+  .search-skeleton-bar,
+  .tag-graph-edge,
+  .tag-graph-node,
+  .tag-detail-panel {
     animation: none !important;
   }
 
@@ -579,13 +819,55 @@ html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
   }
 
   .toc-link,
+  .timeline-index-month,
+  .timeline-index-year-link,
+  .category-nav-link,
+  .tag-nav-link,
+  .tag-graph-node,
+  .tag-graph-dot,
+  .tag-graph-label,
+  .tag-graph-edge,
   .site-header,
   .article-item,
   .featured-article,
   .article-item-cover img,
   .featured-cover img,
   .article-cover img,
-  .article-body .rich-content img {
+  .article-body .rich-content img,
+  .theme-toggle-icon,
+  .theme-icon {
     transition: none !important;
   }
+
+  .theme-toggle:hover .theme-toggle-icon {
+    transform: none !important;
+  }
+
+  .tag-graph-node:hover .tag-graph-dot,
+  .tag-graph-node:focus-visible .tag-graph-dot {
+    transform: none !important;
+  }
+
+  html.motion-js [data-page-transition] > * {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .admin-nav-link:hover .admin-nav-icon {
+    transform: none !important;
+  }
+}
+
+/* Brand image fallback when logoUrl is configured in Studio/Settings. */
+.brand-logo {
+  display: block;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.footer-brand .brand-logo {
+  width: 20px;
+  height: 20px;
 }

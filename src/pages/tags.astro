@@ -2,63 +2,160 @@
 import ArticleList from '@/components/blog/ArticleList.astro';
 import EmptyState from '@/components/blog/EmptyState.astro';
 import PageIntro from '@/components/blog/PageIntro.astro';
+import TagNav from '@/components/blog/TagNav.astro';
 import { Icon } from '@/components/ui/Icon';
 import PublicLayout from '@/layouts/PublicLayout.astro';
-import { getTagsWithPosts } from '@/server/blog/service';
+import { TAG_GRAPH_HEIGHT, TAG_GRAPH_WIDTH } from '@/lib/tags/graph';
+import { getTagGraph } from '@/server/blog/service';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
-const tags = await getTagsWithPosts();
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const requestedTag = (Astro.url.searchParams.get('tag') ?? '').trim().slice(0, 80);
+const { tags, nodes, edges, selectedSlug, truncated } = await getTagGraph(requestedTag || undefined, locale);
+const selectedTag = tags.find((tag) => tag.slug === selectedSlug) ?? tags[0] ?? null;
 ---
 
-<PublicLayout description="按标签浏览 Lumia Blog 的全部文章。" title="Tags">
-  <div class="page-shell">
-    <PageIntro
-      description="关键词是通向文章的另一种路径。选择一个标签，从它最近的几篇文章开始。"
-      eyebrow="Browse by keyword"
-      title="Tags"
-    />
+<PublicLayout canonicalPath="/tags" description={t('tags.metaDescription')} title={t('tags.title')}>
+  <div class="tags-page" data-tags-page>
+    <div class="page-shell tags-page-shell">
+      <PageIntro
+        description={t('tags.intro')}
+        eyebrow={t('tags.eyebrow')}
+        title={t('tags.title')}
+      />
+
+      {
+        tags.length > 0 && selectedTag ? (
+          <>
+            <details class="tags-mobile-index" data-motion-intro style="--motion-order: 4">
+              <summary>
+                <span>{t('tags.index')}</span>
+                <span class="toc-count">{t('tags.count', { n: tags.length })}</span>
+              </summary>
+              <TagNav activeSlug={selectedTag.slug} tags={tags} />
+            </details>
+
+            <div class="tags-layout">
+              <div class="tags-main">
+                <div class="tag-detail" aria-label={t('tags.panelAria')}>
+                  {tags.map((tag) => (
+                    <section
+                      aria-labelledby={`tag-panel-${tag.slug}`}
+                      class="tag-detail-panel"
+                      data-tag-panel={tag.slug}
+                      hidden={tag.slug !== selectedTag.slug}
+                    >
+                      <header class="taxonomy-section-head tag-detail-head">
+                        <div>
+                          <h2 class="taxonomy-title" id={`tag-panel-${tag.slug}`}>
+                            <span class="tag-title-hash">#</span>
+                            {tag.name}
+                            <span class="taxonomy-count">{t('tags.postsCount', { n: tag.postCount })}</span>
+                          </h2>
+                        </div>
+                        <a class="section-link" href={localizePath(`/articles?tag=${tag.slug}`, locale)}>
+                          {t('tags.allArticles')}
+                          <Icon name="arrow-right" size={13} />
+                        </a>
+                      </header>
+                      <ArticleList
+                        emptyTitle={t('tags.emptySection')}
+                        headingLevel="h3"
+                        posts={tag.posts}
+                        showSummary={false}
+                        variant="compact"
+                      />
+                    </section>
+                  ))}
+                </div>
+              </div>
+
+              <aside
+                aria-label={t('tags.navAria')}
+                class="tags-aside"
+                data-motion-intro
+                style="--motion-order: 4"
+              >
+                <div class="tags-index">
+                  <p class="toc-label">{t('tags.aside')}</p>
+                  <TagNav activeSlug={selectedTag.slug} tags={tags} />
+                </div>
+              </aside>
+            </div>
+          </>
+        ) : (
+          <EmptyState
+            description={t('tags.emptyDescription')}
+            title={t('tags.emptyTitle')}
+          />
+        )
+      }
+    </div>
 
     {
-      tags.length > 0 ? (
-        <div class="taxonomy-index">
-          {tags.map((tag, index) => (
-            <section aria-labelledby={`tag-${tag.slug}`} class="taxonomy-section tags-section">
-              <header
-                class="taxonomy-section-head"
-                data-motion-group="taxonomy-head"
-                data-motion-reveal
-                style={`--motion-order: ${Math.min(index, 8)}`}
-              >
-                <div>
-                  <h2 class="taxonomy-title" id={`tag-${tag.slug}`}>
-                    <a href={`/articles?tag=${tag.slug}`}>
-                      <span class="tag-title-hash">#</span>
-                      {tag.name}
-                    </a>
-                    <span class="taxonomy-count">{tag.postCount} 篇</span>
-                  </h2>
-                </div>
-                <a class="section-link" href={`/articles?tag=${tag.slug}`}>
-                  全部文章
-                  <Icon name="arrow-right" size={13} />
+      tags.length > 0 && selectedTag && (
+        <section aria-label={t('tags.graphAria')} class="tag-graph-layer">
+          <p class="sr-only">
+            {t('tags.graphDesc')}
+          </p>
+          {truncated && (
+            <p class="sr-only">
+              {t('tags.graphTruncated', { n: nodes.length })}
+            </p>
+          )}
+
+          <div class="tag-graph" data-selected-tag={selectedTag.slug} data-tag-graph>
+            <svg
+              aria-hidden="true"
+              class="tag-graph-edges"
+              focusable="false"
+              preserveAspectRatio="none"
+              viewBox={`0 0 ${TAG_GRAPH_WIDTH} ${TAG_GRAPH_HEIGHT}`}
+            >
+              {edges.map((edge) => (
+                <path
+                  class="tag-graph-edge"
+                  data-edge-source={edge.source}
+                  data-edge-target={edge.target}
+                  data-tag-edge
+                  d={edge.path}
+                  pathLength={1}
+                  style={`--edge-order:${Math.min(edge.order, 36)};--edge-weight:${edge.weightRatio}`}
+                />
+              ))}
+            </svg>
+
+            <div class="tag-graph-nodes">
+              {nodes.map((node) => (
+                <a
+                  aria-current={node.slug === selectedTag.slug ? 'true' : undefined}
+                  aria-label={t('tags.graphNodeAria', { name: node.name, posts: node.postCount })}
+                  class="tag-graph-node"
+                  data-tag-node={node.slug}
+                  href={localizePath(`/tags?tag=${encodeURIComponent(node.slug)}`, locale)}
+                  style={`--x:${node.x}%;--y:${node.y}%;--diameter:${node.diameter}px;--node-order:${Math.min(node.order, 24)}`}
+                >
+                  <span aria-hidden="true" class="tag-graph-dot" />
+                  <span class="tag-graph-label">
+                    <span class="tag-graph-name">
+                      <span aria-hidden="true" class="tag-graph-hash">#</span>
+                      {node.name}
+                    </span>
+                    <span class="tag-graph-count">{node.postCount}</span>
+                  </span>
                 </a>
-              </header>
-              <ArticleList
-                emptyTitle="这个标签下暂时没有文章"
-                headingLevel="h3"
-                posts={tag.posts}
-                showSummary={false}
-                variant="compact"
-              />
-            </section>
-          ))}
-        </div>
-      ) : (
-        <EmptyState
-          description="文章添加标签后，标签会出现在这里。"
-          icon="hash"
-          title="还没有标签"
-        />
+              ))}
+            </div>
+          </div>
+        </section>
       )
     }
   </div>
 </PublicLayout>
+
+<script>
+  import { initTagGraph } from '@/scripts/tag-graph';
+  initTagGraph();
+</script>

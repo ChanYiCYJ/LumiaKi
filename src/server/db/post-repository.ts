@@ -1,6 +1,7 @@
 import type { Db } from './repository';
 import { allocateUniqueSlug, isoNow, newId, parseJson, slugify, toJson } from './repository';
 import type { PostSummary } from '@/ai/types/tool';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@/i18n/config';
 
 export type PostStatus = 'draft' | 'published';
 
@@ -9,6 +10,8 @@ export interface PostRecord {
   authorId: string | null;
   slug: string;
   status: PostStatus;
+  locale: Locale;
+  translationGroupId: string | null;
   categoryId: string | null;
   currentRevisionId: string | null;
   publishedRevisionId: string | null;
@@ -45,10 +48,23 @@ export interface AdminPostSummary {
   title: string;
   slug: string;
   status: PostStatus;
+  locale: Locale;
+  translationGroupId: string | null;
   excerpt: string | null;
   updatedAt: string;
   publishedAt: string | null;
   category: { id: string; name: string; slug: string } | null;
+}
+
+export interface PostTranslationSummary {
+  id: string;
+  locale: Locale;
+  slug: string;
+  title: string;
+  status: PostStatus;
+  localeGroupId: string | null;
+  updatedAt: string;
+  hasUnpublishedChanges: boolean;
 }
 
 export interface AdminPostListResult {
@@ -64,6 +80,8 @@ interface PostJoinRow {
   author_id: string | null;
   slug: string;
   status: PostStatus;
+  locale: string;
+  translation_group_id: string | null;
   category_id: string | null;
   current_revision_id: string | null;
   published_revision_id: string | null;
@@ -99,6 +117,8 @@ interface AdminPostRow {
   title: string | null;
   slug: string;
   status: PostStatus;
+  locale: string;
+  translation_group_id: string | null;
   metadata_json: string | null;
   updated_at: string;
   published_at: string | null;
@@ -110,7 +130,7 @@ interface AdminPostRow {
 const CURRENT_JOIN = `FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id`;
 const PUBLISHED_JOIN = `FROM posts p JOIN post_revisions r ON r.id = p.published_revision_id`;
 const POST_COLUMNS = `
-  p.id, p.author_id, p.slug, p.status, p.category_id, p.current_revision_id, p.published_revision_id,
+  p.id, p.author_id, p.slug, p.status, p.locale, p.translation_group_id, p.category_id, p.current_revision_id, p.published_revision_id,
   p.created_at, p.updated_at, p.published_at,
   r.id AS revision_id, r.version, r.title, r.lexical_state_json, r.litexml, r.markdown,
   r.metadata_json, r.status AS revision_status`;
@@ -121,6 +141,8 @@ function mapPost(row: PostJoinRow): PostRecord {
     authorId: row.author_id,
     slug: row.slug,
     status: row.status,
+    locale: isLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
+    translationGroupId: row.translation_group_id ?? row.id,
     categoryId: row.category_id,
     currentRevisionId: row.current_revision_id,
     publishedRevisionId: row.published_revision_id,
@@ -199,15 +221,170 @@ export class PostRepository {
     return row ? mapPost(row) : null;
   }
 
-  async getPublishedBySlug(slug: string): Promise<PostRecord | null> {
+  async getPublishedBySlug(
+    slug: string,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<PostRecord | null> {
     const row = await this.db
       .prepare(
         `SELECT ${POST_COLUMNS} ${PUBLISHED_JOIN}
-         WHERE p.slug = ? AND p.status = 'published' AND p.published_revision_id IS NOT NULL LIMIT 1`,
+         WHERE p.slug = ? AND p.locale = ? AND p.status = 'published' AND p.published_revision_id IS NOT NULL LIMIT 1`,
       )
-      .bind(slug)
+      .bind(slug, locale)
       .first<PostJoinRow>();
     return row ? mapPost(row) : null;
+  }
+
+  async getCurrentByGroupAndLocale(
+    translationGroupId: string,
+    locale: Locale,
+  ): Promise<PostRecord | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT ${POST_COLUMNS} ${CURRENT_JOIN}
+         WHERE p.translation_group_id = ? AND p.locale = ? LIMIT 1`,
+      )
+      .bind(translationGroupId, locale)
+      .first<PostJoinRow>();
+    return row ? mapPost(row) : null;
+  }
+
+  async listGroupTranslations(translationGroupId: string): Promise<PostTranslationSummary[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.id, p.locale, p.slug, p.status, p.translation_group_id, p.updated_at,
+                r.title, r.status AS revision_status,
+                CASE WHEN p.status = 'published' AND p.published_revision_id IS NOT NULL
+                  AND p.published_revision_id != p.current_revision_id THEN 1 ELSE 0 END AS has_changes
+         FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id
+         WHERE p.translation_group_id = ?
+         ORDER BY p.locale, p.updated_at DESC`,
+      )
+      .bind(translationGroupId)
+      .all<{
+        id: string;
+        locale: string;
+        slug: string;
+        status: PostStatus;
+        translation_group_id: string | null;
+        updated_at: string;
+        title: string;
+        revision_status: string;
+        has_changes: number;
+      }>();
+    return (results ?? []).map((row) => ({
+      id: row.id,
+      locale: isLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
+      slug: row.slug,
+      title: row.title,
+      status: row.status,
+      localeGroupId: row.translation_group_id,
+      updatedAt: row.updated_at,
+      hasUnpublishedChanges: Number(row.has_changes) === 1,
+    }));
+  }
+
+  /**
+   * Creates a draft translation of an existing post for `targetLocale`. If a
+   * translation already exists in the same translation group and locale it is
+   * returned unchanged (`created: false`). The new row copies the current
+   * revision and taxonomy relations and stays a draft until published.
+   */
+  async createTranslation(
+    sourceId: string,
+    targetLocale: Locale,
+    actorId: string | null,
+  ): Promise<{ record: PostRecord; created: boolean } | null> {
+    const source = await this.getCurrentById(sourceId);
+    if (!source) return null;
+    if (source.locale === targetLocale) return { record: source, created: false };
+    const groupId = source.translationGroupId ?? source.id;
+    const existing = await this.getCurrentByGroupAndLocale(groupId, targetLocale);
+    if (existing) return { record: existing, created: false };
+
+    const sourceRevision = await this.db
+      .prepare(
+        `SELECT title, lexical_state_json, litexml, markdown, metadata_json
+         FROM post_revisions WHERE id = ? LIMIT 1`,
+      )
+      .bind(source.revisionId)
+      .first<{
+        title: string;
+        lexical_state_json: string;
+        litexml: string;
+        markdown: string;
+        metadata_json: string;
+      }>();
+    if (!sourceRevision) return null;
+
+    const id = newId();
+    const revisionId = newId();
+    const now = isoNow();
+    if (!source.translationGroupId) {
+      await this.db
+        .prepare('UPDATE posts SET translation_group_id = ? WHERE id = ?')
+        .bind(groupId, source.id)
+        .run();
+    }
+    const conflict = await this.db
+      .prepare('SELECT id FROM posts WHERE locale = ? AND slug = ? LIMIT 1')
+      .bind(targetLocale, source.slug)
+      .first<{ id: string }>();
+    const slug = conflict
+      ? await allocateUniqueSlug(this.db, 'posts', source.slug, targetLocale)
+      : source.slug;
+    const tagRows = await this.db
+      .prepare('SELECT tag_id FROM post_tags WHERE post_id = ?')
+      .bind(source.id)
+      .all<{ tag_id: string }>();
+
+    const statements = [
+      this.db
+        .prepare(
+          `INSERT INTO posts
+            (id, author_id, slug, status, category_id, current_revision_id, created_at, updated_at, locale, translation_group_id)
+           VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          id,
+          actorId ?? source.authorId,
+          slug,
+          source.categoryId,
+          revisionId,
+          now,
+          now,
+          targetLocale,
+          groupId,
+        ),
+      this.db
+        .prepare(
+          `INSERT INTO post_revisions
+            (id, post_id, version, title, lexical_state_json, litexml, markdown, metadata_json, status, created_by, created_at)
+           VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+        )
+        .bind(
+          revisionId,
+          id,
+          sourceRevision.title,
+          sourceRevision.lexical_state_json,
+          sourceRevision.litexml,
+          sourceRevision.markdown,
+          sourceRevision.metadata_json,
+          actorId,
+          now,
+        ),
+    ];
+    for (const tag of tagRows.results ?? []) {
+      statements.push(
+        this.db
+          .prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id, created_at) VALUES (?, ?, ?)')
+          .bind(id, tag.tag_id, now),
+      );
+    }
+    await this.db.batch(statements);
+    const record = await this.getCurrentById(id);
+    if (!record) return null;
+    return { record, created: true };
   }
 
   async listPublished(limit = 50): Promise<PostSummary[]> {
@@ -267,6 +444,7 @@ export class PostRepository {
     query?: string;
     status?: PostStatus;
     categorySlug?: string;
+    locale?: Locale;
     page?: number;
     pageSize?: number;
   }): Promise<AdminPostListResult> {
@@ -274,20 +452,34 @@ export class PostRepository {
     const pattern = query ? `%${query.replace(/[\\%_]/g, '\\$&')}%` : null;
     const status = input.status ?? null;
     const categorySlug = input.categorySlug?.trim() || null;
+    const locale = input.locale ?? null;
     const pageSize = Math.min(Math.max(input.pageSize ?? 20, 1), 100);
     const requestedPage = Math.max(input.page ?? 1, 1);
     const joins = `FROM posts p
       LEFT JOIN post_revisions r ON r.id = p.current_revision_id
-      LEFT JOIN categories c ON c.id = p.category_id`;
+      LEFT JOIN categories c ON c.id = p.category_id
+      LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = p.locale`;
     const where = `WHERE (? IS NULL OR p.status = ?)
       AND (? IS NULL OR c.slug = ?)
+      AND (? IS NULL OR p.locale = ?)
       AND (
         ? IS NULL
         OR r.title LIKE ? ESCAPE '\\'
         OR r.markdown LIKE ? ESCAPE '\\'
         OR r.litexml LIKE ? ESCAPE '\\'
       )`;
-    const bindings = [status, status, categorySlug, categorySlug, pattern, pattern, pattern, pattern] as const;
+    const bindings = [
+      status,
+      status,
+      categorySlug,
+      categorySlug,
+      locale,
+      locale,
+      pattern,
+      pattern,
+      pattern,
+      pattern,
+    ] as const;
 
     const countRow = await this.db
       .prepare(`SELECT COUNT(*) AS total ${joins} ${where}`)
@@ -299,8 +491,9 @@ export class PostRepository {
 
     const { results } = await this.db
       .prepare(
-        `SELECT p.id, r.title, p.slug, p.status, r.metadata_json, p.updated_at, p.published_at,
-                c.id AS category_id, c.name AS category_name, c.slug AS category_slug
+        `SELECT p.id, r.title, p.slug, p.status, p.locale, p.translation_group_id,
+                r.metadata_json, p.updated_at, p.published_at,
+                c.id AS category_id, COALESCE(NULLIF(ct.name, ''), c.name) AS category_name, c.slug AS category_slug
          ${joins} ${where}
          ORDER BY p.updated_at DESC, p.id DESC
          LIMIT ? OFFSET ?`,
@@ -310,11 +503,14 @@ export class PostRepository {
 
     const items: AdminPostSummary[] = (results ?? []).map((row) => {
       const metadata = parseJson<Record<string, unknown>>(row.metadata_json, {});
+      const rowLocale: Locale = isLocale(row.locale) ? row.locale : DEFAULT_LOCALE;
       return {
         id: row.id,
         title: row.title ?? '',
         slug: row.slug,
         status: row.status,
+        locale: rowLocale,
+        translationGroupId: row.translation_group_id ?? row.id,
         excerpt: typeof metadata.excerpt === 'string' ? metadata.excerpt : null,
         updatedAt: row.updated_at,
         publishedAt: row.published_at,
@@ -378,10 +574,24 @@ export class PostRepository {
     return existing.length;
   }
 
+  async updateSlug(postId: string, desiredSlug: string): Promise<PostRecord | null> {
+    const existing = await this.getCurrentById(postId);
+    if (!existing) return null;
+    const requested = desiredSlug.trim();
+    if (!requested || requested === existing.slug) return existing;
+    const slug = await allocateUniqueSlug(this.db, 'posts', requested, existing.locale);
+    await this.db
+      .prepare('UPDATE posts SET slug = ?, updated_at = ? WHERE id = ?')
+      .bind(slug, isoNow(), postId)
+      .run();
+    return this.getCurrentById(postId);
+  }
+
   async createDraft(input: {
     authorId: string | null;
     title: string;
     slug?: string;
+    locale?: Locale;
     lexicalState: unknown;
     litexml: string;
     markdown: string;
@@ -390,19 +600,21 @@ export class PostRepository {
     const id = newId();
     const revisionId = newId();
     const now = isoNow();
+    const locale = input.locale ?? DEFAULT_LOCALE;
     const slug = await allocateUniqueSlug(
       this.db,
       'posts',
       input.slug?.trim() ? input.slug : input.title,
+      locale,
     );
     await this.db.batch([
       this.db
         .prepare(
           `INSERT INTO posts
-            (id, author_id, slug, status, current_revision_id, created_at, updated_at)
-           VALUES (?, ?, ?, 'draft', ?, ?, ?)`,
+            (id, author_id, slug, status, current_revision_id, created_at, updated_at, locale, translation_group_id)
+           VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?)`,
         )
-        .bind(id, input.authorId, slug, revisionId, now, now),
+        .bind(id, input.authorId, slug, revisionId, now, now, locale, id),
       this.db
         .prepare(
           `INSERT INTO post_revisions
@@ -544,15 +756,20 @@ export class PostRepository {
   }> {
     const category = await this.db
       .prepare(
-        `SELECT c.id, c.name, c.slug FROM posts p
-         LEFT JOIN categories c ON c.id = p.category_id WHERE p.id = ?`,
+        `SELECT c.id, COALESCE(NULLIF(ct.name, ''), c.name) AS name, c.slug FROM posts p
+         LEFT JOIN categories c ON c.id = p.category_id
+         LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = p.locale
+         WHERE p.id = ?`,
       )
       .bind(postId)
       .first<{ id: string | null; name: string | null; slug: string | null }>();
     const { results } = await this.db
       .prepare(
-        `SELECT t.id, t.name, t.slug FROM post_tags pt
-         JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = ? ORDER BY t.name`,
+        `SELECT t.id, COALESCE(NULLIF(tt.name, ''), t.name) AS name, t.slug FROM post_tags pt
+         JOIN posts p ON p.id = pt.post_id
+         JOIN tags t ON t.id = pt.tag_id
+         LEFT JOIN tag_translations tt ON tt.tag_id = t.id AND tt.locale = p.locale
+         WHERE pt.post_id = ? ORDER BY name`,
       )
       .bind(postId)
       .all<{ id: string; name: string; slug: string }>();
@@ -575,22 +792,18 @@ export class PostRepository {
     input: { category?: string | null; tags?: string[] | null },
   ): Promise<void> {
     const now = isoNow();
+    const postRow = await this.db
+      .prepare('SELECT locale FROM posts WHERE id = ? LIMIT 1')
+      .bind(postId)
+      .first<{ locale: string }>();
+    const locale: Locale = postRow && isLocale(postRow.locale) ? postRow.locale : DEFAULT_LOCALE;
     if (input.category !== undefined) {
       if (input.category === null || input.category.trim() === '') {
         await this.db.prepare('UPDATE posts SET category_id = NULL WHERE id = ?').bind(postId).run();
       } else {
         const name = input.category.trim().slice(0, 80);
         const slug = slugify(name, 'category');
-        await this.db
-          .prepare(
-            'INSERT OR IGNORE INTO categories (id, name, slug, description, created_at) VALUES (?, ?, ?, NULL, ?)',
-          )
-          .bind(newId(), name, slug, now)
-          .run();
-        const category = await this.db
-          .prepare('SELECT id FROM categories WHERE slug = ? LIMIT 1')
-          .bind(slug)
-          .first<{ id: string }>();
+        const category = await this.findOrCreateCategory(name, slug, locale, now);
         if (category) {
           await this.db
             .prepare('UPDATE posts SET category_id = ? WHERE id = ?')
@@ -610,14 +823,7 @@ export class PostRepository {
       const tagIds: string[] = [];
       for (const name of tagNames) {
         const slug = slugify(name, 'tag');
-        await this.db
-          .prepare('INSERT OR IGNORE INTO tags (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
-          .bind(newId(), name, slug, now)
-          .run();
-        const tag = await this.db
-          .prepare('SELECT id FROM tags WHERE slug = ? LIMIT 1')
-          .bind(slug)
-          .first<{ id: string }>();
+        const tag = await this.findOrCreateTag(name, slug, locale, now);
         if (tag) tagIds.push(tag.id);
       }
       const statements = [this.db.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(postId)];
@@ -630,5 +836,81 @@ export class PostRepository {
       }
       await this.db.batch(statements);
     }
+  }
+
+  private async findOrCreateCategory(
+    name: string,
+    slug: string,
+    locale: Locale,
+    now: string,
+  ): Promise<{ id: string } | null> {
+    const existing = await this.db
+      .prepare(
+        `SELECT c.id FROM categories c
+         LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = ?
+         WHERE c.slug = ? OR lower(ct.name) = lower(?) LIMIT 1`,
+      )
+      .bind(locale, slug, name)
+      .first<{ id: string }>();
+    if (existing) return existing;
+    const id = newId();
+    await this.db
+      .prepare(
+        'INSERT OR IGNORE INTO categories (id, name, slug, description, created_at) VALUES (?, ?, ?, NULL, ?)',
+      )
+      .bind(id, name, slug, now)
+      .run();
+    const created = await this.db
+      .prepare('SELECT id FROM categories WHERE slug = ? LIMIT 1')
+      .bind(slug)
+      .first<{ id: string }>();
+    if (created && locale !== DEFAULT_LOCALE) {
+      await this.db
+        .prepare(
+          `INSERT INTO category_translations (category_id, locale, name, description, updated_at)
+           VALUES (?, ?, ?, NULL, ?)
+           ON CONFLICT(category_id, locale) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`,
+        )
+        .bind(created.id, locale, name, now)
+        .run();
+    }
+    return created;
+  }
+
+  private async findOrCreateTag(
+    name: string,
+    slug: string,
+    locale: Locale,
+    now: string,
+  ): Promise<{ id: string } | null> {
+    const existing = await this.db
+      .prepare(
+        `SELECT t.id FROM tags t
+         LEFT JOIN tag_translations tt ON tt.tag_id = t.id AND tt.locale = ?
+         WHERE t.slug = ? OR lower(tt.name) = lower(?) LIMIT 1`,
+      )
+      .bind(locale, slug, name)
+      .first<{ id: string }>();
+    if (existing) return existing;
+    const id = newId();
+    await this.db
+      .prepare('INSERT OR IGNORE INTO tags (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
+      .bind(id, name, slug, now)
+      .run();
+    const created = await this.db
+      .prepare('SELECT id FROM tags WHERE slug = ? LIMIT 1')
+      .bind(slug)
+      .first<{ id: string }>();
+    if (created && locale !== DEFAULT_LOCALE) {
+      await this.db
+        .prepare(
+          `INSERT INTO tag_translations (tag_id, locale, name, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(tag_id, locale) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`,
+        )
+        .bind(created.id, locale, name, now)
+        .run();
+    }
+    return created;
   }
 }

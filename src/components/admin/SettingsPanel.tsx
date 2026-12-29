@@ -1,9 +1,21 @@
 import { useId, useState } from 'react';
+import MediaField from '@/components/media/MediaField';
 import { ApiClientError, apiJson } from '@/lib/sse-client';
-import type { AdminSiteSettings } from '@/server/services/site-settings-service';
+import {
+  BACKGROUND_TINT_PRESETS,
+  DEFAULT_BACKGROUND_TINT,
+  FOCUS_ICON_OPTIONS,
+} from '@/config/site';
+import type {
+  AdminLocaleKey,
+  AdminLocaleSettings,
+  AdminSiteSettings,
+} from '@/server/services/site-settings-service';
+import { LOCALE_META } from '@/i18n/config';
+import { LOCALIZED_SITE_DEFAULTS } from '@/i18n/site-defaults';
 import { AdminIcon } from './AdminIcon';
 
-type SettingsSection = 'general' | 'appearance' | 'seo' | 'social' | 'writing' | 'gitalk' | 'advanced';
+type SettingsSection = 'general' | 'locales' | 'navigation' | 'writing' | 'gitalk';
 type SiteNameSource = 'database' | 'environment' | 'default';
 
 interface SettingsPanelProps {
@@ -14,23 +26,34 @@ interface SettingsPanelProps {
 }
 
 const sections: Array<{ id: SettingsSection; label: string }> = [
-  { id: 'general', label: 'General' },
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'seo', label: 'SEO' },
-  { id: 'social', label: 'Social' },
-  { id: 'writing', label: 'Writing' },
-  { id: 'gitalk', label: 'Gitalk' },
-  { id: 'advanced', label: 'Advanced' },
+  { id: 'general', label: '基本' },
+  { id: 'locales', label: '多语言' },
+  { id: 'navigation', label: '导航与社交' },
+  { id: 'writing', label: '写作与语言' },
+  { id: 'gitalk', label: '评论' },
 ];
 
 const editableKeys = [
   'siteName',
   'description',
+  'homeBio',
+  'tagline',
+  'footerNote',
+  'logoUrl',
+  'faviconUrl',
+  'authorAvatar',
+  'homeHeroImage',
+  'homeBackgroundImage',
+  'shareImage',
   'authorName',
   'language',
   'timezone',
   'defaultTheme',
+  'backgroundTint',
   'socialLinks',
+  'navigation',
+  'focus',
+  'localeSettings',
   'gitalk',
 ] as const;
 
@@ -48,14 +71,83 @@ const themes: Array<{ value: AdminSiteSettings['defaultTheme']; label: string }>
 
 function validationMessage(value: AdminSiteSettings): string | null {
   if (!value.siteName.trim()) return '请输入站点名称。';
+  if (!/^#[0-9a-f]{6}$/i.test(value.backgroundTint.trim())) {
+    return '背景渐变色必须是 6 位十六进制颜色，例如 #2563eb。';
+  }
   if (value.language.trim().length < 2) return '语言代码至少需要 2 个字符。';
   if (!value.timezone.trim()) return '请输入时区。';
+  for (const [key, label] of [
+    ['logoUrl', 'Logo 地址'],
+    ['faviconUrl', '网站图标地址'],
+    ['authorAvatar', '作者头像'],
+    ['homeHeroImage', '首页主视觉'],
+    ['homeBackgroundImage', '首页背景图'],
+    ['shareImage', '默认分享图'],
+  ] as const) {
+    const url = value[key].trim();
+    if (url && !url.startsWith('/') && !/^https?:\/\//i.test(url)) {
+      return `${label}只允许站内路径或 http(s) 地址。`;
+    }
+  }
   for (const [index, link] of value.socialLinks.entries()) {
     if (!link.label.trim() || !link.url.trim()) {
       return `第 ${index + 1} 条社交链接需要同时填写标签和 URL。`;
     }
-    if (!/^https?:\/\//i.test(link.url.trim())) {
-      return `第 ${index + 1} 条社交链接的 URL 需要以 http:// 或 https:// 开头。`;
+    if (
+      !link.url.trim().startsWith('/') &&
+      !link.url.trim().startsWith('#') &&
+      !/^https?:\/\//i.test(link.url.trim()) &&
+      !/^mailto:/i.test(link.url.trim())
+    ) {
+      return `第 ${index + 1} 条社交链接的 URL 需要以 /、#、http(s):// 或 mailto: 开头。`;
+    }
+  }
+  for (const [index, item] of value.navigation.entries()) {
+    if (!item.label.trim() || !item.href.trim()) {
+      return `第 ${index + 1} 个导航项需要同时填写标签和链接。`;
+    }
+    if (
+      !item.href.startsWith('/') &&
+      !item.href.startsWith('#') &&
+      !/^https?:\/\//i.test(item.href) &&
+      !/^mailto:/i.test(item.href)
+    ) {
+      return `第 ${index + 1} 个导航项的链接需要以 /、#、http(s):// 或 mailto: 开头。`;
+    }
+  }
+  for (const [index, item] of value.focus.entries()) {
+    if (!item.label.trim()) {
+      return `第 ${index + 1} 个写作主题需要填写文字。`;
+    }
+    const logo = item.iconUrl?.trim();
+    if (logo && !logo.startsWith('/') && !/^https?:\/\//i.test(logo)) {
+      return `第 ${index + 1} 个写作主题的 Logo 地址只允许站内路径或 http(s) 地址。`;
+    }
+  }
+  for (const locale of ['en', 'ja'] as const) {
+    const copy = value.localeSettings[locale];
+    const prefix = LOCALE_META[locale].label;
+    for (const [index, item] of copy.navigation.entries()) {
+      if (!item.label.trim() || !item.href.trim()) {
+        return `${prefix} 第 ${index + 1} 个导航项需要同时填写标签和链接。`;
+      }
+      if (
+        !item.href.startsWith('/') &&
+        !item.href.startsWith('#') &&
+        !/^https?:\/\//i.test(item.href) &&
+        !/^mailto:/i.test(item.href)
+      ) {
+        return `${prefix} 第 ${index + 1} 个导航项的链接需要以 /、#、http(s):// 或 mailto: 开头。`;
+      }
+    }
+    for (const [index, item] of copy.focus.entries()) {
+      if (!item.label.trim()) {
+        return `${prefix} 第 ${index + 1} 个写作主题需要填写文字。`;
+      }
+      const logo = item.iconUrl?.trim();
+      if (logo && !logo.startsWith('/') && !/^https?:\/\//i.test(logo)) {
+        return `${prefix} 第 ${index + 1} 个写作主题的 Logo 地址只允许站内路径或 http(s) 地址。`;
+      }
     }
   }
   const gitalk = value.gitalk;
@@ -74,9 +166,8 @@ function validationMessage(value: AdminSiteSettings): string | null {
 }
 
 /**
- * Settings are split into editable groups requested for the admin redesign.
- * Only real site_settings keys are editable; SEO/Advanced show derived
- * information instead of inventing fields that nothing consumes.
+ * Five concise settings sections backed only by real site_settings keys.
+ * SEO preview and deployment facts are derived; no unconsumed fields exist.
  */
 export default function SettingsPanel({
   initialSettings,
@@ -91,6 +182,7 @@ export default function SettingsPanel({
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [localeTab, setLocaleTab] = useState<AdminLocaleKey>('en');
   const uid = useId();
   const tabListId = `${uid}-tablist`;
 
@@ -99,12 +191,6 @@ export default function SettingsPanel({
   );
   const dirty = dirtyKeys.length > 0;
   const formError = canEdit ? validationMessage(draft) : null;
-  const isEditableSection =
-    active === 'general' ||
-    active === 'appearance' ||
-    active === 'social' ||
-    active === 'writing' ||
-    active === 'gitalk';
 
   function update<K extends keyof AdminSiteSettings>(key: K, value: AdminSiteSettings[K]): void {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -148,6 +234,156 @@ export default function SettingsPanel({
     }));
     setSaveError(null);
     setFlash(null);
+  }
+
+  function updateNavigation(index: number, field: 'label' | 'href', value: string): void {
+    setDraft((current) => ({
+      ...current,
+      navigation: current.navigation.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [field]: value } : item,
+      ),
+    }));
+    setSaveError(null);
+    setFlash(null);
+  }
+
+  function addNavigation(): void {
+    setDraft((current) => ({
+      ...current,
+      navigation: [...current.navigation, { label: '', href: '' }],
+    }));
+    setSaveError(null);
+    setFlash(null);
+  }
+
+  function removeNavigation(index: number): void {
+    setDraft((current) => ({
+      ...current,
+      navigation: current.navigation.filter((_, itemIndex) => itemIndex !== index),
+    }));
+    setSaveError(null);
+    setFlash(null);
+  }
+
+  function updateFocus(index: number, patch: Partial<AdminSiteSettings['focus'][number]>): void {
+    setDraft((current) => ({
+      ...current,
+      focus: current.focus.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, ...patch } : item,
+      ),
+    }));
+    setSaveError(null);
+    setFlash(null);
+  }
+
+  function addFocus(): void {
+    setDraft((current) => ({
+      ...current,
+      focus: [...current.focus, { label: '新主题' }],
+    }));
+    setSaveError(null);
+    setFlash(null);
+  }
+
+  function removeFocus(index: number): void {
+    setDraft((current) => ({
+      ...current,
+      focus: current.focus.filter((_, itemIndex) => itemIndex !== index),
+    }));
+    setSaveError(null);
+    setFlash(null);
+  }
+
+  function updateLocaleCopy(
+    locale: AdminLocaleKey,
+    updater: (current: AdminLocaleSettings) => AdminLocaleSettings,
+  ): void {
+    setDraft((current) => ({
+      ...current,
+      localeSettings: {
+        ...current.localeSettings,
+        [locale]: updater(current.localeSettings[locale]),
+      },
+    }));
+    setSaveError(null);
+    setFlash(null);
+  }
+
+  function updateLocaleText(
+    locale: AdminLocaleKey,
+    field: 'siteName' | 'description' | 'homeBio' | 'tagline' | 'footerNote',
+    value: string,
+  ): void {
+    updateLocaleCopy(locale, (copy) => ({ ...copy, [field]: value }));
+  }
+
+  function updateLocaleNavigation(
+    locale: AdminLocaleKey,
+    index: number,
+    field: 'label' | 'href',
+    value: string,
+  ): void {
+    updateLocaleCopy(locale, (copy) => ({
+      ...copy,
+      navigation: copy.navigation.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [field]: value } : item,
+      ),
+    }));
+  }
+
+  function addLocaleNavigation(locale: AdminLocaleKey): void {
+    updateLocaleCopy(locale, (copy) => ({
+      ...copy,
+      navigation: [...copy.navigation, { label: '', href: '' }],
+    }));
+  }
+
+  function removeLocaleNavigation(locale: AdminLocaleKey, index: number): void {
+    updateLocaleCopy(locale, (copy) => ({
+      ...copy,
+      navigation: copy.navigation.filter((_, itemIndex) => itemIndex !== index),
+    }));
+  }
+
+  function updateLocaleFocus(
+    locale: AdminLocaleKey,
+    index: number,
+    patch: Partial<AdminLocaleSettings['focus'][number]>,
+  ): void {
+    updateLocaleCopy(locale, (copy) => ({
+      ...copy,
+      focus: copy.focus.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, ...patch } : item,
+      ),
+    }));
+  }
+
+  function addLocaleFocus(locale: AdminLocaleKey): void {
+    updateLocaleCopy(locale, (copy) => ({
+      ...copy,
+      focus: [...copy.focus, { label: 'New topic' }],
+    }));
+  }
+
+  function removeLocaleFocus(locale: AdminLocaleKey, index: number): void {
+    updateLocaleCopy(locale, (copy) => ({
+      ...copy,
+      focus: copy.focus.filter((_, itemIndex) => itemIndex !== index),
+    }));
+  }
+
+  function useDefaultLocaleNavigation(locale: AdminLocaleKey): void {
+    updateLocaleCopy(locale, (copy) => ({
+      ...copy,
+      navigation: LOCALIZED_SITE_DEFAULTS[locale].navigation.map((item) => ({ ...item })),
+    }));
+  }
+
+  function useDefaultLocaleFocus(locale: AdminLocaleKey): void {
+    updateLocaleCopy(locale, (copy) => ({
+      ...copy,
+      focus: LOCALIZED_SITE_DEFAULTS[locale].focus.map((label) => ({ label })),
+    }));
   }
 
   async function save(): Promise<void> {
@@ -221,6 +457,8 @@ export default function SettingsPanel({
     }, 0);
   }
 
+  const localeDefaults = LOCALIZED_SITE_DEFAULTS[localeTab];
+  const localeCopy = draft.localeSettings[localeTab];
   const errorText = formError ?? saveError;
   const gitalkDraftComplete = Boolean(
     draft.gitalk.clientID.trim() &&
@@ -228,12 +466,23 @@ export default function SettingsPanel({
       draft.gitalk.owner.trim() &&
       (draft.gitalk.hasClientSecret || draft.gitalk.clientSecret.trim()),
   );
+  const saveState = busy ? 'saving' : dirty ? 'dirty' : flash ? 'saved' : 'idle';
+  const saveNote = busy
+    ? '正在保存…'
+    : dirty
+      ? `有 ${dirtyKeys.length} 项未保存`
+      : flash ?? '所有更改已保存';
 
   return (
     <div className="admin-settings-layout">
-      <nav aria-label="设置分组" className="admin-settings-nav">
-        <p className="admin-nav-label admin-settings-nav-label">Settings</p>
-        <div aria-label="设置分组" aria-orientation="vertical" className="admin-settings-tabs" id={tabListId} role="tablist">
+      <nav aria-label="设置分区" className="admin-settings-nav">
+        <div
+          aria-label="设置分区"
+          aria-orientation="vertical"
+          className="admin-settings-tabs"
+          id={tabListId}
+          role="tablist"
+        >
           {sections.map((section, index) => (
             <button
               aria-controls={`settings-panel-${section.id}`}
@@ -254,12 +503,6 @@ export default function SettingsPanel({
       </nav>
 
       <div className="admin-settings-panel">
-        {flash && (
-          <p aria-live="polite" className="admin-form-success admin-settings-flash" role="status">
-            {flash}
-          </p>
-        )}
-
         {active === 'general' && (
           <section
             aria-labelledby="settings-tab-general"
@@ -268,187 +511,829 @@ export default function SettingsPanel({
             role="tabpanel"
           >
             <div className="admin-settings-head">
-              <h2 className="admin-settings-title">General</h2>
-              <p className="admin-settings-description">站点名称与简介，用于站点身份与 AI 上下文。</p>
+              <h2 className="admin-settings-title">基本</h2>
             </div>
-            <div className="admin-settings-form">
-              <label className="admin-field">
-                <span className="admin-field-label">站点名称</span>
-                <input
-                  className="admin-input"
-                  disabled={!canEdit}
-                  maxLength={80}
-                  onChange={(event) => update('siteName', event.target.value)}
-                  required
-                  type="text"
-                  value={draft.siteName}
-                />
-                {siteNameSource !== 'database' && (
-                  <p className="admin-field-hint">
-                    当前使用{sourceLabels[siteNameSource]}；保存后会写入 D1。
-                  </p>
-                )}
-              </label>
-              <label className="admin-field">
-                <span className="admin-field-label">站点描述</span>
-                <textarea
-                  className="admin-input"
-                  disabled={!canEdit}
-                  maxLength={500}
-                  onChange={(event) => update('description', event.target.value)}
-                  placeholder="一句简短的站点介绍"
-                  value={draft.description}
-                />
-                <p className="admin-field-hint">也可以留空。</p>
-              </label>
+            <div className="admin-settings-stack">
+              <div className="admin-settings-group">
+                <h3 className="admin-settings-group-title">站点信息</h3>
+                <div className="admin-settings-form">
+                  <label className="admin-field">
+                    <span className="admin-field-label">站点名称</span>
+                    <input
+                      className="admin-input"
+                      disabled={!canEdit}
+                      maxLength={80}
+                      onChange={(event) => update('siteName', event.target.value)}
+                      required
+                      type="text"
+                      value={draft.siteName}
+                    />
+                    {siteNameSource !== 'database' && (
+                      <p className="admin-field-hint">
+                        当前使用{sourceLabels[siteNameSource]}；保存后会写入 D1。
+                      </p>
+                    )}
+                  </label>
+                  <label className="admin-field">
+                    <span className="admin-field-label">站点描述</span>
+                    <textarea
+                      className="admin-input"
+                      disabled={!canEdit}
+                      maxLength={500}
+                      onChange={(event) => update('description', event.target.value)}
+                      placeholder="一句简短的站点介绍"
+                      value={draft.description}
+                    />
+                  </label>
+                  <label className="admin-field">
+                    <span className="admin-field-label">首页简介</span>
+                    <textarea
+                      className="admin-input"
+                      disabled={!canEdit}
+                      maxLength={1_000}
+                      onChange={(event) => update('homeBio', event.target.value)}
+                      placeholder="首页 Hero 下方的介绍文字"
+                      rows={3}
+                      value={draft.homeBio}
+                    />
+                  </label>
+                  <div className="admin-form-row">
+                    <label className="admin-field">
+                      <span className="admin-field-label">首页标签语</span>
+                      <input
+                        className="admin-input"
+                        disabled={!canEdit}
+                        maxLength={200}
+                        onChange={(event) => update('tagline', event.target.value)}
+                        placeholder="Personal Blog & Knowledge Space"
+                        type="text"
+                        value={draft.tagline}
+                      />
+                    </label>
+                    <label className="admin-field">
+                      <span className="admin-field-label">页脚文案</span>
+                      <input
+                        className="admin-input"
+                        disabled={!canEdit}
+                        maxLength={500}
+                        onChange={(event) => update('footerNote', event.target.value)}
+                        placeholder="写作、代码与长期主义。"
+                        type="text"
+                        value={draft.footerNote}
+                      />
+                    </label>
+                  </div>
+                  <div className="admin-form-row">
+                    <div className="admin-field">
+                      <span className="admin-field-label">Logo 地址</span>
+                      <MediaField
+                        accept={['image']}
+                        ariaLabel="Logo 地址"
+                        canWrite={canEdit}
+                        csrfToken={csrfToken}
+                        disabled={!canEdit}
+                        hint="留空使用 Lumiaki 默认标记；可从媒体库选择或上传。"
+                        onChange={(value) => update('logoUrl', value)}
+                        placeholder="留空使用 Lumiaki 默认标记"
+                        pickerTitle="选择站点 Logo"
+                        value={draft.logoUrl}
+                      />
+                    </div>
+                    <div className="admin-field">
+                      <span className="admin-field-label">网站图标地址</span>
+                      <MediaField
+                        accept={['image']}
+                        ariaLabel="网站图标地址"
+                        canWrite={canEdit}
+                        csrfToken={csrfToken}
+                        disabled={!canEdit}
+                        hint="推荐 SVG/PNG 方形图标；可从媒体库选择或上传。"
+                        onChange={(value) => update('faviconUrl', value)}
+                        placeholder="/favicon.svg"
+                        pickerTitle="选择网站图标"
+                        value={draft.faviconUrl}
+                      />
+                    </div>
+                  </div>
+                  <div className="admin-form-row">
+                    <div className="admin-field">
+                      <span className="admin-field-label">作者头像</span>
+                      <MediaField
+                        accept={['image']}
+                        ariaLabel="作者头像"
+                        canWrite={canEdit}
+                        csrfToken={csrfToken}
+                        disabled={!canEdit}
+                        hint="显示在首页个人资料中；可从媒体库选择或上传。"
+                        onChange={(value) => update('authorAvatar', value)}
+                        placeholder="留空或从媒体库选择"
+                        pickerTitle="选择作者头像"
+                        value={draft.authorAvatar}
+                      />
+                    </div>
+                    <div className="admin-field">
+                      <span className="admin-field-label">首页主视觉</span>
+                      <MediaField
+                        accept={['image']}
+                        ariaLabel="首页主视觉"
+                        canWrite={canEdit}
+                        csrfToken={csrfToken}
+                        disabled={!canEdit}
+                        hint="首页个人资料右侧的封面图片；留空保持纯文字排版。"
+                        onChange={(value) => update('homeHeroImage', value)}
+                        placeholder="留空或从媒体库选择"
+                        pickerTitle="选择首页主视觉"
+                        value={draft.homeHeroImage}
+                      />
+                    </div>
+                  </div>
+                  <div className="admin-form-row">
+                    <div className="admin-field">
+                      <span className="admin-field-label">首页背景图</span>
+                      <MediaField
+                        accept={['image']}
+                        ariaLabel="首页背景图"
+                        canWrite={canEdit}
+                        csrfToken={csrfToken}
+                        disabled={!canEdit}
+                        hint="首页顶部的低透明度装饰背景；留空使用纯色背景。"
+                        onChange={(value) => update('homeBackgroundImage', value)}
+                        placeholder="留空或从媒体库选择"
+                        pickerTitle="选择首页背景图"
+                        value={draft.homeBackgroundImage}
+                      />
+                    </div>
+                    <div className="admin-field">
+                      <span className="admin-field-label">默认分享图</span>
+                      <MediaField
+                        accept={['image']}
+                        ariaLabel="默认分享图"
+                        canWrite={canEdit}
+                        csrfToken={csrfToken}
+                        disabled={!canEdit}
+                        hint="Open Graph / Twitter 默认分享图；文章或页面自身有图时优先使用自身图片。"
+                        onChange={(value) => update('shareImage', value)}
+                        placeholder="留空或从媒体库选择"
+                        pickerTitle="选择默认分享图"
+                        value={draft.shareImage}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">写作主题</h3>
+                </div>
+                <div className="admin-settings-form">
+                  {draft.focus.length === 0 ? (
+                    <p className="admin-field-hint">还没有写作主题。</p>
+                  ) : (
+                    <>
+                      <div aria-hidden="true" className="admin-focus-head">
+                        <span>主题文字</span>
+                        <span>内置图标</span>
+                        <span>Logo 图片地址（可选）</span>
+                        <span />
+                      </div>
+                      <div className="admin-social-list">
+                        {draft.focus.map((item, index) => (
+                          <div className="admin-focus-row" key={index}>
+                            <input
+                              aria-label={`第 ${index + 1} 个写作主题文字`}
+                              className="admin-input"
+                              disabled={!canEdit}
+                              maxLength={40}
+                              onChange={(event) => updateFocus(index, { label: event.target.value })}
+                              placeholder="AI Engineering"
+                              type="text"
+                              value={item.label}
+                            />
+                            <select
+                              aria-label={`第 ${index + 1} 个写作主题图标`}
+                              className="admin-input"
+                              disabled={!canEdit}
+                              onChange={(event) =>
+                                updateFocus(index, {
+                                  icon: (event.target.value || undefined) as AdminSiteSettings['focus'][number]['icon'],
+                                })
+                              }
+                              value={item.icon ?? ''}
+                            >
+                              <option value="">无内置图标</option>
+                              {FOCUS_ICON_OPTIONS.map((option) => (
+                                <option key={option.id} value={option.id}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                            <MediaField
+                              accept={['image']}
+                              ariaLabel={`第 ${index + 1} 个写作主题 Logo 地址`}
+                              canWrite={canEdit}
+                              csrfToken={csrfToken}
+                              disabled={!canEdit}
+                              onChange={(value) =>
+                                updateFocus(index, { iconUrl: value || undefined })
+                              }
+                              pickerTitle="选择主题 Logo"
+                              placeholder="Logo 图片地址（可选）"
+                              value={item.iconUrl ?? ''}
+                              variant="compact"
+                            />
+                            <button
+                              aria-label={`移除第 ${index + 1} 个写作主题`}
+                              className="admin-icon-btn"
+                              disabled={!canEdit}
+                              onClick={() => removeFocus(index)}
+                              title="移除"
+                              type="button"
+                            >
+                              <AdminIcon name="trash" size={15} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  <div>
+                    <button
+                      className="admin-btn admin-btn--sm"
+                      disabled={!canEdit || draft.focus.length >= 12}
+                      onClick={addFocus}
+                      type="button"
+                    >
+                      <AdminIcon name="plus" size={14} />
+                      添加主题
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">外观</h3>
+                </div>
+                <div className="admin-settings-form">
+                  <div className="admin-field">
+                    <span className="admin-field-label" id={`${uid}-theme-label`}>
+                      默认主题
+                    </span>
+                    <div
+                      aria-labelledby={`${uid}-theme-label`}
+                      className="admin-segmented"
+                      role="radiogroup"
+                    >
+                      {themes.map((theme) => (
+                        <button
+                          aria-checked={draft.defaultTheme === theme.value}
+                          className="admin-segmented-item"
+                          disabled={!canEdit}
+                          key={theme.value}
+                          onClick={() => update('defaultTheme', theme.value)}
+                          role="radio"
+                          type="button"
+                        >
+                          {theme.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="admin-field-hint">
+                      可选择跟随系统、浅色或深色；读取站点配置的界面会使用这个偏好。
+                    </p>
+                  </div>
+                  <div className="admin-field">
+                    <label className="admin-field-label" htmlFor={`${uid}-background-tint`}>
+                      背景渐变色
+                    </label>
+                    <div className="admin-bg-tint-control">
+                      <input
+                        aria-label="选择背景渐变色"
+                        className="admin-bg-tint-picker"
+                        disabled={!canEdit}
+                        onChange={(event) => update('backgroundTint', event.target.value)}
+                        type="color"
+                        value={
+                          /^#[0-9a-f]{6}$/i.test(draft.backgroundTint.trim())
+                            ? draft.backgroundTint.trim()
+                            : DEFAULT_BACKGROUND_TINT
+                        }
+                      />
+                      <input
+                        className="admin-input admin-bg-tint-hex"
+                        disabled={!canEdit}
+                        id={`${uid}-background-tint`}
+                        maxLength={7}
+                        onChange={(event) => update('backgroundTint', event.target.value)}
+                        placeholder={DEFAULT_BACKGROUND_TINT}
+                        spellCheck={false}
+                        value={draft.backgroundTint}
+                      />
+                      <button
+                        className="admin-btn admin-btn--sm"
+                        disabled={!canEdit || draft.backgroundTint === DEFAULT_BACKGROUND_TINT}
+                        onClick={() => update('backgroundTint', DEFAULT_BACKGROUND_TINT)}
+                        type="button"
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                    <div
+                      aria-label="背景渐变色预设"
+                      className="admin-bg-tint-presets"
+                      role="group"
+                    >
+                      {BACKGROUND_TINT_PRESETS.map((preset) => (
+                        <button
+                          aria-pressed={draft.backgroundTint.trim().toLowerCase() === preset.value}
+                          className="admin-bg-tint-swatch"
+                          disabled={!canEdit}
+                          key={preset.value}
+                          onClick={() => update('backgroundTint', preset.value)}
+                          title={`${preset.label} ${preset.value}`}
+                          type="button"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="admin-bg-tint-swatch-dot"
+                            style={{ backgroundColor: preset.value }}
+                          />
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="admin-field-hint">6 位十六进制颜色值。</p>
+                  </div>
+                </div>
+              </div>
             </div>
           </section>
         )}
 
-        {active === 'appearance' && (
+        {active === 'locales' && (
           <section
-            aria-labelledby="settings-tab-appearance"
+            aria-labelledby="settings-tab-locales"
             className="admin-settings-section"
-            id="settings-panel-appearance"
+            id="settings-panel-locales"
             role="tabpanel"
           >
             <div className="admin-settings-head">
-              <h2 className="admin-settings-title">Appearance</h2>
-              <p className="admin-settings-description">站点默认主题偏好。</p>
+              <h2 className="admin-settings-title">多语言</h2>
+              <p className="admin-settings-description">留空字段沿用内置译文。</p>
             </div>
-            <div className="admin-settings-form">
-              <div className="admin-field">
-                <span className="admin-field-label" id={`${uid}-theme-label`}>
-                  默认主题
-                </span>
-                <div
-                  aria-labelledby={`${uid}-theme-label`}
-                  className="admin-segmented"
-                  role="radiogroup"
-                >
-                  {themes.map((theme) => (
+            <div className="admin-settings-stack">
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">编辑语言</h3>
+                  <p className="admin-settings-group-description">
+                    切换要维护的语言；切换语言不会丢失未保存的修改。
+                  </p>
+                </div>
+                <div aria-label="设置语言" className="admin-segmented" role="radiogroup">
+                  {(['en', 'ja'] as const).map((locale) => (
                     <button
-                      aria-checked={draft.defaultTheme === theme.value}
+                      aria-checked={localeTab === locale}
                       className="admin-segmented-item"
                       disabled={!canEdit}
-                      key={theme.value}
-                      onClick={() => update('defaultTheme', theme.value)}
+                      key={locale}
+                      onClick={() => setLocaleTab(locale)}
                       role="radio"
                       type="button"
                     >
-                      {theme.label}
+                      {LOCALE_META[locale].label}
                     </button>
                   ))}
                 </div>
                 <p className="admin-field-hint">
-                  可选择跟随系统、浅色或深色；读取站点配置的界面会使用这个偏好。
+                  默认语言内容在「基本」与「导航与社交」中维护；切换公开站点语言会自动读取对应语言的设置。
                 </p>
               </div>
-            </div>
-          </section>
-        )}
 
-        {active === 'seo' && (
-          <section
-            aria-labelledby="settings-tab-seo"
-            className="admin-settings-section"
-            id="settings-panel-seo"
-            role="tabpanel"
-          >
-            <div className="admin-settings-head">
-              <h2 className="admin-settings-title">SEO</h2>
-              <p className="admin-settings-description">
-                站点级 SEO 目前由站点名称与描述构成，文章级信息来自编辑器。
-              </p>
-            </div>
-            <div className="admin-settings-preview-wrap">
-              <span className="admin-field-label">搜索外观预览</span>
-              <div className="admin-settings-preview">
-                <span className="admin-settings-preview-url">
-                  {saved.siteUrl || '未配置站点 URL'}
-                </span>
-                <span className="admin-settings-preview-title">
-                  {draft.siteName || '未命名站点'}
-                </span>
-                <span className="admin-settings-preview-description">
-                  {draft.description || '还没有站点描述'}
-                </span>
-              </div>
-            </div>
-            <p className="admin-field-hint admin-settings-note">
-              站点标题与描述在 General 中维护；文章标题、摘要和元数据在编辑器里维护。当前没有独立的 SEO 覆盖字段。
-            </p>
-          </section>
-        )}
-
-        {active === 'social' && (
-          <section
-            aria-labelledby="settings-tab-social"
-            className="admin-settings-section"
-            id="settings-panel-social"
-            role="tabpanel"
-          >
-            <div className="admin-settings-head">
-              <h2 className="admin-settings-title">Social</h2>
-              <p className="admin-settings-description">
-                站点身份中使用的社交链接，最多 12 条。
-              </p>
-            </div>
-            <div className="admin-settings-form">
-              {draft.socialLinks.length === 0 ? (
-                <p className="admin-field-hint">还没有社交链接。</p>
-              ) : (
-                <div className="admin-social-list">
-                  {draft.socialLinks.map((link, index) => (
-                    <div className="admin-social-row" key={index}>
-                      <input
-                        aria-label={`第 ${index + 1} 条社交链接的标签`}
-                        className="admin-input admin-social-label"
-                        disabled={!canEdit}
-                        maxLength={40}
-                        onChange={(event) => updateSocial(index, 'label', event.target.value)}
-                        placeholder="GitHub"
-                        type="text"
-                        value={link.label}
-                      />
-                      <input
-                        aria-label={`第 ${index + 1} 条社交链接的 URL`}
-                        className="admin-input admin-social-url"
-                        disabled={!canEdit}
-                        inputMode="url"
-                        maxLength={500}
-                        onChange={(event) => updateSocial(index, 'url', event.target.value)}
-                        placeholder="https://github.com/…"
-                        spellCheck={false}
-                        type="url"
-                        value={link.url}
-                      />
-                      <button
-                        aria-label={`移除第 ${index + 1} 条社交链接`}
-                        className="admin-icon-btn admin-social-remove"
-                        disabled={!canEdit}
-                        onClick={() => removeSocial(index)}
-                        title="移除"
-                        type="button"
-                      >
-                        <AdminIcon name="trash" size={15} />
-                      </button>
-                    </div>
-                  ))}
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">{LOCALE_META[localeTab].label} 文案</h3>
+                  <p className="admin-settings-group-description">
+                    用于该语言的页面标题、首页简介、页脚与 SEO/RSS。
+                  </p>
                 </div>
-              )}
-              <div>
-                <button
-                  className="admin-btn admin-btn--sm"
-                  disabled={!canEdit || draft.socialLinks.length >= 12}
-                  onClick={addSocial}
-                  type="button"
-                >
-                  <AdminIcon name="plus" size={14} />
-                  添加链接
-                </button>
+                <div className="admin-settings-form">
+                  <label className="admin-field">
+                    <span className="admin-field-label">站点名称</span>
+                    <input
+                      className="admin-input"
+                      disabled={!canEdit}
+                      maxLength={80}
+                      onChange={(event) => updateLocaleText(localeTab, 'siteName', event.target.value)}
+                      placeholder={`沿用默认（${draft.siteName || 'Lumiaki'}）`}
+                      type="text"
+                      value={localeCopy.siteName}
+                    />
+                  </label>
+                  <label className="admin-field">
+                    <span className="admin-field-label">站点描述</span>
+                    <textarea
+                      className="admin-input"
+                      disabled={!canEdit}
+                      maxLength={500}
+                      onChange={(event) => updateLocaleText(localeTab, 'description', event.target.value)}
+                      placeholder={localeDefaults.description}
+                      rows={2}
+                      value={localeCopy.description}
+                    />
+                  </label>
+                  <label className="admin-field">
+                    <span className="admin-field-label">首页简介</span>
+                    <textarea
+                      className="admin-input"
+                      disabled={!canEdit}
+                      maxLength={1_000}
+                      onChange={(event) => updateLocaleText(localeTab, 'homeBio', event.target.value)}
+                      placeholder={localeDefaults.bio}
+                      rows={3}
+                      value={localeCopy.homeBio}
+                    />
+                  </label>
+                  <div className="admin-form-row">
+                    <label className="admin-field">
+                      <span className="admin-field-label">首页标签语</span>
+                      <input
+                        className="admin-input"
+                        disabled={!canEdit}
+                        maxLength={200}
+                        onChange={(event) => updateLocaleText(localeTab, 'tagline', event.target.value)}
+                        placeholder={localeDefaults.tagline}
+                        type="text"
+                        value={localeCopy.tagline}
+                      />
+                    </label>
+                    <label className="admin-field">
+                      <span className="admin-field-label">页脚文案</span>
+                      <input
+                        className="admin-input"
+                        disabled={!canEdit}
+                        maxLength={500}
+                        onChange={(event) => updateLocaleText(localeTab, 'footerNote', event.target.value)}
+                        placeholder={localeDefaults.footerNote}
+                        type="text"
+                        value={localeCopy.footerNote}
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
-              <p className="admin-field-hint">URL 需要以 http:// 或 https:// 开头。</p>
+
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">{LOCALE_META[localeTab].label} 导航菜单</h3>
+                  <p className="admin-settings-group-description">
+                    内置默认：{localeDefaults.navigation.map((item) => item.label).join(' / ')}。未自定义时自动使用并本地化链接。
+                  </p>
+                </div>
+                <div className="admin-settings-form">
+                  {localeCopy.navigation.length === 0 ? (
+                    <>
+                      <p className="admin-field-hint">当前沿用内置导航，链接会自动添加对应语言前缀。</p>
+                      <div>
+                        <button
+                          className="admin-btn admin-btn--sm"
+                          disabled={!canEdit}
+                          onClick={() => useDefaultLocaleNavigation(localeTab)}
+                          type="button"
+                        >
+                          自定义导航
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div aria-hidden="true" className="admin-social-head">
+                        <span>名称</span>
+                        <span>链接</span>
+                        <span />
+                      </div>
+                      <div className="admin-social-list">
+                        {localeCopy.navigation.map((item, index) => (
+                          <div className="admin-social-row" key={index}>
+                            <input
+                              aria-label={`${LOCALE_META[localeTab].label} 第 ${index + 1} 个导航项标签`}
+                              className="admin-input admin-social-label"
+                              disabled={!canEdit}
+                              maxLength={40}
+                              onChange={(event) =>
+                                updateLocaleNavigation(localeTab, index, 'label', event.target.value)
+                              }
+                              placeholder="Home"
+                              type="text"
+                              value={item.label}
+                            />
+                            <input
+                              aria-label={`${LOCALE_META[localeTab].label} 第 ${index + 1} 个导航项链接`}
+                              className="admin-input admin-social-url"
+                              disabled={!canEdit}
+                              maxLength={500}
+                              onChange={(event) =>
+                                updateLocaleNavigation(localeTab, index, 'href', event.target.value)
+                              }
+                              placeholder="/about"
+                              spellCheck={false}
+                              type="text"
+                              value={item.href}
+                            />
+                            <button
+                              aria-label={`移除 ${LOCALE_META[localeTab].label} 第 ${index + 1} 个导航项`}
+                              className="admin-icon-btn admin-social-remove"
+                              disabled={!canEdit}
+                              onClick={() => removeLocaleNavigation(localeTab, index)}
+                              title="移除"
+                              type="button"
+                            >
+                              <AdminIcon name="trash" size={15} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="admin-form-row">
+                        <button
+                          className="admin-btn admin-btn--sm"
+                          disabled={!canEdit || localeCopy.navigation.length >= 20}
+                          onClick={() => addLocaleNavigation(localeTab)}
+                          type="button"
+                        >
+                          <AdminIcon name="plus" size={14} />
+                          添加导航项
+                        </button>
+                        <button
+                          className="admin-btn admin-btn--sm admin-btn--ghost"
+                          disabled={!canEdit}
+                          onClick={() =>
+                            updateLocaleCopy(localeTab, (copy) => ({ ...copy, navigation: [] }))
+                          }
+                          type="button"
+                        >
+                          恢复内置导航
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  <p className="admin-field-hint">链接可填 / 站内路径、# 锚点、http(s):// 或 mailto:。</p>
+                </div>
+              </div>
+
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">{LOCALE_META[localeTab].label} 写作主题</h3>
+                  <p className="admin-settings-group-description">
+                    内置默认：{localeDefaults.focus.join(' / ')}。未自定义时沿用内置主题。
+                  </p>
+                </div>
+                <div className="admin-settings-form">
+                  {localeCopy.focus.length === 0 ? (
+                    <>
+                      <p className="admin-field-hint">当前沿用内置写作主题。</p>
+                      <div>
+                        <button
+                          className="admin-btn admin-btn--sm"
+                          disabled={!canEdit}
+                          onClick={() => useDefaultLocaleFocus(localeTab)}
+                          type="button"
+                        >
+                          自定义主题
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div aria-hidden="true" className="admin-social-head">
+                        <span>主题文字</span>
+                        <span>Logo 图片地址（可选）</span>
+                        <span />
+                      </div>
+                      <div className="admin-social-list">
+                        {localeCopy.focus.map((item, index) => (
+                          <div className="admin-social-row" key={index}>
+                            <input
+                              aria-label={`${LOCALE_META[localeTab].label} 第 ${index + 1} 个写作主题文字`}
+                              className="admin-input admin-social-label"
+                              disabled={!canEdit}
+                              maxLength={40}
+                              onChange={(event) =>
+                                updateLocaleFocus(localeTab, index, { label: event.target.value })
+                              }
+                              placeholder="AI Engineering"
+                              type="text"
+                              value={item.label}
+                            />
+                            <MediaField
+                              accept={['image']}
+                              ariaLabel={`${LOCALE_META[localeTab].label} 第 ${index + 1} 个写作主题 Logo 地址`}
+                              canWrite={canEdit}
+                              csrfToken={csrfToken}
+                              disabled={!canEdit}
+                              onChange={(value) =>
+                                updateLocaleFocus(localeTab, index, {
+                                  iconUrl: value || undefined,
+                                })
+                              }
+                              pickerTitle="选择主题 Logo"
+                              placeholder="Logo 图片地址（可选）"
+                              value={item.iconUrl ?? ''}
+                              variant="compact"
+                            />
+                            <button
+                              aria-label={`移除 ${LOCALE_META[localeTab].label} 第 ${index + 1} 个写作主题`}
+                              className="admin-icon-btn admin-social-remove"
+                              disabled={!canEdit}
+                              onClick={() => removeLocaleFocus(localeTab, index)}
+                              title="移除"
+                              type="button"
+                            >
+                              <AdminIcon name="trash" size={15} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="admin-form-row">
+                        <button
+                          className="admin-btn admin-btn--sm"
+                          disabled={!canEdit || localeCopy.focus.length >= 12}
+                          onClick={() => addLocaleFocus(localeTab)}
+                          type="button"
+                        >
+                          <AdminIcon name="plus" size={14} />
+                          添加主题
+                        </button>
+                        <button
+                          className="admin-btn admin-btn--sm admin-btn--ghost"
+                          disabled={!canEdit}
+                          onClick={() => updateLocaleCopy(localeTab, (copy) => ({ ...copy, focus: [] }))}
+                          type="button"
+                        >
+                          恢复内置主题
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  <p className="admin-field-hint">图标可在 Studio 中选择；Logo 优先于内置图标。</p>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {active === 'navigation' && (
+          <section
+            aria-labelledby="settings-tab-navigation"
+            className="admin-settings-section"
+            id="settings-panel-navigation"
+            role="tabpanel"
+          >
+            <div className="admin-settings-head">
+              <h2 className="admin-settings-title">导航与社交</h2>
+            </div>
+            <div className="admin-settings-stack">
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">顶部导航</h3>
+                  <p className="admin-settings-group-description">公开前台顶部导航与移动端菜单，最多 20 项。</p>
+                </div>
+                <div className="admin-settings-form">
+                  {draft.navigation.length === 0 ? (
+                    <p className="admin-field-hint">还没有导航项。</p>
+                  ) : (
+                    <>
+                      <div aria-hidden="true" className="admin-social-head">
+                        <span>名称</span>
+                        <span>链接</span>
+                        <span />
+                      </div>
+                      <div className="admin-social-list">
+                        {draft.navigation.map((item, index) => (
+                          <div className="admin-social-row" key={index}>
+                            <input
+                              aria-label={`第 ${index + 1} 个导航项标签`}
+                              className="admin-input admin-social-label"
+                              disabled={!canEdit}
+                              maxLength={40}
+                              onChange={(event) => updateNavigation(index, 'label', event.target.value)}
+                              placeholder="Home"
+                              type="text"
+                              value={item.label}
+                            />
+                            <input
+                              aria-label={`第 ${index + 1} 个导航项链接`}
+                              className="admin-input admin-social-url"
+                              disabled={!canEdit}
+                              maxLength={500}
+                              onChange={(event) => updateNavigation(index, 'href', event.target.value)}
+                              placeholder="/about"
+                              spellCheck={false}
+                              type="text"
+                              value={item.href}
+                            />
+                            <button
+                              aria-label={`移除第 ${index + 1} 个导航项`}
+                              className="admin-icon-btn admin-social-remove"
+                              disabled={!canEdit}
+                              onClick={() => removeNavigation(index)}
+                              title="移除"
+                              type="button"
+                            >
+                              <AdminIcon name="trash" size={15} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  <div>
+                    <button
+                      className="admin-btn admin-btn--sm"
+                      disabled={!canEdit || draft.navigation.length >= 20}
+                      onClick={addNavigation}
+                      type="button"
+                    >
+                      <AdminIcon name="plus" size={14} />
+                      添加导航项
+                    </button>
+                  </div>
+                  <p className="admin-field-hint">
+                    链接可填 / 站内路径、# 锚点、http(s):// 或 mailto:；Studio 中点击导航栏会编辑同一组数据。
+                  </p>
+                </div>
+              </div>
+
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">社交链接</h3>
+                  <p className="admin-settings-group-description">用于站点身份与页脚展示，最多 24 条。</p>
+                </div>
+                <div className="admin-settings-form">
+                  {draft.socialLinks.length === 0 ? (
+                    <p className="admin-field-hint">还没有社交链接。</p>
+                  ) : (
+                    <>
+                      <div aria-hidden="true" className="admin-social-head">
+                        <span>名称</span>
+                        <span>链接</span>
+                        <span />
+                      </div>
+                      <div className="admin-social-list">
+                        {draft.socialLinks.map((link, index) => (
+                          <div className="admin-social-row" key={index}>
+                            <input
+                              aria-label={`第 ${index + 1} 条社交链接的标签`}
+                              className="admin-input admin-social-label"
+                              disabled={!canEdit}
+                              maxLength={40}
+                              onChange={(event) => updateSocial(index, 'label', event.target.value)}
+                              placeholder="GitHub"
+                              type="text"
+                              value={link.label}
+                            />
+                            <input
+                              aria-label={`第 ${index + 1} 条社交链接的 URL`}
+                              className="admin-input admin-social-url"
+                              disabled={!canEdit}
+                              inputMode="url"
+                              maxLength={500}
+                              onChange={(event) => updateSocial(index, 'url', event.target.value)}
+                              placeholder="https://github.com/…"
+                              spellCheck={false}
+                              type="url"
+                              value={link.url}
+                            />
+                            <button
+                              aria-label={`移除第 ${index + 1} 条社交链接`}
+                              className="admin-icon-btn admin-social-remove"
+                              disabled={!canEdit}
+                              onClick={() => removeSocial(index)}
+                              title="移除"
+                              type="button"
+                            >
+                              <AdminIcon name="trash" size={15} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  <div>
+                    <button
+                      className="admin-btn admin-btn--sm"
+                      disabled={!canEdit || draft.socialLinks.length >= 24}
+                      onClick={addSocial}
+                      type="button"
+                    >
+                      <AdminIcon name="plus" size={14} />
+                      添加链接
+                    </button>
+                  </div>
+                  <p className="admin-field-hint">
+                    URL 可以是站内路径（如 /rss.xml）、# 锚点、http(s):// 或 mailto:。
+                  </p>
+                </div>
+              </div>
             </div>
           </section>
         )}
@@ -461,8 +1346,7 @@ export default function SettingsPanel({
             role="tabpanel"
           >
             <div className="admin-settings-head">
-              <h2 className="admin-settings-title">Writing</h2>
-              <p className="admin-settings-description">作者身份、语言与时区，用于站点身份与写作上下文。</p>
+              <h2 className="admin-settings-title">写作与语言</h2>
             </div>
             <div className="admin-settings-form">
               <label className="admin-field">
@@ -523,170 +1407,181 @@ export default function SettingsPanel({
             role="tabpanel"
           >
             <div className="admin-settings-head">
-              <h2 className="admin-settings-title">Gitalk</h2>
-              <p className="admin-settings-description">
-                文章详情页底部的 GitHub Issues 评论区。未配置或未启用时，公开页面不会显示评论区。
-              </p>
+              <h2 className="admin-settings-title">评论</h2>
+              <p className="admin-settings-description">文章详情页底部的 GitHub Issues 评论区。</p>
             </div>
-            <div className="admin-settings-form">
-              <label className="admin-checkbox-label">
-                <input
-                  checked={draft.gitalk.enabled}
-                  className="admin-checkbox"
-                  disabled={!canEdit}
-                  onChange={(event) => updateGitalk('enabled', event.target.checked)}
-                  type="checkbox"
-                />
-                启用 Gitalk 评论
-              </label>
-              <p className="admin-field-hint">
-                需要一个公开且启用 Issues 的 GitHub 仓库，以及一个专用 GitHub OAuth App。
-                回调 URL 填写本站点根地址（例如 https://你的域名/）。
-              </p>
+            <div className="admin-settings-stack">
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">启用与仓库</h3>
+                  <p className="admin-settings-group-description">
+                    需要一个公开且启用 Issues 的 GitHub 仓库，以及一个专用 GitHub OAuth App。回调 URL
+                    填写本站点根地址（例如 https://你的域名/）。
+                  </p>
+                </div>
+                <div className="admin-settings-form">
+                  <label className="admin-checkbox-label">
+                    <input
+                      checked={draft.gitalk.enabled}
+                      className="admin-checkbox"
+                      disabled={!canEdit}
+                      onChange={(event) => updateGitalk('enabled', event.target.checked)}
+                      type="checkbox"
+                    />
+                    启用 Gitalk 评论
+                  </label>
 
-              <div className="admin-form-row">
-                <label className="admin-field">
-                  <span className="admin-field-label">Client ID</span>
-                  <input
-                    autoComplete="off"
-                    className="admin-input"
-                    disabled={!canEdit}
-                    maxLength={200}
-                    onChange={(event) => updateGitalk('clientID', event.target.value)}
-                    placeholder="GitHub OAuth App Client ID"
-                    spellCheck={false}
-                    type="text"
-                    value={draft.gitalk.clientID}
-                  />
-                </label>
-                <label className="admin-field">
-                  <span className="admin-field-label">Client Secret</span>
-                  <input
-                    autoComplete="new-password"
-                    className="admin-input"
-                    disabled={!canEdit}
-                    maxLength={500}
-                    onChange={(event) => updateGitalk('clientSecret', event.target.value)}
-                    placeholder={
-                      draft.gitalk.hasClientSecret
-                        ? '已配置，留空保持不变'
-                        : 'GitHub OAuth App Client Secret'
-                    }
-                    spellCheck={false}
-                    type="password"
-                    value={draft.gitalk.clientSecret}
-                  />
-                </label>
+                  <div className="admin-form-row">
+                    <label className="admin-field">
+                      <span className="admin-field-label">Client ID</span>
+                      <input
+                        autoComplete="off"
+                        className="admin-input"
+                        disabled={!canEdit}
+                        maxLength={200}
+                        onChange={(event) => updateGitalk('clientID', event.target.value)}
+                        placeholder="GitHub OAuth App Client ID"
+                        spellCheck={false}
+                        type="text"
+                        value={draft.gitalk.clientID}
+                      />
+                    </label>
+                    <label className="admin-field">
+                      <span className="admin-field-label">Client Secret</span>
+                      <input
+                        autoComplete="new-password"
+                        className="admin-input"
+                        disabled={!canEdit}
+                        maxLength={500}
+                        onChange={(event) => updateGitalk('clientSecret', event.target.value)}
+                        placeholder={
+                          draft.gitalk.hasClientSecret
+                            ? '已配置，留空保持不变'
+                            : 'GitHub OAuth App Client Secret'
+                        }
+                        spellCheck={false}
+                        type="password"
+                        value={draft.gitalk.clientSecret}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="admin-form-row">
+                    <label className="admin-field">
+                      <span className="admin-field-label">仓库 Owner</span>
+                      <input
+                        autoComplete="off"
+                        className="admin-input"
+                        disabled={!canEdit}
+                        maxLength={100}
+                        onChange={(event) => updateGitalk('owner', event.target.value)}
+                        placeholder="例如 ChanYiCYJ"
+                        spellCheck={false}
+                        type="text"
+                        value={draft.gitalk.owner}
+                      />
+                    </label>
+                    <label className="admin-field">
+                      <span className="admin-field-label">仓库名称</span>
+                      <input
+                        autoComplete="off"
+                        className="admin-input"
+                        disabled={!canEdit}
+                        maxLength={100}
+                        onChange={(event) => updateGitalk('repo', event.target.value)}
+                        placeholder="例如 lumia-comments"
+                        spellCheck={false}
+                        type="text"
+                        value={draft.gitalk.repo}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="admin-field">
+                    <span className="admin-field-label">管理员 GitHub 用户名</span>
+                    <input
+                      autoComplete="off"
+                      className="admin-input"
+                      disabled={!canEdit}
+                      maxLength={1_000}
+                      onChange={(event) => updateGitalk('admin', event.target.value)}
+                      placeholder="逗号分隔；留空时使用仓库 Owner"
+                      spellCheck={false}
+                      type="text"
+                      value={draft.gitalk.admin}
+                    />
+                    <p className="admin-field-hint">只有这些用户可以自动初始化评论 Issue。</p>
+                  </label>
+                </div>
               </div>
 
-              <div className="admin-form-row">
-                <label className="admin-field">
-                  <span className="admin-field-label">仓库 Owner</span>
-                  <input
-                    autoComplete="off"
-                    className="admin-input"
-                    disabled={!canEdit}
-                    maxLength={100}
-                    onChange={(event) => updateGitalk('owner', event.target.value)}
-                    placeholder="例如 ChanYiCYJ"
-                    spellCheck={false}
-                    type="text"
-                    value={draft.gitalk.owner}
-                  />
-                </label>
-                <label className="admin-field">
-                  <span className="admin-field-label">仓库名称</span>
-                  <input
-                    autoComplete="off"
-                    className="admin-input"
-                    disabled={!canEdit}
-                    maxLength={100}
-                    onChange={(event) => updateGitalk('repo', event.target.value)}
-                    placeholder="例如 lumia-comments"
-                    spellCheck={false}
-                    type="text"
-                    value={draft.gitalk.repo}
-                  />
-                </label>
+              <div className="admin-settings-group">
+                <div className="admin-settings-group-head">
+                  <h3 className="admin-settings-group-title">展示与代理</h3>
+                  <p className="admin-settings-group-description">Issue 标签、界面语言与 OAuth Token 代理地址。</p>
+                </div>
+                <div className="admin-settings-form">
+                  <div className="admin-form-row">
+                    <label className="admin-field">
+                      <span className="admin-field-label">Issue 标签</span>
+                      <input
+                        autoComplete="off"
+                        className="admin-input"
+                        disabled={!canEdit}
+                        maxLength={500}
+                        onChange={(event) => updateGitalk('labels', event.target.value)}
+                        placeholder="Gitalk"
+                        spellCheck={false}
+                        type="text"
+                        value={draft.gitalk.labels}
+                      />
+                    </label>
+                    <label className="admin-field">
+                      <span className="admin-field-label">界面语言</span>
+                      <input
+                        autoComplete="off"
+                        className="admin-input"
+                        disabled={!canEdit}
+                        maxLength={20}
+                        onChange={(event) => updateGitalk('language', event.target.value)}
+                        placeholder="zh-CN"
+                        spellCheck={false}
+                        type="text"
+                        value={draft.gitalk.language}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="admin-field">
+                    <span className="admin-field-label">OAuth Token 代理</span>
+                    <input
+                      autoComplete="off"
+                      className="admin-input"
+                      disabled={!canEdit}
+                      maxLength={500}
+                      onChange={(event) => updateGitalk('proxy', event.target.value)}
+                      placeholder="/api/comments/gitalk/token"
+                      spellCheck={false}
+                      type="text"
+                      value={draft.gitalk.proxy}
+                    />
+                    <p className="admin-field-hint">
+                      留空时使用本站 /api/comments/gitalk/token；也可以填写自定义 https 代理。
+                    </p>
+                  </label>
+
+                  <label className="admin-checkbox-label">
+                    <input
+                      checked={draft.gitalk.distractionFreeMode}
+                      className="admin-checkbox"
+                      disabled={!canEdit}
+                      onChange={(event) => updateGitalk('distractionFreeMode', event.target.checked)}
+                      type="checkbox"
+                    />
+                    启用 Gitalk 免打扰模式
+                  </label>
+                </div>
               </div>
-
-              <label className="admin-field">
-                <span className="admin-field-label">管理员 GitHub 用户名</span>
-                <input
-                  autoComplete="off"
-                  className="admin-input"
-                  disabled={!canEdit}
-                  maxLength={1_000}
-                  onChange={(event) => updateGitalk('admin', event.target.value)}
-                  placeholder="逗号分隔；留空时使用仓库 Owner"
-                  spellCheck={false}
-                  type="text"
-                  value={draft.gitalk.admin}
-                />
-                <p className="admin-field-hint">
-                  只有这些用户可以自动初始化评论 Issue。
-                </p>
-              </label>
-
-              <div className="admin-form-row">
-                <label className="admin-field">
-                  <span className="admin-field-label">Issue 标签</span>
-                  <input
-                    autoComplete="off"
-                    className="admin-input"
-                    disabled={!canEdit}
-                    maxLength={500}
-                    onChange={(event) => updateGitalk('labels', event.target.value)}
-                    placeholder="Gitalk"
-                    spellCheck={false}
-                    type="text"
-                    value={draft.gitalk.labels}
-                  />
-                </label>
-                <label className="admin-field">
-                  <span className="admin-field-label">界面语言</span>
-                  <input
-                    autoComplete="off"
-                    className="admin-input"
-                    disabled={!canEdit}
-                    maxLength={20}
-                    onChange={(event) => updateGitalk('language', event.target.value)}
-                    placeholder="zh-CN"
-                    spellCheck={false}
-                    type="text"
-                    value={draft.gitalk.language}
-                  />
-                </label>
-              </div>
-
-              <label className="admin-field">
-                <span className="admin-field-label">OAuth Token 代理</span>
-                <input
-                  autoComplete="off"
-                  className="admin-input"
-                  disabled={!canEdit}
-                  maxLength={500}
-                  onChange={(event) => updateGitalk('proxy', event.target.value)}
-                  placeholder="/api/comments/gitalk/token"
-                  spellCheck={false}
-                  type="text"
-                  value={draft.gitalk.proxy}
-                />
-                <p className="admin-field-hint">
-                  留空时使用本站 /api/comments/gitalk/token；也可以填写自定义 https 代理。
-                </p>
-              </label>
-
-              <label className="admin-checkbox-label">
-                <input
-                  checked={draft.gitalk.distractionFreeMode}
-                  className="admin-checkbox"
-                  disabled={!canEdit}
-                  onChange={(event) => updateGitalk('distractionFreeMode', event.target.checked)}
-                  type="checkbox"
-                />
-                启用 Gitalk 免打扰模式
-              </label>
 
               <p className="admin-form-note">
                 {draft.gitalk.enabled
@@ -701,42 +1596,17 @@ export default function SettingsPanel({
           </section>
         )}
 
-        {active === 'advanced' && (
-          <section
-            aria-labelledby="settings-tab-advanced"
-            className="admin-settings-section"
-            id="settings-panel-advanced"
-            role="tabpanel"
-          >
-            <div className="admin-settings-head">
-              <h2 className="admin-settings-title">Advanced</h2>
-              <p className="admin-settings-description">部署级信息，只读。</p>
-            </div>
-            <dl className="admin-settings-facts">
-              <dt>站点 URL</dt>
-              <dd>{saved.siteUrl || '未配置'} <span className="admin-field-hint">来自 SITE_URL</span></dd>
-              <dt>站点名称来源</dt>
-              <dd>{sourceLabels[siteNameSource]}</dd>
-              <dt>设置存储</dt>
-              <dd>Cloudflare D1 · site_settings</dd>
-              <dt>运行环境</dt>
-              <dd>Cloudflare Workers · Astro SSR</dd>
-              <dt>密钥</dt>
-              <dd>AI Provider 密钥仅存 Worker Secrets 或本地 .dev.vars；Gitalk 的公开 OAuth 客户端配置在 Gitalk 分区单独管理。</dd>
-            </dl>
-          </section>
-        )}
-
-        {canEdit && (isEditableSection || dirty) && (
-          <>
+        {canEdit && (
+          <div className="admin-settings-actions">
             {errorText && (
               <p className="admin-form-error admin-settings-validation" role="alert">
                 {errorText}
               </p>
             )}
-            <div className="admin-settings-actions">
-              <span aria-live="polite" className="admin-settings-save-note">
-                {busy ? '正在保存…' : dirty ? '有未保存的更改' : '所有更改已保存'}
+            <div className="admin-settings-actions-row">
+              <span aria-live="polite" className="admin-settings-save-note" data-state={saveState}>
+                <span aria-hidden="true" className="admin-save-dot" />
+                {saveNote}
               </span>
               <button
                 className="admin-btn admin-btn--primary"
@@ -747,7 +1617,7 @@ export default function SettingsPanel({
                 {busy ? '正在保存…' : '保存更改'}
               </button>
             </div>
-          </>
+          </div>
         )}
 
         {!canEdit && (

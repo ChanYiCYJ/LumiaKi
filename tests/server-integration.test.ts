@@ -263,6 +263,49 @@ describe('ProviderService + Model Gateway', () => {
     const service = new ProviderService(productionEnv, new ProviderRepository(d1));
     await expect(service.upsertProvider(providerInput)).rejects.toThrow(/https/);
   });
+
+  it('creates the DeepSeek official search gateway from stored providers and Worker Secrets', async () => {
+    const db = new TestD1();
+    const d1 = asD1(db);
+    const repo = new ProviderRepository(d1);
+
+    const withoutKey = new ProviderService(env(d1, false), repo);
+    const missing = await withoutKey.createSearchGateway();
+    const missingState = missing.getAvailability();
+    expect(missingState.available).toBe(false);
+    expect(missingState.reason).toBe('缺少 Worker Secret: DEEPSEEK_API_KEY');
+
+    const secret = 'deepseek-super-secret-value';
+    const withKeyEnv = {
+      ...env(d1, false),
+      DEEPSEEK_API_KEY: secret,
+    } as unknown as Cloudflare.Env;
+    const withKey = new ProviderService(withKeyEnv, repo);
+    const readyGateway = await withKey.createSearchGateway();
+    const readyState = readyGateway.getAvailability();
+    expect(readyState).toEqual({
+      available: true,
+      providerId: 'deepseek',
+      providerName: 'DeepSeek',
+    });
+    expect(JSON.stringify(readyState)).not.toContain(secret);
+
+    await repo.upsert({
+      id: 'deepseek',
+      name: 'DeepSeek',
+      kind: 'deepseek',
+      baseUrl: 'https://api.deepseek.com/v1',
+      secretName: 'DEEPSEEK_API_KEY',
+      enabled: false,
+      builtin: true,
+      models: [],
+    });
+    const disabledGateway = await withKey.createSearchGateway();
+    const disabledState = disabledGateway.getAvailability();
+    expect(disabledState.available).toBe(false);
+    expect(disabledState.reason).toBe('DeepSeek Provider 已禁用');
+    expect(JSON.stringify(disabledState)).not.toContain(secret);
+  });
 });
 
 describe('ApprovalService', () => {

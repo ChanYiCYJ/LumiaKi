@@ -1,0 +1,63 @@
+---
+// Applies the saved theme before first paint (localStorage -> cookie -> system)
+// and keeps the root attributes in sync with OS changes and ClientRouter swaps.
+---
+
+<script is:inline>
+  (function () {
+    var root = document.documentElement;
+    var modes = { light: true, dark: true, system: true };
+    var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+    function readMode() {
+      try {
+        var saved = localStorage.getItem('lumia-theme');
+        if (saved && modes[saved]) return saved;
+      } catch (error) {}
+      var match = document.cookie.match(/(?:^|;\s*)lumia-theme=(light|dark|system)/);
+      if (match) return match[1];
+      var fallback = root.dataset.defaultTheme;
+      return fallback && modes[fallback] ? fallback : 'system';
+    }
+
+    function resolve(mode) {
+      if (mode === 'light' || mode === 'dark') return mode;
+      return media && media.matches ? 'dark' : 'light';
+    }
+
+    function apply(mode, notify) {
+      var resolved = resolve(mode);
+      root.dataset.themeMode = mode;
+      root.dataset.theme = resolved;
+      root.dataset.adminTheme = resolved;
+      root.classList.toggle('dark', resolved === 'dark');
+      root.style.colorScheme = resolved;
+      if (notify) {
+        window.dispatchEvent(new CustomEvent('lumia:themechange', { detail: resolved }));
+      }
+    }
+
+    try {
+      apply(readMode(), false);
+    } catch (error) {
+      apply('light', false);
+    }
+
+    if (media && !window.__lumiaAdminThemeMediaBound) {
+      window.__lumiaAdminThemeMediaBound = true;
+      var onSystemChange = function () {
+        if (root.dataset.themeMode === 'system') apply('system', true);
+      };
+      if (typeof media.addEventListener === 'function') {
+        media.addEventListener('change', onSystemChange);
+      }
+    }
+
+    if (!window.__lumiaAdminThemeSwapBound) {
+      window.__lumiaAdminThemeSwapBound = true;
+      document.addEventListener('astro:after-swap', function () {
+        apply(readMode(), false);
+      });
+    }
+  })();
+</script>

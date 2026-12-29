@@ -1,8 +1,8 @@
-# Lumia Blog 实施与验证报告
+# Lumiaki 实施与验证报告
 
 日期：2026-12-29（Asia/Hong_Kong）  
 工作区：`E:\LumiaKi`  
-结论：在空工作区完成了 Lumia Blog 的公开站、管理后台、服务端 AI Core、D1 持久化、Haklex 编辑器集成、API 与文档，并通过了最终静态检查、单元/集成测试、生产构建、14 项本地 E2E 和真实 Chrome 交互验证。仍存在下文明确列出的限制，未将其描述为已完成。
+结论：在空工作区完成了 Lumiaki 的公开站、管理后台、服务端 AI Core、D1 持久化、Haklex 编辑器集成、API 与文档，并通过了最终静态检查、单元/集成测试、生产构建、14 项本地 E2E 和真实 Chrome 交互验证。仍存在下文明确列出的限制，未将其描述为已完成。
 
 ## 1. 构建结果概览
 
@@ -228,3 +228,15 @@ Windows 受限环境请通过 npm scripts 运行 Workerd 命令，让 `scripts/r
 | 未验证 | 真实 GitHub OAuth 登录、真实仓库 issue 初始化、发表/回复/删除评论；本仓库没有真实 GitHub 凭据 |
 
 > 动效测试中唯一一次 scroll 断言失败源于 Playwright 点击链接会自动滚动（记录 950 但点击时变为 569）；改用 JS click 后应用自身正确恢复 950。Gitalk 的“无 issue”提示来自测试用假仓库，不代表真实配置失败。
+
+
+---
+
+## 9. Lumiaki Studio 增量（2026-12-29）
+
+- 审计：新增 [lumia-studio-audit.md](lumia-studio-audit.md)，记录前台组件/数据来源、Settings/D1/API 映射、Haklex 能力与最小改动。
+- 数据：迁移 `0005_studio_global_settings.sql` 仅扩展既有 `site_settings`（homeBio/tagline/footerNote/navigation/logoUrl/faviconUrl，并校正旧默认 description），未新增全局设置表。公开前台通过 `PublicSiteConfig` 与 middleware `Astro.locals.siteConfig` 消费同一份 D1 设置，缺失字段回退 env 默认。
+- Studio：新增 `/admin/studio` 与 `StudioApp`（三栏工作台、真实同源 iframe、`public/studio-bridge.js` 元素选择、属性面板、设备预览、撤销/重做、保存/发布、失败/冲突处理）、`StudioSectionEditor`（Haklex + Markdown 导入）、`StudioPageManager`。文章点击直接复用现有 `BlogEditor`；页面模块复用 `pages` 表与 `HomeModules` 渲染器（保留 slug `home-modules`）；Pages API 最小扩展 custom slug、slug 更新、DELETE；已添加 Studio AI 类型契约但未启用模型 UI。
+- 浏览器实测：全局设置双向同步 14/14；Haklex 内容模块（Markdown 导入、草稿、发布、刷新持久化、重新读取、修改再发布、删除）13/13；页面管理功能与文章点击进入 BlogEditor 通过（首次发布断言误选了副本行，单独复测发布成功）；失败保留/并发冲突/撤销重做/设备预览 8/8（故意 mock 500 的 console error 属预期）；页面/控制台无回归错误。
+- 最终静态检查：`typecheck` 331 files / 0 errors / 14 hints；`lint` 327 files / 0 warnings / 0 errors；Vitest 16 文件 / 71 测试全部通过；`npm run build` 成功。
+- 未实现/限制：Page Manager 不提供“把任意页面设为首页”；AI 仅类型契约；Studio 模块仅基于 richText section；社交/导航/模块结构变更的即时预览需保存后重载；完整页面 Schema 仍通过原 JSON 编辑；媒体库仍在 `/admin/media`。详见 [lumia-studio.md](lumia-studio.md)。

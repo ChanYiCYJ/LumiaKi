@@ -1,0 +1,49 @@
+---
+import '@/styles/motion.css';
+import AdminAiDock from '@/components/admin/AdminAiDock';
+import AdminThemeBoot from '@/components/admin/AdminThemeBoot.astro';
+import StudioApp from '@/components/studio/StudioApp';
+import { motionRootStyle } from '@/config/motion';
+import { adminThemeCss, adminThemeInitialState } from '@/lib/admin-theme';
+
+const auth = Astro.locals.auth;
+if (!auth) return Astro.redirect('/login?next=%2Fadmin%2Fstudio');
+if (auth.user.role !== 'admin') return Astro.redirect('/admin');
+const adminTheme = adminThemeInitialState(Astro.cookies.get('lumia-theme')?.value);
+---
+
+<!doctype html>
+<html
+  lang="zh-CN"
+  class={adminTheme.isDark ? 'dark' : undefined}
+  data-default-theme="system"
+  data-theme={adminTheme.resolved}
+  data-theme-mode={adminTheme.mode}
+>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content="Lumiaki Studio — visually edit the real Lumiaki site." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Lumiaki Studio</title>
+    <style is:inline set:html={adminThemeCss()}></style>
+    <style is:inline set:html={motionRootStyle()}></style>
+    <AdminThemeBoot />
+    <style is:inline>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--rc-bg-secondary);
+      }
+    </style>
+  </head>
+  <body>
+    <StudioApp client:only="react" csrfToken={auth.csrfToken} />
+    <AdminAiDock client:only="react" canWrite csrfToken={auth.csrfToken} isAdmin />
+    <noscript>
+      <div style="padding: 24px; font-family: sans-serif">Lumiaki Studio 需要启用 JavaScript。</div>
+    </noscript>
+  </body>
+</html>

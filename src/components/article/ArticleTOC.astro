@@ -1,5 +1,7 @@
 ---
 import type { TocEntry } from '@/lib/content/lexical';
+import { DEFAULT_LOCALE } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   toc: TocEntry[];
@@ -7,6 +9,8 @@ interface Props {
 }
 
 const { toc, variant = 'aside' } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
 const isMobile = variant === 'mobile';
 ---
 
@@ -15,10 +19,10 @@ const isMobile = variant === 'mobile';
     (isMobile ? (
       <details class="article-toc-mobile" data-motion-intro style="--motion-order: 2">
         <summary>
-          <span>目录</span>
-          <span class="toc-count">{toc.length} 节</span>
+          <span>{t('post.toc')}</span>
+          <span class="toc-count">{t('post.tocCount', { n: toc.length })}</span>
         </summary>
-        <nav aria-label="文章目录">
+        <nav aria-label={t('post.tocAria')}>
           <ul class="toc-list">
             {toc.map((entry) => (
               <li>
@@ -31,10 +35,10 @@ const isMobile = variant === 'mobile';
         </nav>
       </details>
     ) : (
-      <aside aria-label="文章目录" class="article-aside" data-motion-intro style="--motion-order: 2">
+      <aside aria-label={t('post.tocAria')} class="article-aside" data-motion-intro style="--motion-order: 2">
         <div class="article-toc">
-          <p class="toc-label">On this page</p>
-          <nav aria-label="文章目录">
+          <p class="toc-label">{t('post.onThisPage')}</p>
+          <nav aria-label={t('post.tocAria')}>
             <ul class="toc-list">
               {toc.map((entry) => (
                 <li>

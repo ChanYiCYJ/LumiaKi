@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Lumia Blog are documented in this file.
+All notable changes to Lumiaki are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- 首次公开发布 Lumia Blog：基于 Astro 7 SSR、React 19、TypeScript 与 Cloudflare Worker 的 AI-Native 个人博客平台，D1/KV/R2 均通过单 Worker 访问。
+- 首次公开发布 Lumiaki：基于 Astro 7 SSR、React 19、TypeScript 与 Cloudflare Worker 的 AI-Native 个人博客平台，D1/KV/R2 均通过单 Worker 访问。
 - 公开站点能力：首页、文章、归档、分类、标签、搜索、关于、RSS、sitemap、可选 Gitalk 评论与全站动效系统。
 - Haklex 富文本编辑与渲染：RichEditor、Slash Menu、Block Handle、图片/表格/Embed、LiteXML 粘贴，以及 AI Rewrite 的 Diff Review；接受 AI 修改后生成新的不可变修订版本。
 - 服务端 AI Core：pi-agent-core Agent Runtime、Model Gateway、统一 SSE 事件协议、工具注册/权限守卫、预算与中止、高风险操作审批、会话与执行轨迹持久化。

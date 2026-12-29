@@ -7,6 +7,7 @@ import { ToolRegistry } from '@/ai/tools/tool-registry';
 import { ToolGuard, type ApprovalPort, type ApprovalCreateInput, type ApprovalVerifyInput } from '@/ai/tools/tool-guard';
 import { ToolExecutor } from '@/ai/tools/tool-executor';
 import { createDefaultPromptRegistry } from '@/ai/prompts/system-prompt';
+import { createPageSchemaSpec } from '@/ai/generators/schema-generator';
 import { AgentExecutor, type AgentExecutorDeps } from '@/ai/agent/agent-executor';
 import type { RunPersistencePort, AgentRunStatus } from '@/ai/types/agent';
 import type {
@@ -23,7 +24,9 @@ import type {
   ContentInsightsPort,
   ArticleGenerationPort,
   PageGenerationPort,
+  ContentImportPort,
 } from '@/ai/types/tool';
+import type { WebSearchPort } from '@/ai/types/search';
 import type { ModelUsage } from '@/ai/types/provider';
 
 export const TEST_MODEL: ModelConfig = {
@@ -234,7 +237,7 @@ export function createFakeServices(overrides: Partial<ToolServices> = {}): ToolS
   const content = createFakeContentService([makePost()]);
   const siteApplyCalls: Array<{ patch: Record<string, unknown>; approvalId: string }> = [];
   let siteConfig: Record<string, unknown> = {
-    siteName: 'Lumia Blog',
+    siteName: 'Lumiaki',
     description: 'A test blog',
   };
 
@@ -252,9 +255,24 @@ export function createFakeServices(overrides: Partial<ToolServices> = {}): ToolS
       if (!xml.includes('<doc')) throw new Error('Invalid LiteXML');
     },
   };
+  const imports: ContentImportPort = {
+    async importDocument(input) {
+      const post = await content.createPostDraft({
+        title: input.title ?? 'Imported draft',
+        document: {
+          lexicalState: { root: { type: 'root', children: [] } },
+          litexml: '<doc><p>Imported</p></doc>',
+          markdown: input.markdown,
+        },
+        metadata: {},
+        actorId: input.actorId,
+      });
+      return { action: 'created', post, warnings: [] };
+    },
+  };
   const pages: PageServicePort = {
     async getPageSchemaSpec() {
-      return { schema: { type: 'object' }, sections: [], example: { version: 1, title: 'x', sections: [] } };
+      return createPageSchemaSpec();
     },
     async getPage() {
       return null;
@@ -342,10 +360,19 @@ export function createFakeServices(overrides: Partial<ToolServices> = {}): ToolS
       throw new Error('page generator not implemented in this fixture');
     },
   };
+  const search: WebSearchPort = overrides.search ?? {
+    getAvailability() {
+      return { available: false, reason: 'not configured in fixture' };
+    },
+    async search() {
+      throw new Error('web search not implemented in this fixture');
+    },
+  };
   return {
     ...overrides,
     documents,
     content,
+    imports,
     pages,
     media,
     site,
@@ -354,6 +381,7 @@ export function createFakeServices(overrides: Partial<ToolServices> = {}): ToolS
     insights,
     articleGenerator,
     pageGenerator,
+    search,
     siteApplyCalls,
   };
 }

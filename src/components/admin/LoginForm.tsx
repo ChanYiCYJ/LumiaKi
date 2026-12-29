@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { ApiClientError, apiJson } from '@/lib/sse-client';
+import GitHubMark from './GitHubMark';
 
 interface LoginFormProps {
   needsBootstrap: boolean;
   bootstrapAvailable: boolean;
   nextPath: string;
+  githubOAuthAvailable?: boolean;
+  initialError?: string | null;
 }
 
 interface LoginResponse {
@@ -18,7 +21,13 @@ function messageOf(error: unknown): string {
   return '操作失败，请稍后重试';
 }
 
-export default function LoginForm({ needsBootstrap, bootstrapAvailable, nextPath }: LoginFormProps) {
+export default function LoginForm({
+  needsBootstrap,
+  bootstrapAvailable,
+  nextPath,
+  githubOAuthAvailable = false,
+  initialError = null,
+}: LoginFormProps) {
   const [mode, setMode] = useState<'login' | 'bootstrap'>(needsBootstrap ? 'bootstrap' : 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -26,19 +35,24 @@ export default function LoginForm({ needsBootstrap, bootstrapAvailable, nextPath
   const [name, setName] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function login(nextEmail = email, nextPassword = password) {
-    const result = await apiJson<LoginResponse>('/api/auth/login', {
+  function switchMode(next: 'login' | 'bootstrap'): void {
+    setError(null);
+    setNotice(null);
+    setMode(next);
+  }
+
+  async function login(nextEmail = email, nextPassword = password): Promise<void> {
+    await apiJson<LoginResponse>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email: nextEmail, password: nextPassword }),
     });
-    void result;
     window.location.assign(nextPath || '/admin');
   }
 
-  async function handleLogin(event: React.FormEvent) {
+  async function handleLogin(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setBusy(true);
     setError(null);
@@ -51,7 +65,7 @@ export default function LoginForm({ needsBootstrap, bootstrapAvailable, nextPath
     }
   }
 
-  async function handleBootstrap(event: React.FormEvent) {
+  async function handleBootstrap(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError(null);
     if (password !== confirm) {
@@ -67,6 +81,7 @@ export default function LoginForm({ needsBootstrap, bootstrapAvailable, nextPath
       setNotice('管理员已创建，正在登录…');
       await login(email, password);
     } catch (caught) {
+      setNotice(null);
       setError(messageOf(caught));
     } finally {
       setBusy(false);
@@ -74,52 +89,39 @@ export default function LoginForm({ needsBootstrap, bootstrapAvailable, nextPath
   }
 
   return (
-    <div className="w-full">
-      {error && (
-        <div
-          aria-live="polite"
-          className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-          role="alert"
-        >
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700" role="status">
-          {notice}
-        </div>
-      )}
-
+    <div className="login-form">
       {mode === 'bootstrap' ? (
-        <form className="space-y-4" onSubmit={handleBootstrap}>
-          <div>
-            <h2 className="text-xl font-semibold tracking-tight text-zinc-950">初始化管理员</h2>
-            <p className="mt-1 text-sm leading-6 text-zinc-500">
-              这是 Lumia Blog 的首次启动。使用部署时设置的 <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">ADMIN_BOOTSTRAP_TOKEN</code> 创建第一位管理员。
+        <form aria-busy={busy} className="login-form-body" onSubmit={handleBootstrap}>
+          <header className="login-form-head">
+            <p className="login-kicker">首次启动</p>
+            <h2 className="login-title">初始化管理员</h2>
+            <p className="login-description">
+              使用部署时设置的 <code className="login-code">ADMIN_BOOTSTRAP_TOKEN</code>{' '}
+              创建第一位管理员，之后所有内容都在这个账号的工作台中管理。
             </p>
-          </div>
+          </header>
+          <FormFeedback error={error} notice={notice} />
           {!bootstrapAvailable && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800">
-              当前环境尚未配置 <code>ADMIN_BOOTSTRAP_TOKEN</code>。请在 <code>.dev.vars</code> 或 Cloudflare Secrets 中添加后重新启动。
+            <div className="login-alert login-alert--warning" role="status">
+              <p>
+                当前环境尚未配置 <code className="login-code">ADMIN_BOOTSTRAP_TOKEN</code>。请在{' '}
+                <code className="login-code">.dev.vars</code> 或 Cloudflare Secrets 中添加后重新启动。
+              </p>
             </div>
           )}
-          <Field label="初始化令牌" htmlFor="bootstrap-token">
-            <input
-              autoComplete="off"
-              className="admin-input"
-              id="bootstrap-token"
-              onChange={(event) => setToken(event.target.value)}
-              placeholder="ADMIN_BOOTSTRAP_TOKEN"
-              required
-              type="password"
-              value={token}
-            />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="邮箱" htmlFor="bootstrap-email">
+          <PasswordField
+            autoComplete="off"
+            id="bootstrap-token"
+            label="初始化令牌"
+            onChange={setToken}
+            placeholder="ADMIN_BOOTSTRAP_TOKEN"
+            value={token}
+          />
+          <div className="login-row">
+            <Field htmlFor="bootstrap-email" label="邮箱">
               <input
                 autoComplete="email"
-                className="admin-input"
+                className="admin-input login-input"
                 id="bootstrap-email"
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder="you@example.com"
@@ -128,10 +130,10 @@ export default function LoginForm({ needsBootstrap, bootstrapAvailable, nextPath
                 value={email}
               />
             </Field>
-            <Field label="显示名称" htmlFor="bootstrap-name">
+            <Field htmlFor="bootstrap-name" label="显示名称">
               <input
                 autoComplete="name"
-                className="admin-input"
+                className="admin-input login-input"
                 id="bootstrap-name"
                 onChange={(event) => setName(event.target.value)}
                 placeholder="Lumia"
@@ -140,77 +142,93 @@ export default function LoginForm({ needsBootstrap, bootstrapAvailable, nextPath
               />
             </Field>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="密码（至少 10 位）" htmlFor="bootstrap-password">
-              <input
-                autoComplete="new-password"
-                className="admin-input"
-                id="bootstrap-password"
-                minLength={10}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                type="password"
-                value={password}
-              />
-            </Field>
-            <Field label="确认密码" htmlFor="bootstrap-confirm">
-              <input
-                autoComplete="new-password"
-                className="admin-input"
-                id="bootstrap-confirm"
-                minLength={10}
-                onChange={(event) => setConfirm(event.target.value)}
-                required
-                type="password"
-                value={confirm}
-              />
-            </Field>
+          <div className="login-row">
+            <PasswordField
+              autoComplete="new-password"
+              id="bootstrap-password"
+              label="密码（至少 10 位）"
+              minLength={10}
+              onChange={setPassword}
+              placeholder="至少 10 位字符"
+              value={password}
+            />
+            <PasswordField
+              autoComplete="new-password"
+              id="bootstrap-confirm"
+              label="确认密码"
+              minLength={10}
+              onChange={setConfirm}
+              placeholder="再次输入密码"
+              value={confirm}
+            />
           </div>
-          <button className="admin-button admin-button-primary w-full" disabled={busy || !bootstrapAvailable} type="submit">
+          <button
+            className="admin-btn admin-btn--primary login-submit"
+            disabled={busy || !bootstrapAvailable}
+            type="submit"
+          >
+            {busy && <span aria-hidden="true" className="login-spinner" />}
             {busy ? '正在创建…' : '创建管理员并登录'}
           </button>
-          {!needsBootstrap && (
-            <button className="admin-button w-full" onClick={() => setMode('login')} type="button">
+          <div className="login-switch-row">
+            <button className="login-switch" onClick={() => switchMode('login')} type="button">
               已有账号？返回登录
             </button>
-          )}
+          </div>
         </form>
       ) : (
-        <form className="space-y-5" onSubmit={handleLogin}>
-          <div>
-            <h2 className="text-xl font-semibold tracking-tight text-zinc-950">登录管理后台</h2>
-            <p className="mt-1 text-sm leading-6 text-zinc-500">使用管理员或编辑账号进入 Lumia Blog 工作台。</p>
-          </div>
-          <Field label="邮箱" htmlFor="login-email">
+        <form aria-busy={busy} className="login-form-body" onSubmit={handleLogin}>
+          <header className="login-form-head">
+            <p className="login-kicker">管理后台</p>
+            <h2 className="login-title">登录 Lumiaki</h2>
+            <p className="login-description">使用管理员、编辑或只读账号进入工作台。</p>
+          </header>
+          <FormFeedback error={error} notice={notice} />
+          <Field htmlFor="login-email" label="邮箱">
             <input
+              autoCapitalize="none"
               autoComplete="username"
-              className="admin-input"
+              className="admin-input login-input"
               id="login-email"
               onChange={(event) => setEmail(event.target.value)}
               placeholder="you@example.com"
               required
+              spellCheck={false}
               type="email"
               value={email}
             />
           </Field>
-          <Field label="密码" htmlFor="login-password">
-            <input
-              autoComplete="current-password"
-              className="admin-input"
-              id="login-password"
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              type="password"
-              value={password}
-            />
-          </Field>
-          <button className="admin-button admin-button-primary w-full" disabled={busy} type="submit">
+          <PasswordField
+            autoComplete="current-password"
+            id="login-password"
+            label="密码"
+            onChange={setPassword}
+            value={password}
+          />
+          <button className="admin-btn admin-btn--primary login-submit" disabled={busy} type="submit">
+            {busy && <span aria-hidden="true" className="login-spinner" />}
             {busy ? '正在登录…' : '登录'}
           </button>
+          {!needsBootstrap && githubOAuthAvailable && (
+            <>
+              <div className="login-divider" role="separator">
+                <span>或</span>
+              </div>
+              <a
+                className="admin-btn login-github-btn"
+                href={`/api/auth/github/start?next=${encodeURIComponent(nextPath || '/admin')}`}
+              >
+                <GitHubMark size={16} />
+                使用 GitHub 登录
+              </a>
+            </>
+          )}
           {needsBootstrap && (
-            <button className="text-sm font-medium text-indigo-600 hover:text-indigo-500" onClick={() => setMode('bootstrap')} type="button">
-              首次启动？初始化管理员
-            </button>
+            <div className="login-switch-row">
+              <button className="login-switch" onClick={() => switchMode('bootstrap')} type="button">
+                首次启动？初始化管理员
+              </button>
+            </div>
           )}
         </form>
       )}
@@ -218,13 +236,105 @@ export default function LoginForm({ needsBootstrap, bootstrapAvailable, nextPath
   );
 }
 
-function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
+function FormFeedback({ error, notice }: { error: string | null; notice: string | null }) {
+  if (!error && !notice) return null;
   return (
-    <div className="space-y-1.5">
-      <label className="block text-sm font-medium text-zinc-700" htmlFor={htmlFor}>
+    <>
+      {error && (
+        <div className="login-alert login-alert--error" role="alert">
+          <p>{error}</p>
+        </div>
+      )}
+      {notice && (
+        <div aria-live="polite" className="login-alert login-alert--success" role="status">
+          <p>{notice}</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="login-field">
+      <label className="login-field-label" htmlFor={htmlFor}>
         {label}
       </label>
       {children}
     </div>
+  );
+}
+
+function PasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  autoComplete,
+  placeholder,
+  minLength,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: string;
+  placeholder?: string;
+  minLength?: number;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <Field htmlFor={id} label={label}>
+      <div className="login-password">
+        <input
+          autoComplete={autoComplete}
+          className="admin-input login-input login-password-input"
+          id={id}
+          minLength={minLength}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={placeholder}
+          required
+          type={visible ? 'text' : 'password'}
+          value={value}
+        />
+        <button
+          aria-label={visible ? '隐藏密码' : '显示密码'}
+          aria-pressed={visible}
+          className="login-password-toggle"
+          onClick={() => setVisible((current) => !current)}
+          title={visible ? '隐藏密码' : '显示密码'}
+          type="button"
+        >
+          {visible ? (
+            <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 16 16" width="16">
+              <path
+                d="M2 2l12 12M6.5 3.9A6.9 6.9 0 0 1 8 3.8c3.9 0 6.2 4.2 6.2 4.2a10.7 10.7 0 0 1-2.4 2.9M9.9 11.8A6.4 6.4 0 0 1 8 12.2C4.1 12.2 1.8 8 1.8 8a10.9 10.9 0 0 1 2.7-3.1"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeWidth="1.4"
+              />
+            </svg>
+          ) : (
+            <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 16 16" width="16">
+              <path
+                d="M1.8 8s2.3-4.2 6.2-4.2S14.2 8 14.2 8s-2.3 4.2-6.2 4.2S1.8 8 1.8 8Z"
+                stroke="currentColor"
+                strokeLinejoin="round"
+                strokeWidth="1.4"
+              />
+              <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.4" />
+            </svg>
+          )}
+        </button>
+      </div>
+    </Field>
   );
 }

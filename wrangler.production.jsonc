@@ -39,7 +39,7 @@
   ],
   "vars": {
     "ENVIRONMENT": "production",
-    "SITE_NAME": "Lumia Blog",
+    "SITE_NAME": "Lumiaki",
     "SITE_URL": "https://lumiaki.yogofor.top"
   }
 }

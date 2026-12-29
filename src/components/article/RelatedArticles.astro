@@ -2,12 +2,16 @@
 import ArticleList from '@/components/blog/ArticleList.astro';
 import FadeIn from '@/components/motion/FadeIn.astro';
 import type { PostSummary } from '@/lib/content/types';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   posts: PostSummary[];
 }
 
 const { posts } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
 ---
 
 {
@@ -15,10 +19,10 @@ const { posts } = Astro.props;
     <section aria-labelledby="related-heading" class="related-articles">
       <FadeIn as="header" class="section-heading related-heading" group="article-after" order={1}>
         <h2 class="section-title" id="related-heading">
-          Related writing
+          {t('post.related')}
         </h2>
-        <a class="section-link" href="/articles">
-          全部文章
+        <a class="section-link" href={localizePath('/articles', locale)}>
+          {t('post.allArticles')}
           <span aria-hidden="true">→</span>
         </a>
       </FadeIn>

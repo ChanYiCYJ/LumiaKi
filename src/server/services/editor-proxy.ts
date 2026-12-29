@@ -294,7 +294,7 @@ export async function streamEditorCompletion(input: {
           if (!finishSent) {
             writeChunk(
               chunkPayload(input.resolved.model.id, id, {
-                content: `\n\n[Lumia AI stream error: ${message.slice(0, 400)}]`,
+                content: `\n\n[Lumiaki AI stream error: ${message.slice(0, 400)}]`,
               }),
             );
             writeChunk(

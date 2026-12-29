@@ -1,9 +1,16 @@
 ---
 import PageIntro from '@/components/blog/PageIntro.astro';
 import PublicLayout from '@/layouts/PublicLayout.astro';
-import { site } from '@/config/site';
+import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
 import { articleVariant, sharedStyles } from '@haklex/rich-editor/static';
+import { DEFAULT_LOCALE, LOCALE_META } from '@/i18n/config';
+import { getT } from '@/i18n';
+import { ABOUT_CONTENT } from '@/i18n/about';
 
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const site = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
+const about = ABOUT_CONTENT[locale];
 const heading2 = `${sharedStyles.headingH2} rich-heading-h2`;
 const heading3 = `${sharedStyles.headingH3} rich-heading-h3`;
 const paragraph = `${sharedStyles.paragraph} rich-paragraph`;
@@ -12,85 +19,79 @@ const listItem = `${sharedStyles.listItem} rich-list-item`;
 const quote = `${sharedStyles.quote} rich-quote`;
 const link = `${sharedStyles.link} rich-link`;
 const hr = `${sharedStyles.hr} rich-hr`;
+const beforeLink = locale === 'ja' ? '' : ' ';
+const afterLinkZh = locale === 'zh-CN' ? ' ' : '';
 ---
 
 <PublicLayout
-  description="关于 Lumia：写代码，也写关于代码的思考。这里记录 AI 工程、Web 开发与知识系统。"
-  title="About"
+  canonicalPath="/about"
+  description={t('about.metaDescription')}
+  title={t('about.title')}
 >
   <div class="page-shell">
     <PageIntro
-      description="一点自我介绍，以及这个知识空间正在生长的方式。"
-      eyebrow="About this space"
-      title="About"
+      description={t('about.intro')}
+      eyebrow={t('about.eyebrow')}
+      title={t('about.title')}
     />
 
     <div class="prose-column" data-motion-group="about" data-motion-reveal>
-      <article class={`about-prose ${articleVariant}`} lang="zh-CN">
-        <h2 class={heading2}>你好，我是 Lumia。</h2>
-        <p class={paragraph}>
-          这里是我的个人博客，也是一个慢慢生长的知识空间。我写代码，也写关于代码的思考；更准确地说，是在记录自己如何理解智能系统、网页，以及知识的组织方式。
-        </p>
+      <article class={`about-prose ${articleVariant}`} lang={LOCALE_META[locale].htmlLang}>
+        <h2 class={heading2}>{about.greeting}</h2>
+        {about.introParagraphs.map((text) => <p class={paragraph}>{text}</p>)}
         <blockquote class={quote}>
-          <p class={paragraph}>把复杂的事情写简单，把简单的事情做扎实。</p>
+          <p class={paragraph}>{about.quote}</p>
         </blockquote>
-        <p class={paragraph}>
-          我相信好的文章和好的软件有相似的品质：结构清楚、克制、经得起反复阅读。这个网站也按照同样的标准来搭建。
-        </p>
+        <p class={paragraph}>{about.principle}</p>
 
-        <h2 class={heading2}>正在做的事</h2>
+        <h2 class={heading2}>{about.workHeading}</h2>
         <ul class={list}>
-          <li class={listItem}>
-            <strong>Lumia Blog</strong>：重新整理这个个人博客，让写作、发布与阅读回到内容本身。
-          </li>
-          <li class={listItem}>
-            <strong>Lumia Chat</strong>：一个可以调用工具、维护知识与完成任务的 AI 工作台。
-          </li>
-          <li class={listItem}>
-            <strong>编辑器与 AI</strong>：探索富文本编辑、静态渲染和 Agent 协作之间更自然的边界。
-          </li>
+          {
+            about.workItems.map((item) => (
+              <li class={listItem}>
+                <strong>{item.strong}</strong>
+                {item.text}
+              </li>
+            ))
+          }
         </ul>
 
-        <h2 class={heading2}>技术方向</h2>
-        <p class={paragraph}>我主要关注这些问题：</p>
+        <h2 class={heading2}>{about.focusHeading}</h2>
+        <p class={paragraph}>{about.focusLead}</p>
         <ul class={list}>
-          <li class={listItem}>AI Agent、工具调用与上下文工程</li>
-          <li class={listItem}>Web 应用的交互、性能与长期可维护性</li>
-          <li class={listItem}>编辑器、排版系统与静态内容渲染</li>
-          <li class={listItem}>个人知识管理，以及写作作为一种思考方式</li>
+          {
+            about.focusItems.map((item) => (
+              <li class={listItem}>{item}</li>
+            ))
+          }
         </ul>
 
-        <h2 class={heading2}>兴趣</h2>
-        <p class={paragraph}>
-          阅读非虚构作品，研究界面里的细节，做可以长期维护的小项目。也喜欢在散步时想问题——很多文章的最初提纲，都是在没有屏幕的时候形成的。
-        </p>
+        <h2 class={heading2}>{about.interestsHeading}</h2>
+        <p class={paragraph}>{about.interests}</p>
 
-        <h2 class={heading2}>项目</h2>
-        <h3 class={heading3}>Lumia Blog</h3>
+        <h2 class={heading2}>{about.projectsHeading}</h2>
+        <h3 class={heading3}>{about.blogHeading}</h3>
+        <p class={paragraph}>{about.blogText}</p>
+        <h3 class={heading3}>{about.chatHeading}</h3>
         <p class={paragraph}>
-          你正在阅读的这个网站。前台使用 Astro 与 Cloudflare Workers，内容存放在 D1，正文由 Haklex 的静态渲染器以 article 排版呈现。
-        </p>
-        <h3 class={heading3}>Lumia Chat</h3>
-        <p class={paragraph}>
-          一个独立的 AI 工作台：支持工具调用、知识库、学习进度与可交互角色。源码在
-          <a
+          {about.chatPrefix}{beforeLink}<a
             class={link}
             href="https://github.com/ChanYiCYJ/lumia-chat"
             rel="noopener noreferrer"
-            target="_blank">GitHub</a> 上。
+            target="_blank">GitHub</a>{afterLinkZh}{about.chatSuffix}
         </p>
 
-        <h2 class={heading2}>关于这个网站</h2>
+        <h2 class={heading2}>{about.siteHeading}</h2>
+        {about.siteParagraphs[0] && <p class={paragraph}>{about.siteParagraphs[0]}</p>}
         <p class={paragraph}>
-          设计语言来自 Haklex 的 Neutral 主题与排版体系。首页负责介绍与精选，文章列表负责浏览，文章详情负责阅读；所有页面共享同一套颜色、间距与文字层级。
-        </p>
-        <p class={paragraph}>
-          这里没有评论系统，也不追求更新频率。如果某篇文章对你有帮助，欢迎通过
-          <a class={link} href={site.github} rel="noopener noreferrer" target="_blank">GitHub</a>
-          找到我。
+          {about.siteParagraphs[1]}{about.contactPrefix}{beforeLink}<a
+            class={link}
+            href={site.github}
+            rel="noopener noreferrer"
+            target="_blank">GitHub</a>{afterLinkZh}{about.contactSuffix}
         </p>
         <hr class={hr} />
-        <p class={paragraph}>感谢阅读。下一篇文章见。</p>
+        <p class={paragraph}>{about.thanks}</p>
       </article>
     </div>
   </div>

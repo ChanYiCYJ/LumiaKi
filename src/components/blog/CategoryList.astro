@@ -1,4 +1,6 @@
 ---
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+
 interface CategoryLink {
   id: string;
   name: string;
@@ -12,13 +14,14 @@ interface Props {
 }
 
 const { categories } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 ---
 
 <ul class="category-list">
   {
     categories.map((category) => (
       <li class="category-item">
-        <a href={`/articles?category=${category.slug}`}>
+        <a href={localizePath(`/articles?category=${category.slug}`, locale)}>
           <span class="category-name">
             {category.name}
             {category.description && <span class="category-description">{category.description}</span>}

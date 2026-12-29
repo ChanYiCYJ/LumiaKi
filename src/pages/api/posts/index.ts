@@ -59,6 +59,7 @@ export const POST: APIRoute = withApi(
     const post = await service.createPostDraft({
       title: input.title,
       ...(input.slug ? { slug: input.slug } : {}),
+      ...(input.locale ? { locale: input.locale } : {}),
       document,
       metadata: input.metadata ?? {},
       actorId: auth.user.id,
@@ -69,7 +70,7 @@ export const POST: APIRoute = withApi(
       action: 'post.create_draft',
       resourceType: 'post',
       resourceId: post.id,
-      metadata: { version: post.version, title: post.title },
+      metadata: { version: post.version, title: post.title, locale: post.locale ?? 'zh-CN' },
     });
     return jsonResponse({ post }, context, { status: 201 });
   },

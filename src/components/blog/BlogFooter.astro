@@ -1,52 +1,68 @@
 ---
 import { Icon } from '@/components/ui/Icon';
-import { site, socialLinks } from '@/config/site';
+import type { IconName } from '@/components/ui/Icon';
+import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
 import { APP_VERSION_LABEL, RELEASE_URL } from '@/config/version';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
-const links = socialLinks();
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const site = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
+const links = site.socialLinks;
 const year = new Date().getFullYear();
-const iconFor = (label: string) => {
-  if (label === 'GitHub') return 'github' as const;
-  if (label === 'RSS') return 'rss' as const;
-  return 'mail' as const;
+const iconFor = (link: { label: string; icon?: string }): IconName => {
+  if (link.icon === 'github' || link.icon === 'mail' || link.icon === 'rss') return link.icon;
+  if (link.label === 'GitHub') return 'github';
+  if (link.label === 'RSS') return 'rss';
+  return 'mail';
 };
 ---
 
-<footer class="site-footer">
+<footer class="site-footer" data-studio-footer>
   <div class="footer-inner" data-motion-group="footer" data-motion-reveal style="--motion-rise: 10px">
     <div class="footer-brand-block">
-      <a aria-label={`${site.name} 首页`} class="site-brand footer-brand" href="/">
-        <svg aria-hidden="true" class="brand-mark" fill="none" viewBox="0 0 24 24" width="20" height="20">
-          <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.5"></circle>
-          <circle cx="12" cy="12" fill="currentColor" r="2.25"></circle>
-        </svg>
-        <span class="brand-name">{site.shortName}</span>
+      <a aria-label={t('common.homeAria', { name: site.name })} class="site-brand footer-brand" data-studio-field="siteName" href={localizePath('/', locale)}>
+        {site.logoUrl ? (
+          <img alt="" class="brand-logo" data-studio-field="logoUrl" height="20" src={site.logoUrl} width="20" />
+        ) : (
+          <svg aria-hidden="true" class="brand-mark" fill="none" viewBox="0 0 24 24" width="20" height="20">
+            <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.5"></circle>
+            <circle cx="12" cy="12" fill="currentColor" r="2.25"></circle>
+          </svg>
+        )}
+        <span class="brand-name" data-studio-display="shortName">{site.shortName}</span>
       </a>
       <p class="footer-note">
-        © {year} {site.name}. 写作、代码与长期主义。
+        © {year} <span data-studio-display="name">{site.name}</span>.
+        <span data-studio-field="footerNote">{site.footerNote}</span>
         <span class="footer-credit">Rendered with Haklex.</span>
         <a
           class="footer-version"
           href={RELEASE_URL}
           rel="noopener noreferrer"
           target="_blank"
-          title={`Lumia Blog ${APP_VERSION_LABEL} release notes`}
+          title={`Lumiaki ${APP_VERSION_LABEL} release notes`}
         >{APP_VERSION_LABEL}</a>
       </p>
     </div>
-    <nav aria-label="社交链接" class="footer-links">
+    <nav aria-label={t('common.socialAria')} class="footer-links">
       {
-        links.map((link) => (
-          <a
+        links.map((link, index) =>
+          link.visible === false ? null : (
+            <a
             class="footer-link"
+            data-studio-field="socialLinks"
+            data-studio-social-index={index}
             href={link.href}
             rel={link.href.startsWith('http') ? 'noopener noreferrer' : undefined}
             target={link.href.startsWith('http') ? '_blank' : undefined}
           >
-            <Icon name={iconFor(link.label)} size={14} />
-            {link.label}
-          </a>
-        ))
+            <Icon name={iconFor(link)} size={14} />
+              {link.label}
+            </a>
+          ),
+        )
       }
     </nav>
   </div>

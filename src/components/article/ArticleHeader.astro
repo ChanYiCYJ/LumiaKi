@@ -3,24 +3,28 @@ import CoverImage from '@/components/blog/CoverImage.astro';
 import { Icon } from '@/components/ui/Icon';
 import type { ArticleDetail } from '@/lib/content/types';
 import { formatDate, formatReadingTime } from '@/lib/format';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   post: ArticleDetail;
 }
 
 const { post } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
 ---
 
 <header class="article-header">
   <div class="article-crumbs" data-motion-intro style="--motion-order: 0">
-    <a href="/articles">
+    <a href={localizePath('/articles', locale)}>
       <Icon name="arrow-left" size={13} />
-      文章
+      {t('post.articleCrumb')}
     </a>
     {post.category && (
       <>
         <span aria-hidden="true">/</span>
-        <a href={`/articles?category=${post.category.slug}`}>{post.category.name}</a>
+        <a href={localizePath(`/articles?category=${post.category.slug}`, locale)}>{post.category.name}</a>
       </>
     )}
   </div>
@@ -31,21 +35,21 @@ const { post } = Astro.props;
   <div class="article-meta" data-motion-intro style="--motion-order: 3">
     <span class="article-author">{post.authorName}</span>
     <span aria-hidden="true">·</span>
-    <time datetime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+    <time datetime={post.publishedAt}>{formatDate(post.publishedAt, locale)}</time>
     <span aria-hidden="true">·</span>
-    <span>{formatReadingTime(post.readingMinutes)}</span>
+    <span>{formatReadingTime(post.readingMinutes, locale)}</span>
   </div>
 
   <div class="article-dates" data-motion-intro style="--motion-order: 4">
-    <span>更新于 {formatDate(post.updatedAt)}</span>
+    <span>{t('post.updatedAt', { date: formatDate(post.updatedAt, locale) })}</span>
   </div>
 
   {
     post.tags.length > 0 && (
-      <ul aria-label="文章标签" class="article-tags" data-motion-intro style="--motion-order: 5">
+      <ul aria-label={t('post.tagsAria')} class="article-tags" data-motion-intro style="--motion-order: 5">
         {post.tags.map((tag) => (
           <li>
-            <a href={`/articles?tag=${tag.slug}`}>#{tag.name}</a>
+            <a href={localizePath(`/articles?tag=${tag.slug}`, locale)}>#{tag.name}</a>
           </li>
         ))}
       </ul>

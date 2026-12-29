@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
+import { PAGE_SECTION_TYPES } from '@/ai/generators/schema-generator';
 import { getEnv } from '@/server/env';
 import { withApi, parseJsonBody, requireAuth } from '@/server/http/api';
 import { buildAiStack } from '@/server/services/ai-stack';
@@ -12,7 +13,7 @@ const schema = z
   .object({
     title: z.string().trim().min(1).max(160),
     brief: z.string().trim().min(5).max(4_000),
-    sections: z.array(z.enum(['hero', 'richText', 'featureGrid', 'cta'])).max(12).optional(),
+    sections: z.array(z.enum(PAGE_SECTION_TYPES)).max(12).optional(),
     providerId: z.string().trim().min(1).max(80).optional(),
     modelId: z.string().trim().min(1).max(160).optional(),
   })

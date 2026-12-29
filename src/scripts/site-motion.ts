@@ -1,12 +1,12 @@
 /**
- * Client choreography for the Lumia Blog motion system.
+ * Client choreography for the Lumiaki motion system.
  *
  * One booted controller survives ClientRouter navigations. Per-document work
  * (header indicator, mobile menu, article progress, reveal observers) is set up
  * in `initPage()` and torn down before the next swap, so event listeners never
  * stack up and rapid navigation cannot leave orphaned observers behind.
  */
-import { animate } from 'motion';
+import { animate } from 'motion/mini';
 import { MOTION } from '@/config/motion';
 
 type Cleanup = () => void;
@@ -31,10 +31,7 @@ interface WindowWithMotion extends Window {
 const PRESS_SELECTOR = [
   'button:not([disabled]):not(.search-scrim):not(.lightbox-scrim):not(.lightbox-nav)',
   '.admin-button:not([disabled])',
-  '.filter-submit',
   '.search-page-submit',
-  '.pagination-page',
-  '.pagination-step',
   '.site-brand',
 ].join(',');
 
@@ -55,6 +52,52 @@ let pressed:
   | null = null;
 
 let scrollFrame = 0;
+let hydrationRefreshTimer = 0;
+
+/**
+ * Islands rendered by Astro (`ssr` attribute) own their DOM until React
+ * hydrates them. Writing motion data-attributes before that causes React
+ * hydration mismatches, so reveal setup skips these elements until the
+ * island's `astro:hydrate` event has fired and React has committed.
+ */
+const hydratedIslands = new WeakSet<Element>();
+const watchedIslands = new WeakSet<Element>();
+
+function isAwaitingIslandHydration(element: HTMLElement): boolean {
+  const island = element.closest('astro-island');
+  if (!island || !island.hasAttribute('ssr')) return false;
+  return !hydratedIslands.has(island);
+}
+
+function markIslandHydrated(island: Element): void {
+  hydratedIslands.add(island);
+  refreshAfterHydration();
+}
+
+/**
+ * `astro:hydrate` is dispatched on the island element itself (it does not
+ * bubble), so listen directly on every pending island. `MutationObserver`
+ * isn't reliable here because Astro removes `ssr` right before dispatching.
+ */
+function watchPendingIslands(): void {
+  document.querySelectorAll<HTMLElement>('astro-island[ssr]').forEach((island) => {
+    if (watchedIslands.has(island)) return;
+    watchedIslands.add(island);
+    island.addEventListener('astro:hydrate', () => markIslandHydrated(island), { once: true });
+    island.addEventListener('astro:hydration-error', () => markIslandHydrated(island), { once: true });
+  });
+}
+
+function refreshAfterHydration(): void {
+  window.clearTimeout(hydrationRefreshTimer);
+  // `astro:hydrate` fires after renderer hydration returns; React 19 may
+  // still be committing its hydration pass. Let that settle first.
+  hydrationRefreshTimer = window.setTimeout(() => {
+    if (!currentPageRoot) return;
+    watchPendingIslands();
+    refreshRevealItems();
+  }, 250);
+}
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -85,6 +128,8 @@ function teardownPage(): void {
   if (revealFrame) window.cancelAnimationFrame(revealFrame);
   revealFrame = 0;
   revealQueue = [];
+  window.clearTimeout(hydrationRefreshTimer);
+  hydrationRefreshTimer = 0;
   for (const control of activeAnimations) {
     try {
       control.stop();
@@ -168,6 +213,14 @@ function prepareSwap(event: Event): void {
     nextHtml.classList.toggle('dark', currentTheme === 'dark');
     nextHtml.style.colorScheme = currentTheme;
   }
+  const currentThemeMode = document.documentElement.dataset.themeMode;
+  if (
+    currentThemeMode === 'light' ||
+    currentThemeMode === 'dark' ||
+    currentThemeMode === 'system'
+  ) {
+    nextHtml.dataset.themeMode = currentThemeMode;
+  }
   const nextRoot =
     swap.newDocument.querySelector<HTMLElement>('[data-page-transition]') ??
     swap.newDocument.querySelector<HTMLElement>('main');
@@ -190,12 +243,49 @@ function scheduleScrollUpdate(): void {
   });
 }
 
+let headerWidthTimer = 0;
+
+/**
+ * 收起/展开头部胶囊时用 FLIP 过渡宽度：先把当前宽度写成内联值，再过渡到目标状态的
+ * 自然宽度，动画结束后把宽度交还给 CSS 的 fit-content。
+ */
+function syncHeaderCollapse(header: HTMLElement, collapsed: boolean): void {
+  if (header.hasAttribute('data-collapsed') === collapsed) return;
+  const card = header.querySelector<HTMLElement>('.header-inner');
+  if (!card || prefersReducedMotion()) {
+    header.toggleAttribute('data-collapsed', collapsed);
+    return;
+  }
+
+  window.clearTimeout(headerWidthTimer);
+  card.classList.add('is-resizing');
+  card.style.transition = 'none';
+  card.style.width = '';
+  const from = card.getBoundingClientRect().width;
+  header.toggleAttribute('data-collapsed', collapsed);
+  const to = card.getBoundingClientRect().width;
+  card.style.width = `${from}px`;
+  card.getBoundingClientRect();
+  card.style.transition = '';
+  card.style.width = `${to}px`;
+  headerWidthTimer = window.setTimeout(() => {
+    card.style.width = '';
+    card.classList.remove('is-resizing');
+  }, 340);
+}
+
 function updateScrollUi(): void {
   if (!document.body) return;
   const scrollY = window.scrollY || 0;
 
   const header = document.querySelector<HTMLElement>('[data-site-header]');
-  if (header) header.toggleAttribute('data-scrolled', scrollY > 12);
+  if (header) {
+    header.toggleAttribute('data-scrolled', scrollY > 12);
+    syncHeaderCollapse(header, scrollY > 80);
+  }
+
+  updateTimelineNav();
+  updateCategoryNav();
 
   const bar = document.getElementById('reading-progress-bar');
   const article = document.querySelector<HTMLElement>('[data-article-content]');
@@ -225,6 +315,51 @@ function updateScrollUi(): void {
   });
 }
 
+function updateTimelineNav(): void {
+  const months = Array.from(document.querySelectorAll<HTMLElement>('[data-timeline-month]'));
+  if (months.length === 0) return;
+
+  let active = months[0]!;
+  for (const month of months) {
+    if (month.getBoundingClientRect().top <= 170) active = month;
+    else break;
+  }
+  const atPageBottom =
+    document.documentElement.scrollHeight > window.innerHeight + 4 &&
+    window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+  if (atPageBottom) active = months[months.length - 1]!;
+  const activeYearId = active.closest<HTMLElement>('.timeline-year')?.id ?? '';
+
+  document.querySelectorAll<HTMLAnchorElement>('[data-timeline-link]').forEach((link) => {
+    const target = link.getAttribute('data-timeline-link');
+    if (target === active.id || (activeYearId && target === activeYearId)) {
+      link.setAttribute('aria-current', 'location');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  });
+}
+
+function updateCategoryNav(): void {
+  const sections = Array.from(document.querySelectorAll<HTMLElement>('[data-category-section]'));
+  if (sections.length === 0) return;
+
+  let active = sections[0]!;
+  for (const section of sections) {
+    if (section.getBoundingClientRect().top <= 170) active = section;
+    else break;
+  }
+  const activeSlug = active.dataset.categorySection ?? '';
+
+  document.querySelectorAll<HTMLAnchorElement>('[data-category-link]').forEach((link) => {
+    if (link.getAttribute('data-category-link') === activeSlug) {
+      link.setAttribute('aria-current', 'location');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  });
+}
+
 function handleDocumentClick(event: MouseEvent): void {
   if (event.defaultPrevented || event.button !== 0) return;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -242,6 +377,38 @@ function handleDocumentClick(event: MouseEvent): void {
         block: 'start',
       });
       const href = tocLink.getAttribute('href');
+      if (href) window.history.replaceState(window.history.state, '', href);
+    }
+    return;
+  }
+
+  const timelineLink = target.closest<HTMLAnchorElement>('a[data-timeline-link]');
+  if (timelineLink) {
+    const id = timelineLink.getAttribute('data-timeline-link');
+    const section = id ? document.getElementById(id) : null;
+    if (section) {
+      event.preventDefault();
+      section.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'start',
+      });
+      const href = timelineLink.getAttribute('href');
+      if (href) window.history.replaceState(window.history.state, '', href);
+    }
+    return;
+  }
+
+  const categoryLink = target.closest<HTMLAnchorElement>('a[data-category-link]');
+  if (categoryLink) {
+    const slug = categoryLink.getAttribute('data-category-link');
+    const section = slug ? document.getElementById(`category-${slug}`) : null;
+    if (section) {
+      event.preventDefault();
+      section.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'start',
+      });
+      const href = categoryLink.getAttribute('href');
       if (href) window.history.replaceState(window.history.state, '', href);
     }
     return;
@@ -408,11 +575,12 @@ function setupRevealObserver(): void {
 }
 
 function refreshRevealItems(): void {
+  watchPendingIslands();
   const items = Array.from(
     document.querySelectorAll<HTMLElement>(
       '[data-motion-reveal]:not([data-motion-revealed]):not([data-motion-observed])',
     ),
-  );
+  ).filter((item) => !isAwaitingIslandHydration(item));
   if (items.length === 0) return;
   if (prefersReducedMotion() || revealUnsupported || !revealObserver) {
     items.forEach((item) => {
@@ -431,6 +599,7 @@ function revealImmediately(): void {
   document
     .querySelectorAll<HTMLElement>('[data-motion-reveal]:not([data-motion-revealed])')
     .forEach((item) => {
+      if (isAwaitingIslandHydration(item)) return;
       item.dataset.motionRevealed = 'true';
     });
 }
@@ -633,6 +802,11 @@ function setupMobileNav(): void {
   toggle.addEventListener('click', onToggleClick);
   const onPanelClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return;
+    if (event.target.closest('[data-mobile-search]')) {
+      setOpen(false);
+      window.dispatchEvent(new CustomEvent('lumia:open-search'));
+      return;
+    }
     if (event.target.closest('a')) setOpen(false);
   };
   panel.addEventListener('click', onPanelClick);

@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { getEnv } from '@/server/env';
-import { withApi, jsonResponse, parseJsonBody } from '@/server/http/api';
+import { assertSameOrigin, jsonResponse, parseJsonBody, withApi } from '@/server/http/api';
 import { AuthService } from '@/server/services/auth-service';
 import { AuditRepository } from '@/server/db/audit-repository';
 import { SessionRepository } from '@/server/db/session-repository';
@@ -16,6 +16,7 @@ const schema = z.object({
 
 export const POST: APIRoute = withApi(
   async (context) => {
+    assertSameOrigin(context);
     const env = getEnv();
     const input = await parseJsonBody(context.request, schema);
     const auth = new AuthService({

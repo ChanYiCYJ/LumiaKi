@@ -16,15 +16,23 @@ export const postCreateSchema = z
   .object({
     title: z.string().trim().min(1).max(200),
     slug: z.string().trim().max(80).optional(),
+    locale: z.enum(['zh-CN', 'en', 'ja']).optional(),
     lexicalState: z.unknown().optional(),
     litexml: z.string().trim().min(1).max(200_000).optional(),
     metadata: postMetadataInputSchema.optional(),
   })
   .strict();
 
+export const postTranslationCreateSchema = z
+  .object({
+    locale: z.enum(['zh-CN', 'en', 'ja']),
+  })
+  .strict();
+
 export const postUpdateSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
+    slug: z.string().trim().max(80).optional(),
     lexicalState: z.unknown().optional(),
     litexml: z.string().trim().min(1).max(200_000).optional(),
     metadata: postMetadataInputSchema.optional(),
@@ -33,6 +41,7 @@ export const postUpdateSchema = z
   .refine(
     (value) =>
       value.title !== undefined ||
+      value.slug !== undefined ||
       value.metadata !== undefined ||
       value.lexicalState !== undefined ||
       value.litexml !== undefined,

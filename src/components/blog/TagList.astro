@@ -1,4 +1,6 @@
 ---
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+
 interface TagLink {
   id: string;
   name: string;
@@ -11,13 +13,14 @@ interface Props {
 }
 
 const { tags } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
 ---
 
 <ul class="tag-list">
   {
     tags.map((tag) => (
       <li>
-        <a class="tag-link" href={`/articles?tag=${tag.slug}`}>
+        <a class="tag-link" href={localizePath(`/articles?tag=${tag.slug}`, locale)}>
           <span class="tag-hash">#</span>
           {tag.name}
           <span class="tag-count">{tag.postCount}</span>

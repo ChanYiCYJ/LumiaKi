@@ -3,21 +3,19 @@ import {
   createProvider,
   createProxyTransport,
 } from '@haklex/rich-agent-core';
-import type { AgentStore } from '@haklex/rich-agent-core';
+import type { AgentStore, CapturedSelection } from '@haklex/rich-agent-core';
 import {
+  AGENT_PIN_SELECTION_COMMAND,
   AgentDiffEditNode,
   AgentAskAIAction,
+  AgentMessagesEngine,
   AgentPanelPlugin,
   AgentSelectionPinPlugin,
   DiffReviewOverlayPlugin,
+  defaultAgentSystemMessage,
   projectAgentDiffNodesToFactualState,
   useAgentLoop,
 } from '@haklex/rich-ext-ai-agent';
-import {
-  ChatPanel,
-  type ProviderGroup,
-  type SelectedModel,
-} from '@haklex/rich-agent-chat';
 import { EditorSurfacePlugins } from '@haklex/rich-editor';
 import { EmbedPlugin } from '@haklex/rich-ext-embed';
 import { BlockHandlePlugin } from '@haklex/rich-plugin-block-handle';
@@ -26,7 +24,6 @@ import { ImageEditModalPlugin } from '@haklex/rich-plugin-image-editor';
 import { FloatingLinkEditorPlugin } from '@haklex/rich-plugin-link-edit';
 import { LiteXmlPastePlugin } from '@haklex/rich-plugin-litexml-paste';
 import { MentionMenuPlugin } from '@haklex/rich-plugin-mention';
-import { SlashMenuPlugin } from '@haklex/rich-plugin-slash-menu';
 import {
   TableCellResizerPlugin,
   TableRowColumnHandlesPlugin,
@@ -42,11 +39,13 @@ import {
   type ReactNode,
 } from 'react';
 import { ApiClientError } from '@/lib/sse-client';
+import { prepareClientMedia, uploadMediaAsset } from '@/lib/media-client';
+import { useResolvedTheme } from '@/lib/use-resolved-theme';
+import AdminThemeToggle from '@/components/admin/AdminThemeToggle';
 import { BlogHaklexEditor } from '../adapters/haklex-editor-adapter';
 import {
   createEmptyEditorState,
   EDITOR_CONTENT_VARIANT,
-  EDITOR_LANGUAGE,
   EDITOR_MODEL_PROVIDER_TYPE,
   isSerializedEditorState,
 } from '../schema/editor-config';
@@ -62,23 +61,52 @@ import type {
   EditorMetadataForm,
   EditorPostData,
   EditorAiContextValue,
+  EditorSelectedModel,
 } from '../types';
+import {
+  buildArticleAiContext,
+  buildArticleSystemPrompt,
+  countPendingReviewBatches,
+  type ArticleAiContext,
+  type ArticleStarterPrompt,
+} from '../ai/article-ai-context';
 import { EditorAcceptanceSaver } from './EditorAcceptanceSaver';
 import { EditorAiContext } from './EditorAiContext';
-import { EditorSidebar } from './EditorSidebar';
+import { EditorAiDock } from './EditorAiDock';
 import { EditorToolbar } from './EditorToolbar';
+import { EditorSlashMenu } from './EditorSlashMenu';
 import { EditorSettingsPanel } from './EditorSettingsPanel';
 import { ToolbarAiRewriteButton } from './ToolbarAiRewriteButton';
 import { AdminIcon } from '@/components/admin/AdminIcon';
+import { DEFAULT_LOCALE, LOCALE_META } from '@/i18n/config';
+import type { WebSearchAvailability } from '@/ai/types/search';
 
 interface BlogEditorProps {
   post: EditorPostData;
   models: EditorAvailableModel[];
   csrfToken: string;
   canPublish: boolean;
+  canWrite?: boolean;
+  backHref?: string;
+  backLabel?: string;
+  searchAvailability?: WebSearchAvailability;
 }
 
 type AgentLoop = ReturnType<typeof useAgentLoop>;
+
+const EDITOR_RAIL_STORAGE_KEY = 'lumia-editor-rail';
+
+function initialRailOpen(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const stored = window.localStorage.getItem(EDITOR_RAIL_STORAGE_KEY);
+    if (stored === 'collapsed') return false;
+    if (stored === 'expanded') return true;
+  } catch {
+    // Storage can be unavailable; fall back to the viewport default.
+  }
+  return !window.matchMedia('(max-width: 900px)').matches;
+}
 
 function initialMetadata(post: EditorPostData): EditorMetadataForm {
   const metadata = post.metadata ?? {};
@@ -121,16 +149,43 @@ function factualState(state: SerializedEditorState): SerializedEditorState {
   return projectAgentDiffNodesToFactualState(state);
 }
 
+class ArticleMessagesEngine extends AgentMessagesEngine {
+  private readonly readContext: (selection: CapturedSelection | null) => ArticleAiContext;
+
+  constructor(readContext: (selection: CapturedSelection | null) => ArticleAiContext) {
+    super();
+    this.readContext = readContext;
+  }
+
+  processWithEditor(
+    params: Parameters<AgentMessagesEngine['processWithEditor']>[0],
+  ): ReturnType<AgentMessagesEngine['processWithEditor']> {
+    const context = this.readContext(params.selection ?? null);
+    const engine = new AgentMessagesEngine({
+      systemMessages: [
+        defaultAgentSystemMessage,
+        { role: 'system', content: buildArticleSystemPrompt(context) },
+      ],
+    });
+    return engine.processWithEditor({
+      ...params,
+      title: params.title ?? context.title,
+    });
+  }
+}
+
 function AgentLoopBridge({
   provider,
   store,
   loopRef,
+  messageEngine,
 }: {
   provider: NonNullable<ReturnType<typeof createProvider>>;
   store: AgentStore;
   loopRef: { current: AgentLoop | null };
+  messageEngine: AgentMessagesEngine;
 }) {
-  const loop = useAgentLoop({ provider, store });
+  const loop = useAgentLoop({ provider, store, messageEngine });
   useLayoutEffect(() => {
     loopRef.current = loop;
     return () => {
@@ -140,29 +195,8 @@ function AgentLoopBridge({
   return null;
 }
 
-function NoAiProviderNotice({ models }: { models: EditorAvailableModel[] }) {
-  const unavailable = models.find((model) => !model.available);
-  return (
-    <div className="flex flex-1 flex-col items-start justify-center gap-3 px-5 py-8">
-      <span className="admin-empty-icon" aria-hidden="true">
-        <AdminIcon name="sparkles" size={16} />
-      </span>
-      <div>
-        <p className="text-sm font-medium text-zinc-800">AI 助手尚未就绪</p>
-        <p className="mt-1 text-xs leading-5 text-zinc-500">
-          {unavailable?.unavailableReason ??
-          '请先配置一个可用的模型 Provider，并为其 Worker Secret 提供 API Key。'}
-        </p>
-      </div>
-      <a className="admin-btn admin-btn--sm" href="/admin/providers">
-        配置模型 Provider
-      </a>
-    </div>
-  );
-}
-
 /**
- * Lumia's unified Haklex editor workspace.
+ * Lumiaki's unified Haklex editor workspace.
  *
  * Persistence and AI changes flow through EditorDocumentService / editor AI
  * endpoints. The browser never gets provider secrets, and AI edits are always
@@ -173,11 +207,16 @@ export default function BlogEditor({
   models,
   csrfToken,
   canPublish,
+  canWrite = true,
+  backHref = '/admin/posts',
+  backLabel = '文章列表',
+  searchAvailability,
 }: BlogEditorProps) {
   const initialValue = useMemo<SerializedEditorState>(
     () => (isSerializedEditorState(post.lexicalState) ? post.lexicalState : createEmptyEditorState()),
     [post.lexicalState],
   );
+  const editorTheme = useResolvedTheme();
   const [store] = useState<AgentStore>(() => createAgentStore());
   const [title, setTitle] = useState(post.title);
   const titleRef = useRef(post.title);
@@ -185,14 +224,17 @@ export default function BlogEditor({
   const metadataRef = useRef(metadata);
 
   const [postStatus, setPostStatus] = useState(post.status);
+  const postLocale = post.locale ?? DEFAULT_LOCALE;
+  const editorLanguage = LOCALE_META[postLocale].htmlLang;
   const [savedVersion, setSavedVersion] = useState(post.version);
   const [hasUnpublishedChanges, setHasUnpublishedChanges] = useState(post.hasUnpublishedChanges);
   const [manualBusy, setManualBusy] = useState(false);
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [agentStatus, setAgentStatus] = useState(() => store.getState().status);
   const [dirty, setDirty] = useState(false);
-  const [rightTab, setRightTab] = useState<'settings' | 'assistant'>('settings');
+  const [contextRevision, setContextRevision] = useState(0);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [railOpen, setRailOpen] = useState<boolean>(initialRailOpen);
 
   const editorRef = useRef<LexicalEditor | null>(null);
   const latestRawStateRef = useRef<SerializedEditorState>(initialValue);
@@ -202,6 +244,13 @@ export default function BlogEditor({
   const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
   const loopRef = useRef<AgentLoop | null>(null);
   const mountedRef = useRef(true);
+  const aiOpenRef = useRef(false);
+  const liveArticleUiRef = useRef({
+    status: post.status,
+    version: post.version,
+    hasUnpublishedChanges: Boolean(post.hasUnpublishedChanges),
+    dirty: false,
+  });
 
   useEffect(() => {
     mountedRef.current = true;
@@ -211,6 +260,19 @@ export default function BlogEditor({
   }, []);
 
   useEffect(() => {
+    aiOpenRef.current = aiOpen;
+  }, [aiOpen]);
+
+  useEffect(() => {
+    liveArticleUiRef.current = {
+      status: postStatus,
+      version: savedVersion,
+      hasUnpublishedChanges,
+      dirty,
+    };
+  }, [dirty, hasUnpublishedChanges, postStatus, savedVersion]);
+
+  useEffect(() => {
     const unsubscribe = store.subscribe((state) => {
       setAgentStatus(state.status);
     });
@@ -218,25 +280,8 @@ export default function BlogEditor({
   }, [store]);
 
   const availableModels = useMemo(() => models.filter((model) => model.available), [models]);
-  const providerGroups = useMemo<ProviderGroup[]>(() => {
-    const groups = new Map<string, ProviderGroup>();
-    for (const model of availableModels) {
-      let group = groups.get(model.providerId);
-      if (!group) {
-        group = {
-          id: model.providerId,
-          name: model.providerName,
-          providerType: EDITOR_MODEL_PROVIDER_TYPE,
-          models: [],
-        };
-        groups.set(model.providerId, group);
-      }
-      group.models.push({ id: model.modelId, displayName: model.label });
-    }
-    return [...groups.values()];
-  }, [availableModels]);
 
-  const [selectedModel, setSelectedModel] = useState<SelectedModel | null>(() => {
+  const [selectedModel, setSelectedModel] = useState<EditorSelectedModel | null>(() => {
     const first = availableModels[0];
     return first
       ? {
@@ -265,8 +310,48 @@ export default function BlogEditor({
 
   const isRunning = agentStatus !== 'idle' && agentStatus !== 'done';
 
+  const readLiveArticleContext = useCallback(
+    (selection: CapturedSelection | null): ArticleAiContext => {
+      const ui = liveArticleUiRef.current;
+      return buildArticleAiContext({
+        title: titleRef.current,
+        slug: post.slug,
+        status: ui.status,
+        version: ui.version,
+        hasUnpublishedChanges: ui.hasUnpublishedChanges,
+        dirty: ui.dirty,
+        metadata: metadataRef.current,
+        lexicalState: latestRawStateRef.current,
+        selection,
+      });
+    },
+    [post.slug],
+  );
+
+  const messageEngine = useMemo(
+    () => new ArticleMessagesEngine(readLiveArticleContext),
+    [readLiveArticleContext],
+  );
+
+  const articleContext = useMemo(
+    () =>
+      buildArticleAiContext({
+        title,
+        slug: post.slug,
+        status: postStatus,
+        version: savedVersion,
+        hasUnpublishedChanges,
+        dirty,
+        metadata,
+        lexicalState: latestRawStateRef.current,
+        selection: null,
+      }),
+    // contextRevision keeps the context strip in sync while typing with the dock open.
+    [aiOpen, contextRevision, dirty, hasUnpublishedChanges, metadata, post.slug, postStatus, savedVersion, title],
+  );
+
   const persistDraft = useCallback(
-    (rawState: SerializedEditorState, source: 'manual' | 'ai'): Promise<SerializedEditorState> => {
+    (rawState: SerializedEditorState): Promise<SerializedEditorState> => {
       const factual = factualState(rawState);
       const titleValue = titleRef.current.trim();
       if (!titleValue) {
@@ -296,15 +381,6 @@ export default function BlogEditor({
               setPostStatus(saved.status);
               setHasUnpublishedChanges(Boolean(saved.hasUnpublishedChanges));
               setSaveError(null);
-              setSaveNotice(
-                source === 'ai'
-                  ? `AI 修改已接受，已保存为新版本 v${saved.version}（尚未发布）`
-                  : `已保存为版本 v${saved.version}${
-                      saved.status === 'published' && saved.hasUnpublishedChanges
-                        ? '，已发布内容保持不变'
-                        : ''
-                    }`,
-              );
             }
             return factual;
           } catch (error) {
@@ -321,9 +397,8 @@ export default function BlogEditor({
   const handleSave = useCallback(async () => {
     setManualBusy(true);
     setSaveError(null);
-    setSaveNotice(null);
     try {
-      await persistDraft(latestRawStateRef.current, 'manual');
+      await persistDraft(latestRawStateRef.current);
     } catch {
       // saveError is set by persistDraft
     } finally {
@@ -334,15 +409,13 @@ export default function BlogEditor({
   const handlePublish = useCallback(async () => {
     setManualBusy(true);
     setSaveError(null);
-    setSaveNotice(null);
     try {
-      await persistDraft(latestRawStateRef.current, 'manual');
+      await persistDraft(latestRawStateRef.current);
       const published = await publishPostDraft(post.id, csrfToken);
       if (mountedRef.current) {
         setSavedVersion(published.version);
         setPostStatus(published.status);
         setHasUnpublishedChanges(false);
-        setSaveNotice(`已发布版本 v${published.version}`);
       }
     } catch (error) {
       if (mountedRef.current) setSaveError(errorMessageOf(error));
@@ -365,10 +438,11 @@ export default function BlogEditor({
     if (signature !== lastSavedSignatureRef.current) {
       editRevisionRef.current += 1;
       setDirty(true);
+      if (aiOpenRef.current) setContextRevision((value) => value + 1);
     }
   }, []);
 
-  const handleSend = useCallback(
+  const runAgent = useCallback(
     async (message: string) => {
       const loop = loopRef.current;
       if (!loop) {
@@ -394,11 +468,42 @@ export default function BlogEditor({
     [store],
   );
 
+  const handleSend = useCallback(
+    async (message: string) => {
+      const content = message.trim();
+      if (!content || !provider) return;
+      const snapshot = store.getState();
+      if (snapshot.status !== 'idle' && snapshot.status !== 'done') return;
+      const selection = snapshot.pinnedSelection ?? snapshot.liveSelection ?? null;
+      setAiOpen(true);
+      store.getState().addBubble({
+        type: 'user',
+        content,
+        ...(selection ? { selection } : {}),
+      });
+      await runAgent(content);
+    },
+    [provider, runAgent, store],
+  );
+
   const runQuickPrompt = useCallback(
     async (prompt: string) => {
       if (!provider) return;
-      store.getState().addBubble({ type: 'user', content: prompt });
       await handleSend(prompt);
+    },
+    [handleSend, provider],
+  );
+
+  const handleStarterPrompt = useCallback(
+    (starter: ArticleStarterPrompt) => {
+      if (!provider) return;
+      const status = store.getState().status;
+      if (status !== 'idle' && status !== 'done') return;
+      setAiOpen(true);
+      if (starter.requiresSelection) {
+        editorRef.current?.dispatchCommand(AGENT_PIN_SELECTION_COMMAND, undefined);
+      }
+      void handleSend(starter.prompt);
     },
     [handleSend, provider, store],
   );
@@ -409,12 +514,24 @@ export default function BlogEditor({
   }, [store]);
 
   const handleRetry = useCallback(() => {
+    const status = store.getState().status;
+    if (status !== 'idle' && status !== 'done') return;
     const bubbles = store.getState().bubbles;
     const lastUser = [...bubbles].reverse().find((bubble) => bubble.type === 'user');
-    if (lastUser && lastUser.type === 'user') {
-      void handleSend(lastUser.content);
+    if (!lastUser || lastUser.type !== 'user') return;
+    setAiOpen(true);
+    if (lastUser.selection) {
+      store.getState().pinSelection(lastUser.selection);
     }
-  }, [handleSend, store]);
+    void runAgent(lastUser.content);
+  }, [runAgent, store]);
+
+  const handleNewConversation = useCallback(() => {
+    const state = store.getState();
+    if (state.status !== 'idle' && state.status !== 'done') return;
+    if (countPendingReviewBatches(state.reviewState) > 0) return;
+    store.setState({ bubbles: [], status: 'idle', pinnedSelection: null });
+  }, [store]);
 
   const handleAcceptBatch = useCallback(
     (batchId: string) => {
@@ -431,7 +548,7 @@ export default function BlogEditor({
   );
 
   const handleSelectModel = useCallback(
-    (model: SelectedModel) => {
+    (model: EditorSelectedModel) => {
       if (isRunning) return;
       setSelectedModel(model);
     },
@@ -440,42 +557,44 @@ export default function BlogEditor({
 
   const handleAutoPersist = useCallback(
     async (rawState: SerializedEditorState) => {
-      await persistDraft(rawState, 'ai');
+      await persistDraft(rawState);
     },
     [persistDraft],
   );
+
+  const toggleAiPanel = useCallback(() => {
+    setAiOpen((open) => !open);
+  }, []);
 
   const aiContextValue = useMemo<EditorAiContextValue>(
     () => ({
       providerAvailable: Boolean(provider),
       isRunning,
+      aiPanelOpen: aiOpen,
+      toggleAiPanel,
       runQuickPrompt,
     }),
-    [isRunning, provider, runQuickPrompt],
+    [aiOpen, isRunning, provider, runQuickPrompt, toggleAiPanel],
   );
 
   const uploadMedia = useCallback(
     async (file: File): Promise<{ src: string; altText?: string }> => {
-      const form = new FormData();
-      form.append('file', file);
-      form.append('altText', file.name);
-      const response = await fetch('/api/media', {
-        method: 'POST',
-        headers: { 'X-CSRF-Token': csrfToken },
-        body: form,
-      });
-      if (!response.ok) {
-        let message = `上传失败（HTTP ${response.status}）`;
-        try {
-          const body = (await response.json()) as { error?: { message?: string } };
-          if (body.error?.message) message = body.error.message;
-        } catch {
-          // use generic message
-        }
-        throw new Error(message);
+      try {
+        const prepared = await prepareClientMedia(file);
+        const { media } = await uploadMediaAsset(file, {
+          csrfToken,
+          altText: file.name,
+          ...(prepared.thumbnail ? { thumbnail: prepared.thumbnail } : {}),
+          ...(prepared.width && prepared.height
+            ? { width: prepared.width, height: prepared.height }
+            : {}),
+        });
+        return { src: media.url, altText: media.altText ?? file.name };
+      } catch (caught) {
+        throw new Error(
+          caught instanceof ApiClientError ? caught.message : '媒体上传失败，请稍后重试',
+        );
       }
-      const body = (await response.json()) as { media: { url: string; altText?: string | null } };
-      return { src: body.media.url, altText: body.media.altText ?? file.name };
     },
     [csrfToken],
   );
@@ -493,11 +612,23 @@ export default function BlogEditor({
     [],
   );
 
+  const toggleRail = useCallback(() => {
+    setRailOpen((open) => {
+      const next = !open;
+      try {
+        window.localStorage.setItem(EDITOR_RAIL_STORAGE_KEY, next ? 'expanded' : 'collapsed');
+      } catch {
+        // The toggle still works for this session without persistence.
+      }
+      return next;
+    });
+  }, []);
+
   const previewHref = `/preview/posts/${encodeURIComponent(post.id)}`;
   const toolbarActions: ReactNode = provider ? (
     <>
       <ToolbarAiRewriteButton />
-      <AgentAskAIAction />
+      <AgentAskAIAction onPin={() => setAiOpen(true)} />
     </>
   ) : undefined;
   const saveState: 'saved' | 'dirty' | 'saving' | 'error' = manualBusy
@@ -519,48 +650,97 @@ export default function BlogEditor({
     <EditorAiContext.Provider value={aiContextValue}>
       <div className="editor-shell">
         <header className="editor-topbar">
-          <a aria-label="返回文章列表" className="editor-back-link" href="/admin/posts">
-            <AdminIcon name="arrow-left" size={15} />
-            <span>Posts</span>
+          <a
+            aria-label={`返回${backLabel}`}
+            className="editor-back-link"
+            href={backHref}
+            title={`返回${backLabel}`}
+          >
+            <AdminIcon name="arrow-left" size={13} />
+            <span>{backLabel}</span>
           </a>
           <span aria-hidden="true" className="editor-topbar-divider" />
-          <span className="editor-topbar-context">Haklex editor</span>
-          <span className="editor-topbar-spacer" />
+          <div className="editor-topbar-title">
+            <input
+              aria-label="文章标题"
+              className="editor-title-input"
+              maxLength={200}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                titleRef.current = event.target.value;
+                editRevisionRef.current += 1;
+                setDirty(true);
+              }}
+              placeholder="文章标题"
+              spellCheck={false}
+              type="text"
+              value={title}
+            />
+            <div className="editor-title-meta">
+              <span className="editor-status" data-status={postStatus}>
+                <span aria-hidden="true" className="editor-status-dot" />
+                {postStatus === 'published' ? '已发布' : '草稿'}
+              </span>
+              <span className="editor-status editor-locale-badge" title="文章语言">
+                {LOCALE_META[postLocale].label}
+              </span>
+              {postStatus === 'published' && hasUnpublishedChanges && (
+                <span className="editor-status-note">有未发布修改</span>
+              )}
+              {saveError && (
+                <span className="editor-save-error" role="alert" title={saveError}>
+                  {saveError}
+                </span>
+              )}
+            </div>
+          </div>
           <span
             aria-live="polite"
             className="editor-save-state"
             data-state={saveState}
             role="status"
+            title={saveError ?? saveStateLabel}
           >
             <span aria-hidden="true" className="editor-save-dot" />
             <span className="editor-save-label">{saveStateLabel}</span>
           </span>
           <div className="editor-topbar-actions">
+            <AdminThemeToggle className="editor-theme-toggle" />
+            <button
+              aria-controls="editor-rail"
+              aria-expanded={railOpen}
+              aria-label={railOpen ? '收起侧边栏' : '展开侧边栏'}
+              className="admin-icon-btn editor-rail-toggle"
+              onClick={toggleRail}
+              title={railOpen ? '收起侧边栏' : '展开侧边栏'}
+              type="button"
+            >
+              <AdminIcon name={railOpen ? 'panel-right-close' : 'panel-right'} size={16} />
+            </button>
+            <span aria-hidden="true" className="editor-topbar-actions-divider" />
             <a
               aria-label="预览文章"
-              className="admin-btn admin-btn--ghost admin-btn--sm"
+              className="editor-topbar-btn"
               href={previewHref}
               rel="noreferrer"
               target="_blank"
               title="预览文章"
             >
-              <AdminIcon name="eye" size={14} />
               <span className="editor-btn-label">预览</span>
             </a>
             <button
               aria-label="保存草稿"
-              className="admin-btn admin-btn--sm"
+              className={`editor-topbar-btn${dirty ? ' is-dirty' : ''}`}
               disabled={manualBusy || !dirty}
               onClick={() => void handleSave()}
               title="保存草稿"
               type="button"
             >
-              <AdminIcon name="save" size={14} />
               <span className="editor-btn-label">保存</span>
             </button>
             {canPublish && (
               <button
-                className="admin-btn admin-btn--primary admin-btn--sm"
+                className="editor-topbar-btn editor-topbar-btn--primary"
                 disabled={manualBusy}
                 onClick={() => void handlePublish()}
                 type="button"
@@ -571,179 +751,128 @@ export default function BlogEditor({
           </div>
         </header>
 
-        <div className="editor-workspace">
-          <div className="editor-document">
-            <div className="editor-title-area">
-              <input
-                aria-label="文章标题"
-                className="editor-title-input"
-                maxLength={200}
-                onChange={(event) => {
-                  setTitle(event.target.value);
-                  titleRef.current = event.target.value;
+        <div className={`editor-workspace${railOpen ? '' : ' is-rail-collapsed'}`}>
+          <main aria-label="文章编辑区" className="editor-document">
+            <div className="editor-document-inner">
+              <div
+                className="blog-editor-content editor-canvas"
+                onInputCapture={() => {
                   editRevisionRef.current += 1;
                   setDirty(true);
                 }}
-                placeholder="文章标题"
-                spellCheck={false}
-                type="text"
-                value={title}
-              />
-
-              <div className="editor-title-meta">
-                <span
-                  className={`admin-badge ${
-                    postStatus === 'published' ? 'admin-badge--success' : 'admin-badge--warning'
-                  }`}
+              >
+                <BlogHaklexEditor
+                  className="rich-editor"
+                  extraNodes={[AgentDiffEditNode]}
+                  fileUpload={uploadMedia}
+                  header={<EditorToolbar canWrite={canWrite} csrfToken={csrfToken} />}
+                  imageUpload={uploadMedia}
+                  initialValue={initialValue}
+                  lang={editorLanguage}
+                  onChange={handleEditorChange}
+                  onEditorReady={(editor) => {
+                    editorRef.current = editor;
+                  }}
+                  placeholder="开始写作，或输入 / 唤起插入命令…"
+                  theme={editorTheme}
+                  variant={EDITOR_CONTENT_VARIANT}
+                  videoUpload={uploadMedia}
                 >
-                  <span aria-hidden="true" className="admin-badge-dot" />
-                  {postStatus === 'published' ? '已发布' : '草稿'}
-                </span>
-                {postStatus === 'published' && hasUnpublishedChanges && (
-                  <span className="admin-badge admin-badge--accent">有未发布修改</span>
-                )}
-                {manualBusy ? (
-                  <span className="editor-save-notice" role="status">正在保存…</span>
-                ) : saveError ? (
-                  <span className="editor-save-error" role="alert">{saveError}</span>
-                ) : !dirty ? (
-                  saveNotice ? (
-                    <span className="editor-save-notice" role="status">{saveNotice}</span>
-                  ) : (
-                    <span className="editor-meta-text">当前版本 v{savedVersion}</span>
-                  )
-                ) : (
-                  <span className="editor-meta-text">更改尚未保存</span>
-                )}
-              </div>
-            </div>
-
-            <div
-              className="blog-editor-content editor-canvas"
-              onInputCapture={() => {
-                editRevisionRef.current += 1;
-                setDirty(true);
-              }}
-            >
-              <BlogHaklexEditor
-                className="rich-editor"
-                extraNodes={[AgentDiffEditNode]}
-                fileUpload={uploadMedia}
-                header={<EditorToolbar />}
-                imageUpload={uploadMedia}
-                initialValue={initialValue}
-                lang={EDITOR_LANGUAGE}
-                onChange={handleEditorChange}
-                onEditorReady={(editor) => {
-                  editorRef.current = editor;
-                }}
-                placeholder="开始写作，或输入 / 唤起插入命令…"
-                theme="light"
-                variant={EDITOR_CONTENT_VARIANT}
-              >
-                <EditorSurfacePlugins>
-                  <SlashMenuPlugin />
-                  <MentionMenuPlugin />
-                  <BlockHandlePlugin />
-                  <ImageEditModalPlugin />
-                  <LiteXmlPastePlugin />
-                  <FloatingToolbarPlugin actions={toolbarActions} />
-                  <FloatingLinkEditorPlugin />
-                  <EmbedPlugin />
-                  <TableRowColumnHandlesPlugin />
-                  <TableCellResizerPlugin />
-                </EditorSurfacePlugins>
-                {provider && (
-                  <>
-                    <AgentPanelPlugin provider={provider} store={store} />
-                    <AgentSelectionPinPlugin store={store} />
-                    <AgentLoopBridge loopRef={loopRef} provider={provider} store={store} />
-                  </>
-                )}
-                <DiffReviewOverlayPlugin store={store} />
-                <EditorAcceptanceSaver
-                  lastSavedSignatureRef={lastSavedSignatureRef}
-                  onPersist={handleAutoPersist}
-                  store={store}
-                />
-              </BlogHaklexEditor>
-            </div>
-          </div>
-
-          <aside aria-label="文章设置与 AI 助手" className="editor-rail">
-            <div aria-label="编辑侧栏" className="editor-rail-tabs" role="tablist">
-              <button
-                aria-controls="editor-panel-settings"
-                aria-selected={rightTab === 'settings'}
-                className="editor-rail-tab"
-                id="editor-tab-settings"
-                onClick={() => setRightTab('settings')}
-                role="tab"
-                tabIndex={rightTab === 'settings' ? 0 : -1}
-                type="button"
-              >
-                <AdminIcon name="file-text" size={14} />
-                文章设置
-              </button>
-              <button
-                aria-controls="editor-panel-assistant"
-                aria-selected={rightTab === 'assistant'}
-                className="editor-rail-tab"
-                id="editor-tab-assistant"
-                onClick={() => setRightTab('assistant')}
-                role="tab"
-                tabIndex={rightTab === 'assistant' ? 0 : -1}
-                type="button"
-              >
-                <AdminIcon name="sparkles" size={14} />
-                AI 助手
-              </button>
-            </div>
-            <div className="editor-rail-body">
-              <div
-                aria-labelledby="editor-tab-settings"
-                className="editor-rail-panel"
-                hidden={rightTab !== 'settings'}
-                id="editor-panel-settings"
-                role="tabpanel"
-              >
-                <EditorSettingsPanel metadata={metadata} onChange={updateMetadata} />
-                <p className="editor-settings-footer">
-                  保存后会生成新版本；接受 AI Diff 也会自动保存，但不会自动发布。
-                </p>
-              </div>
-              <div
-                aria-labelledby="editor-tab-assistant"
-                className="editor-rail-panel"
-                hidden={rightTab !== 'assistant'}
-                id="editor-panel-assistant"
-                role="tabpanel"
-              >
-                <EditorSidebar
-                  hasUnpublishedChanges={hasUnpublishedChanges}
-                  status={postStatus}
-                  version={savedVersion}
-                >
-                  {provider ? (
-                    <ChatPanel
-                      onAbort={handleAbort}
-                      onAcceptBatch={handleAcceptBatch}
-                      onRejectBatch={handleRejectBatch}
-                      onRetry={handleRetry}
-                      onSelectModel={handleSelectModel}
-                      onSend={(message) => void handleSend(message)}
-                      providerGroups={providerGroups}
-                      selectedModel={selectedModel}
-                      store={store}
-                    />
-                  ) : (
-                    <NoAiProviderNotice models={models} />
+                  <EditorSurfacePlugins>
+                    <EditorSlashMenu canWrite={canWrite} csrfToken={csrfToken} />
+                    <MentionMenuPlugin />
+                    <BlockHandlePlugin />
+                    <ImageEditModalPlugin />
+                    <LiteXmlPastePlugin />
+                    <FloatingToolbarPlugin actions={toolbarActions} />
+                    <FloatingLinkEditorPlugin />
+                    <EmbedPlugin />
+                    <TableRowColumnHandlesPlugin />
+                    <TableCellResizerPlugin />
+                  </EditorSurfacePlugins>
+                  {provider && (
+                    <>
+                      <AgentPanelPlugin
+                        messageEngine={messageEngine}
+                        provider={provider}
+                        store={store}
+                      />
+                      <AgentSelectionPinPlugin store={store} />
+                      <AgentLoopBridge
+                        loopRef={loopRef}
+                        messageEngine={messageEngine}
+                        provider={provider}
+                        store={store}
+                      />
+                    </>
                   )}
-                </EditorSidebar>
+                  <DiffReviewOverlayPlugin store={store} />
+                  <EditorAcceptanceSaver
+                    lastSavedSignatureRef={lastSavedSignatureRef}
+                    onPersist={handleAutoPersist}
+                    store={store}
+                  />
+                </BlogHaklexEditor>
+              </div>
+            </div>
+          </main>
+
+          {railOpen && (
+            <button
+              aria-label="收起侧边栏"
+              className="editor-rail-scrim"
+              onClick={toggleRail}
+              type="button"
+            />
+          )}
+
+          <aside
+            aria-label="文章设置"
+            className="editor-rail"
+            hidden={!railOpen}
+            id="editor-rail"
+          >
+            <div className="editor-rail-body">
+              <div className="editor-rail-panel">
+                <EditorSettingsPanel
+                  canWrite={canWrite}
+                  csrfToken={csrfToken}
+                  dirty={dirty}
+                  locale={postLocale}
+                  metadata={metadata}
+                  models={models}
+                  onChange={updateMetadata}
+                  postId={post.id}
+                  searchAvailability={searchAvailability}
+                  translations={post.translations ?? []}
+                />
+              </div>
+              <div className="editor-rail-foot">
+                <span>保存生成新版本，不会自动发布。</span>
               </div>
             </div>
           </aside>
         </div>
+
+        <EditorAiDock
+          context={articleContext}
+          isRunning={isRunning}
+          models={models}
+          onAbort={handleAbort}
+          onAcceptBatch={handleAcceptBatch}
+          onNewConversation={handleNewConversation}
+          onOpenChange={setAiOpen}
+          onRejectBatch={handleRejectBatch}
+          onRetry={handleRetry}
+          onSelectModel={handleSelectModel}
+          onSend={(message) => void handleSend(message)}
+          onStartStarter={handleStarterPrompt}
+          open={aiOpen}
+          providerReady={Boolean(provider)}
+          railOpen={railOpen}
+          selectedModel={selectedModel}
+          store={store}
+        />
       </div>
     </EditorAiContext.Provider>
   );

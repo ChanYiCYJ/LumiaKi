@@ -20,15 +20,22 @@ const items = categories.map((category) => ({
   slug: category.slug,
   description: category.description,
   postCount: category.postCount,
+  translations: category.translations,
 }));
 ---
 
-<AdminLayout description="管理 Lumia Blog 的文章分类" title="Categories">
-  <AdminPageHeader description="按主题组织文章。删除分类不会删除文章，只会清空它们的分类。" eyebrow="Workspace" title="Categories">
+<AdminLayout description="管理 Lumiaki 的文章分类" title="分类">
+  <AdminPageHeader description="按主题组织文章。删除分类不会删除文章，只会清空它们的分类。" title="分类">
     {canEdit && (
-      <a class="admin-btn admin-btn--primary" href="/admin/categories?new=1">
+      <a
+        class="admin-btn admin-btn--primary"
+        data-astro-prefetch="false"
+        data-astro-reload
+        data-taxonomy-create
+        href="/admin/categories?new=1"
+      >
         <AdminIcon name="plus" size={15} />
-        New category
+        新建分类
       </a>
     )}
   </AdminPageHeader>

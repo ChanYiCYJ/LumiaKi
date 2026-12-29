@@ -1,0 +1,73 @@
+---
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
+import SkillPanel from '@/components/admin/SkillPanel';
+import { getEnv } from '@/server/env';
+import { ApiTokenRepository } from '@/server/db/api-token-repository';
+import { UserRepository } from '@/server/db/user-repository';
+import { AccountService } from '@/server/services/account-service';
+import { ApiTokenService } from '@/server/services/api-token-service';
+import { hasAccountPermission } from '@/config/account-permissions';
+import skillMarkdown from '@/skills/lumiaki/SKILL.md?raw';
+
+const auth = Astro.locals.auth!;
+if (!hasAccountPermission(auth.user, 'agent:configure')) {
+  return Astro.redirect('/admin');
+}
+const env = getEnv();
+const isAdmin = auth.user.role === 'admin';
+const users = new UserRepository(env.DB);
+const accounts = isAdmin
+  ? (await new AccountService(users).listAccounts()).map((account) => ({
+      id: account.id,
+      name: account.name,
+      email: account.email,
+      role: account.role,
+      avatarUrl: account.avatarUrl,
+    }))
+  : [
+      {
+        id: auth.user.id,
+        name: auth.user.name,
+        email: auth.user.email,
+        role: auth.user.role,
+        avatarUrl: auth.user.avatarUrl,
+      },
+    ];
+const currentUser =
+  accounts.find((account) => account.id === auth.user.id) ?? accounts[0]!;
+const accountById = new Map(accounts.map((account) => [account.id, account]));
+const tokens = await new ApiTokenService(new ApiTokenRepository(env.DB), users).list(
+  isAdmin ? undefined : auth.user.id,
+);
+const initialTokens = tokens.map((token) => {
+  const owner = token.createdBy ? accountById.get(token.createdBy) : undefined;
+  return {
+    id: token.id,
+    name: token.name,
+    prefix: token.prefix,
+    scopes: token.scopes,
+    createdAt: token.createdAt,
+    lastUsedAt: token.lastUsedAt,
+    expiresAt: token.expiresAt,
+    revokedAt: token.revokedAt,
+    ownerId: token.createdBy,
+    ownerName: owner?.name ?? '已删除账号',
+    ownerEmail: owner?.email ?? '',
+    ownerRole: owner?.role ?? null,
+  };
+});
+---
+
+<AdminLayout description="管理 Lumiaki Skill 文档与外部 Agent API 令牌" title="Skill">
+  <AdminPageHeader title="Skill" />
+  <SkillPanel
+    accounts={accounts}
+    client:load
+    csrfToken={auth.csrfToken}
+    currentUser={currentUser}
+    initialTokens={initialTokens}
+    isAdmin={isAdmin}
+    skillMarkdown={skillMarkdown}
+  />
+</AdminLayout>

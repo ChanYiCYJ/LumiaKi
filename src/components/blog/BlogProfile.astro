@@ -1,40 +1,71 @@
 ---
 import { Icon } from '@/components/ui/Icon';
-import { site, socialLinks } from '@/config/site';
+import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
+import { DEFAULT_LOCALE } from '@/i18n/config';
+import { getT } from '@/i18n';
 
-const links = socialLinks();
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const site = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
+const links = site.socialLinks;
 ---
 
-<section aria-labelledby="profile-heading" class="profile">
-  <p class="eyebrow" data-motion-intro style="--motion-order: 0">{site.tagline}</p>
-  <h1 class="profile-title" id="profile-heading">
-    <span class="motion-title-text" style="--motion-delay: 60ms">{site.shortName}</span><span
+<section
+  aria-labelledby="profile-heading"
+  class:list={['profile', { 'profile--with-media': Boolean(site.homeHeroImage) }]}
+>
+  <div class="profile-copy">
+  {
+    site.authorAvatar && (
+      <img
+        alt={site.author || site.name}
+        class="profile-avatar"
+        data-media-fallback="true"
+        decoding="async"
+        loading="eager"
+        src={site.authorAvatar}
+      />
+    )
+  }
+  <p class="eyebrow" data-motion-intro data-studio-display="tagline" data-studio-field="tagline" style="--motion-order: 0">{site.tagline}</p>
+  <h1 class="profile-title" data-studio-field="siteName" id="profile-heading">
+    <span class="motion-title-text" data-studio-display="shortName" style="--motion-delay: 60ms">{site.shortName}</span><span
       aria-hidden="true"
       class="profile-title-dot"
       data-motion-intro
       style="--motion-order: 1; --motion-rise: 0px">.</span
     >
   </h1>
-  <p class="profile-bio" data-motion-intro style="--motion-order: 2">{site.bio}</p>
+  <p class="profile-bio" data-motion-intro data-studio-display="bio" data-studio-field="homeBio" style="--motion-order: 2">{site.bio}</p>
 
   <div class="profile-meta" data-motion-intro style="--motion-order: 3">
-    <div>
-      <p class="meta-label">Writing about</p>
+    <div data-studio-field="focus">
+      <p class="meta-label">{t('profile.writingAbout')}</p>
       <ul class="profile-focus-list">
         {
           site.focus.map((item) => (
-            <li>{item}</li>
+            <li>
+              {item.iconUrl ? (
+                <img alt="" class="profile-focus-logo" decoding="async" src={item.iconUrl} />
+              ) : item.icon ? (
+                <Icon name={item.icon} size={14} />
+              ) : null}
+              {item.label}
+            </li>
           ))
         }
       </ul>
     </div>
     <div>
-      <p class="meta-label">Elsewhere</p>
+      <p class="meta-label">{t('profile.elsewhere')}</p>
       <ul class="profile-social-list">
         {
-          links.map((link) => (
-            <li>
+          links.map((link, index) =>
+            link.visible === false ? null : (
+              <li>
               <a
+                data-studio-field="socialLinks"
+                data-studio-social-index={index}
                 href={link.href}
                 rel={link.href.startsWith('http') ? 'noopener noreferrer' : undefined}
                 target={link.href.startsWith('http') ? '_blank' : undefined}
@@ -42,10 +73,25 @@ const links = socialLinks();
                 {link.label}
                 <Icon name="arrow-up-right" size={12} />
               </a>
-            </li>
-          ))
+              </li>
+            ),
+          )
         }
       </ul>
     </div>
   </div>
+  </div>
+  {
+    site.homeHeroImage && (
+      <figure class="profile-visual" data-studio-field="homeHeroImage">
+        <img
+          alt={`${site.name} 主视觉`}
+          data-media-fallback="true"
+          decoding="async"
+          loading="eager"
+          src={site.homeHeroImage}
+        />
+      </figure>
+    )
+  }
 </section>

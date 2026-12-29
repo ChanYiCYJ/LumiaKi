@@ -1,0 +1,89 @@
+---
+import ArticleItem from './ArticleItem.astro';
+import TimelineNav from './TimelineNav.astro';
+import StaggerContainer from '@/components/motion/StaggerContainer.astro';
+import type { TimelineYear } from '@/lib/content/timeline';
+import { DEFAULT_LOCALE } from '@/i18n/config';
+import { getT } from '@/i18n';
+
+interface Props {
+  groups: TimelineYear[];
+}
+
+const { groups } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const monthCount = groups.reduce((total, group) => total + group.months.length, 0);
+---
+
+<details class="timeline-mobile-index" data-motion-intro style="--motion-order: 4">
+  <summary>
+    <span>{t('timeline.title')}</span>
+    <span class="toc-count">{t('timeline.range', { years: groups.length, months: monthCount })}</span>
+  </summary>
+  <TimelineNav groups={groups} variant="mobile" />
+</details>
+
+<div class="articles-timeline-layout">
+  <div class="articles-timeline-main">
+    {
+      groups.map((yearGroup, yearIndex) => (
+        <section
+          aria-labelledby={`${yearGroup.id}-title`}
+          class="timeline-year"
+          data-timeline-year
+          id={yearGroup.id}
+        >
+          <header
+            class="timeline-year-head"
+            data-motion-group="timeline-years"
+            data-motion-reveal
+            style={`--motion-order: ${Math.min(yearIndex, 8)}`}
+          >
+            <h2 class="timeline-year-title" id={`${yearGroup.id}-title`}>
+              {yearGroup.year}
+            </h2>
+            <span class="timeline-year-count">{t('timeline.posts', { n: yearGroup.postCount })}</span>
+          </header>
+          <div class="timeline-months">
+            {yearGroup.months.map((month) => (
+              <section
+                aria-labelledby={`${month.id}-title`}
+                class="timeline-month"
+                data-timeline-month
+                id={month.id}
+              >
+                <header class="timeline-month-rail">
+                  <span aria-hidden="true" class="timeline-month-node" />
+                  <h3 class="timeline-month-title" id={`${month.id}-title`}>
+                    {month.label}
+                  </h3>
+                  <span class="timeline-month-count">{t('timeline.posts', { n: month.posts.length })}</span>
+                </header>
+                <StaggerContainer
+                  as="ol"
+                  class="timeline-entries"
+                  group={`timeline-${month.key}`}
+                  stagger={45}
+                >
+                  {month.posts.map((post, index) => (
+                    <li class="timeline-entry">
+                      <ArticleItem headingLevel="h4" index={index} post={post} variant="compact" />
+                    </li>
+                  ))}
+                </StaggerContainer>
+              </section>
+            ))}
+          </div>
+        </section>
+      ))
+    }
+  </div>
+
+  <aside aria-label={t('timeline.indexAria')} class="timeline-aside" data-motion-intro style="--motion-order: 4">
+    <div class="timeline-index">
+      <p class="toc-label">{t('timeline.label')}</p>
+      <TimelineNav groups={groups} />
+    </div>
+  </aside>
+</div>

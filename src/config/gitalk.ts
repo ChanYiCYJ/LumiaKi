@@ -193,7 +193,7 @@ export function resolveGitalkConfig(
     owner: merged.owner,
     admin: merged.admin,
     id: gitalkIssueId(post.path),
-    title: title || 'Lumia Blog comments',
+    title: title || 'Lumiaki comments',
     body,
     language: merged.language || post.language || 'zh-CN',
     labels: merged.labels.slice(0, 10),

@@ -3,28 +3,38 @@ import CoverImage from './CoverImage.astro';
 import AnimatedCard from '@/components/motion/AnimatedCard.astro';
 import type { PostSummary } from '@/lib/content/types';
 import { archiveParts, formatDate, formatReadingTime, formatShortDate } from '@/lib/format';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   post: PostSummary;
   variant?: 'default' | 'compact';
   showSummary?: boolean;
-  headingLevel?: 'h2' | 'h3';
+  headingLevel?: 'h2' | 'h3' | 'h4';
   index?: number;
 }
 
 const { post, variant = 'default', showSummary = true, headingLevel = 'h2', index = 0 } = Astro.props;
 const Heading = headingLevel;
 const compact = variant === 'compact';
-const href = `/posts/${post.slug}`;
-const year = archiveParts(post.publishedAt).year;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const href = localizePath(`/posts/${post.slug}`, locale);
+const year = archiveParts(post.publishedAt, locale).year;
 const hasSummary = showSummary && post.summary.trim().length > 0;
 ---
 
-<AnimatedCard as="article" class={compact ? 'article-item article-item--compact' : 'article-item'} order={index} rise={10}>
+<AnimatedCard
+  as="article"
+  class={compact ? 'article-item article-item--compact' : 'article-item'}
+  data-studio-post={post.id}
+  order={index}
+  rise={10}
+>
   {
     !compact && (
       <time class="article-item-date" datetime={post.publishedAt}>
-        <span class="date-day">{formatShortDate(post.publishedAt)}</span>
+        <span class="date-day">{formatShortDate(post.publishedAt, locale)}</span>
         <span class="date-year">{year}</span>
       </time>
     )
@@ -34,12 +44,12 @@ const hasSummary = showSummary && post.summary.trim().length > 0;
     <div class="article-item-kicker">
       {
         post.category && (
-          <a class="article-item-category" href={`/articles?category=${post.category.slug}`}>
+          <a class="article-item-category" href={localizePath(`/articles?category=${post.category.slug}`, locale)}>
             {post.category.name}
           </a>
         )
       }
-      {post.featured && <span class="article-item-badge">Featured</span>}
+      {post.featured && <span class="article-item-badge">{t('post.featured')}</span>}
     </div>
 
     <Heading class="article-item-title">
@@ -49,15 +59,15 @@ const hasSummary = showSummary && post.summary.trim().length > 0;
     {hasSummary && <p class="article-item-summary">{post.summary}</p>}
 
     <div class="article-item-meta">
-      <time datetime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+      <time datetime={post.publishedAt}>{formatDate(post.publishedAt, locale)}</time>
       <span aria-hidden="true">·</span>
-      <span>{formatReadingTime(post.readingMinutes)}</span>
+      <span>{formatReadingTime(post.readingMinutes, locale)}</span>
     </div>
   </div>
 
   {
     !compact && post.coverImage && (
-      <a aria-label={`阅读《${post.title}》`} class="article-item-cover" href={href} tabindex="-1">
+      <a aria-label={t('post.readArticle', { title: post.title })} class="article-item-cover" href={href} tabindex="-1">
         <CoverImage alt={post.coverAlt || post.title} src={post.coverImage} />
       </a>
     )

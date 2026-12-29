@@ -1,0 +1,17 @@
+---
+import { getT } from '@/i18n';
+import { DEFAULT_LOCALE, LOCALE_META } from '@/i18n/config';
+import type { AiTranslationInfo } from '@/lib/content/types';
+
+interface Props {
+  info: AiTranslationInfo;
+}
+
+const { info } = Astro.props;
+const requestedLocale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(requestedLocale);
+---
+
+<p class="ai-translation-notice" data-ai-translation>
+  {t('aiTranslation.notice', { contentLanguage: LOCALE_META[info.sourceLocale].label })}
+</p>

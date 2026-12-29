@@ -1,12 +1,16 @@
 ---
 import '@/styles/admin.css';
 import '@/styles/motion.css';
+import '@/styles/media.css';
 import LogoutButton from '@/components/admin/LogoutButton';
 import MotionHead from '@/components/motion/MotionHead.astro';
 import { AdminIcon, type AdminIconName } from '@/components/admin/AdminIcon';
-import ConversationSidebar from '@/components/admin/ConversationSidebar';
-import { adminThemeCss } from '@/lib/admin-theme';
+import AdminAiDock from '@/components/admin/AdminAiDock';
+import AdminThemeBoot from '@/components/admin/AdminThemeBoot.astro';
+import AdminThemeToggle from '@/components/admin/AdminThemeToggle';
+import { adminThemeCss, adminThemeInitialState } from '@/lib/admin-theme';
 import { APP_VERSION_LABEL, RELEASE_URL } from '@/config/version';
+import { hasAccountPermission } from '@/config/account-permissions';
 
 interface Props {
   title: string;
@@ -30,87 +34,128 @@ const { title, description, fluid = false } = Astro.props;
 const auth = Astro.locals.auth;
 const pathname = Astro.url.pathname;
 const user = auth?.user;
-const isAiHome = pathname === '/admin' || pathname === '/admin/';
 
-const groups: NavGroup[] = [
+const isAdmin = user?.role === 'admin';
+const canConfigureAgent = user ? hasAccountPermission(user, 'agent:configure') : false;
+const overviewLink: NavLink = {
+  href: '/admin',
+  label: '总览',
+  icon: 'layout-dashboard',
+  match: (path: string) => path === '/admin' || path === '/admin/',
+};
+const accountsLink: NavLink = {
+  href: '/admin/accounts',
+  label: '账号',
+  icon: 'users',
+  match: (path: string) => path === '/admin/accounts' || path.startsWith('/admin/accounts/'),
+};
+const workspaceLinks: NavLink[] = [overviewLink, ...(isAdmin ? [accountsLink] : [])];
+const contentLinks: NavLink[] = [
+  ...(isAdmin
+    ? [
+        {
+          href: '/admin/studio',
+          label: 'Studio',
+          icon: 'sparkles' as const,
+          match: (path: string) => path.startsWith('/admin/studio'),
+        },
+      ]
+    : []),
   {
-    label: 'Workspace',
-    links: [
-      {
-        href: '/admin/posts',
-        label: 'Posts',
-        icon: 'file-text',
-        match: (path) => path.startsWith('/admin/posts'),
-      },
-      {
-        href: '/admin/categories',
-        label: 'Categories',
-        icon: 'folder',
-        match: (path) => path.startsWith('/admin/categories'),
-      },
-      {
-        href: '/admin/tags',
-        label: 'Tags',
-        icon: 'hash',
-        match: (path) => path.startsWith('/admin/tags'),
-      },
-      {
-        href: '/admin/media',
-        label: 'Media',
-        icon: 'image',
-        match: (path) => path.startsWith('/admin/media'),
-      },
-      {
-        href: '/admin/comments',
-        label: 'Comments',
-        icon: 'message-square',
-        match: (path) => path.startsWith('/admin/comments'),
-      },
-      {
-        href: '/admin/pages',
-        label: 'Pages',
-        icon: 'files',
-        match: (path) => path.startsWith('/admin/pages'),
-      },
-    ],
+    href: '/admin/posts',
+    label: '文章',
+    icon: 'file-text',
+    match: (path: string) => path.startsWith('/admin/posts'),
   },
+  {
+    href: '/admin/categories',
+    label: '分类',
+    icon: 'folder',
+    match: (path: string) => path.startsWith('/admin/categories'),
+  },
+  {
+    href: '/admin/tags',
+    label: '标签',
+    icon: 'hash',
+    match: (path: string) => path.startsWith('/admin/tags'),
+  },
+  {
+    href: '/admin/media',
+    label: '媒体',
+    icon: 'image',
+    match: (path: string) => path.startsWith('/admin/media'),
+  },
+];
+const siteLinks: NavLink[] = [
+  {
+    href: '/admin/comments',
+    label: '评论',
+    icon: 'message-square',
+    match: (path: string) => path.startsWith('/admin/comments'),
+  },
+  ...(isAdmin || canConfigureAgent
+    ? [
+        {
+          href: '/admin/skill',
+          label: 'Skill',
+          icon: 'files' as const,
+          match: (path: string) =>
+            path.startsWith('/admin/skill') || path.startsWith('/admin/import'),
+        },
+      ]
+    : []),
+];
+const groups: NavGroup[] = [
+  { label: '工作台', links: workspaceLinks },
+  { label: '内容', links: contentLinks },
+  { label: '站点', links: siteLinks },
 ];
 
 const settingsLink: NavLink = {
   href: '/admin/settings',
-  label: 'Settings',
+  label: '设置',
   icon: 'settings',
-  match: (path) => path.startsWith('/admin/settings'),
+  match: (path: string) => path.startsWith('/admin/settings'),
 };
 const allLinks = [...groups.flatMap((group) => group.links), settingsLink];
 const activeLink = allLinks.find((link) => link.match(pathname));
 const isActive = (link: NavLink) => link === activeLink;
-const currentLabel = activeLink?.label ?? 'Workspace';
+const currentLabel =
+  activeLink?.label ?? (pathname === '/admin/account' ? '个人资料' : '后台');
 
 const displayName = user?.name?.trim() || user?.email || 'Account';
 const roleLabels: Record<string, string> = {
-  admin: 'Admin',
-  editor: 'Editor',
-  viewer: 'Viewer',
+  admin: '管理员',
+  editor: '编辑',
+  viewer: '只读',
 };
 const roleLabel = user ? (roleLabels[user.role] ?? user.role) : '';
 const initials =
   [...(displayName.match(/[\p{L}\p{N}]/u)?.[0] ?? displayName[0] ?? 'U')]
     .join('')
     .toUpperCase() || 'U';
-const sidebarToggleLabel = 'Collapse sidebar';
+const sidebarToggleLabel = '收起侧栏';
+const adminTheme = adminThemeInitialState(Astro.cookies.get('lumia-theme')?.value);
 ---
 
 <!doctype html>
-<html lang="zh-CN" data-admin-sidebar="expanded">
+<html
+  lang="zh-CN"
+  class={adminTheme.isDark ? 'dark' : undefined}
+  data-admin-sidebar="expanded"
+  data-default-theme="system"
+  data-theme={adminTheme.resolved}
+  data-theme-mode={adminTheme.mode}
+>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <meta name="description" content={description ?? 'Lumia Blog 管理后台'} />
+    <meta name="description" content={description ?? 'Lumiaki 管理后台'} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>{title} · Lumia Blog</title>
+    <title>{title} · Lumiaki</title>
     <style is:inline set:html={adminThemeCss()}></style>
+    <AdminThemeBoot />
     <script is:inline>
       (() => {
         try {
@@ -130,7 +175,7 @@ const sidebarToggleLabel = 'Collapse sidebar';
         <aside aria-label="管理后台导航" class="admin-sidebar" id="admin-sidebar">
           <div class="admin-sidebar-frame">
             <div class="admin-sidebar-top">
-              <a aria-label="Lumia Blog 管理后台" class="admin-brand" href="/admin">
+              <a aria-label="Lumiaki 后台首页" class="admin-brand" href="/admin" title="返回后台首页">
                 <span class="admin-brand-mark">
                   <svg aria-hidden="true" fill="none" height="22" viewBox="0 0 24 24" width="22">
                     <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.5"></circle>
@@ -139,8 +184,7 @@ const sidebarToggleLabel = 'Collapse sidebar';
                   </svg>
                 </span>
                 <span class="admin-brand-copy">
-                  <span class="admin-brand-word">Lumia</span>
-                  <span class="admin-brand-suffix">Blog</span>
+                  <span class="admin-brand-word">Lumiaki</span>
                 </span>
               </a>
               <button
@@ -163,7 +207,7 @@ const sidebarToggleLabel = 'Collapse sidebar';
             </div>
 
             <div class="admin-sidebar-scroll">
-              <nav aria-label="后台导航">
+              <nav aria-label="后台主导航">
                 {groups.map((group) => (
                   <div class="admin-nav-group">
                     <p class="admin-nav-label">{group.label}</p>
@@ -188,13 +232,10 @@ const sidebarToggleLabel = 'Collapse sidebar';
                   </div>
                 ))}
               </nav>
-              {isAiHome && (
-                <ConversationSidebar client:load csrfToken={auth?.csrfToken ?? ''} />
-              )}
             </div>
 
             <div class="admin-sidebar-bottom">
-              <nav aria-label="账户与设置">
+              <nav aria-label="设置">
                 <ul class="admin-nav-list">
                   <li>
                     <a
@@ -212,12 +253,26 @@ const sidebarToggleLabel = 'Collapse sidebar';
                   </li>
                 </ul>
               </nav>
-              <div class="admin-account">
-                <span aria-hidden="true" class="admin-account-avatar">{initials}</span>
-                <div class="admin-account-copy">
-                  <p class="admin-account-name">{displayName}</p>
-                  <p class="admin-account-meta">{roleLabel} · {user.email}</p>
-                </div>
+              <div
+                class="admin-account"
+                data-admin-account
+                data-current-user-id={user.id}
+                data-current-user-role={user.role}
+              >
+                <a
+                  aria-current={pathname === '/admin/account' ? 'page' : undefined}
+                  class="admin-account-link"
+                  href="/admin/account"
+                  title="个人资料"
+                >
+                  <span aria-hidden="true" class="admin-account-avatar" data-admin-account-avatar>
+                    {user.avatarUrl ? <img alt="" referrerpolicy="no-referrer" src={user.avatarUrl} /> : initials}
+                  </span>
+                  <span class="admin-account-copy">
+                    <span class="admin-account-name">{displayName}</span>
+                    <span class="admin-account-meta">{roleLabel} · {user.email}</span>
+                  </span>
+                </a>
                 <LogoutButton
                   className="admin-logout"
                   client:idle
@@ -243,15 +298,16 @@ const sidebarToggleLabel = 'Collapse sidebar';
             </button>
             <span class="admin-topbar-context">{currentLabel}</span>
             <span class="admin-topbar-spacer"></span>
+            <AdminThemeToggle client:load />
             <a
               class="admin-topbar-link"
               href={RELEASE_URL}
               rel="noopener noreferrer"
               target="_blank"
-              title={`Lumia Blog ${APP_VERSION_LABEL} release notes`}
+              title={`Lumiaki ${APP_VERSION_LABEL} release notes`}
             >{APP_VERSION_LABEL}</a>
             <a class="admin-topbar-link" href="/" rel="noreferrer" target="_blank">
-              View site
+              查看站点
               <AdminIcon name="arrow-up-right" size={13} />
             </a>
           </header>
@@ -263,11 +319,30 @@ const sidebarToggleLabel = 'Collapse sidebar';
         </div>
 
         <div aria-hidden="true" class="admin-scrim" data-sidebar-scrim></div>
+        <AdminAiDock
+          client:only="react"
+          canWrite={auth?.user.role !== 'viewer'}
+          csrfToken={auth?.csrfToken ?? ''}
+          isAdmin={auth?.user.role === 'admin'}
+        />
       </div>
     ) : (
-      <div class="grid min-h-screen place-items-center p-6 text-sm text-zinc-500">
-        <a class="admin-btn" href="/login">请先登录</a>
-      </div>
+      <main class="login-page">
+        <div class="login-shell">
+          <div class="login-panel">
+            <div class="login-card">
+              <div class="login-form-body">
+                <header class="login-form-head">
+                  <p class="login-kicker">管理后台</p>
+                  <h2 class="login-title">需要登录</h2>
+                  <p class="login-description">登录账号后即可访问 Lumiaki 工作台。</p>
+                </header>
+                <a class="admin-btn admin-btn--primary login-submit" href="/login">前往登录</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
     )}
 
     <script>
@@ -401,6 +476,40 @@ const sidebarToggleLabel = 'Collapse sidebar';
         }, { passive: true });
 
         document.addEventListener('astro:page-load', syncFromPageState);
+
+        window.addEventListener('lumia:account-updated', (event) => {
+          const detail = (event as CustomEvent<{
+            id?: string;
+            name?: string;
+            role?: string;
+            avatarUrl?: string | null;
+          }>).detail;
+          const account = document.querySelector<HTMLElement>('[data-admin-account]');
+          if (!detail?.id || !account || account.dataset.currentUserId !== detail.id) return;
+          if (detail.role && detail.role !== account.dataset.currentUserRole) {
+            window.location.reload();
+            return;
+          }
+          const nameNode = account.querySelector<HTMLElement>('.admin-account-name');
+          if (nameNode && typeof detail.name === 'string' && detail.name.trim()) {
+            nameNode.textContent = detail.name;
+          }
+          const avatarNode = account.querySelector<HTMLElement>('[data-admin-account-avatar]');
+          if (avatarNode && detail.avatarUrl !== undefined) {
+            avatarNode.textContent = '';
+            if (detail.avatarUrl) {
+              const image = document.createElement('img');
+              image.alt = '';
+              image.referrerPolicy = 'no-referrer';
+              image.src = detail.avatarUrl;
+              avatarNode.appendChild(image);
+            } else {
+              const source = (detail.name ?? nameNode?.textContent ?? '').trim() || 'U';
+              const first = source.match(/[\p{L}\p{N}]/u)?.[0] ?? source[0] ?? 'U';
+              avatarNode.textContent = first.toUpperCase();
+            }
+          }
+        });
       }
 
       syncFromPageState();

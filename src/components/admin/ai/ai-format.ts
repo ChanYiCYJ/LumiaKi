@@ -1,4 +1,8 @@
 const TOOL_LABELS: Record<string, string> = {
+  insert_node: '插入内容',
+  replace_node: '修改段落',
+  delete_node: '删除内容',
+  search_document: '检索正文',
   search_posts: '检索文章',
   get_post: '读取文章',
   create_post: '创建文章草稿',

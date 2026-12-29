@@ -1,10 +1,10 @@
-# AGENTS.md — Lumia Blog
+# AGENTS.md — Lumiaki
 
 本文件面向在本仓库继续工作的 AI Agent / 开发者。先读本文件，再读相关设计文档。
 
 ## 1. 项目定位
 
-Lumia Blog 是独立产品，不是 Lumia Chat 的前端壳。它结合：
+Lumiaki 是独立产品，不是 Lumia Chat 的前端壳。它结合：
 
 - Astro SSR + React 19 + TypeScript Strict；
 - Cloudflare Worker 内的同一套 SSR/API/AI Runtime；
@@ -23,6 +23,8 @@ Lumia Blog 是独立产品，不是 Lumia Chat 的前端壳。它结合：
 - [docs/haklex-integration.md](docs/haklex-integration.md) — 编辑器、渲染器、LiteXML、Diff Review 数据流。
 - [docs/api.md](docs/api.md) — API 合约。
 - [docs/cloudflare-deployment.md](docs/cloudflare-deployment.md) — D1/KV/R2、Secrets、部署、排障。
+- [docs/lumia-studio-audit.md](docs/lumia-studio-audit.md) — Studio 前的数据归属/API/Haklex 审计与最小改动清单。
+- [docs/lumia-studio.md](docs/lumia-studio.md) — Lumiaki Studio 真实前台画布、Settings 双向同步、首页模块与页面管理。
 
 ## 3. 常用命令
 
@@ -138,6 +140,8 @@ npm run build
 - Auth/Content 版本/Provider/Approval/Generation 集成：`tests/server-integration.test.ts`
 - 公开只读 SQL 边界：`tests/repositories.test.ts`
 - 后台管理（文章分页/批量、分类标签、站点设置）：`tests/admin-management.test.ts`
+- 账号角色/附加权限/头像/最后管理员保护、令牌作用域上限与实时角色校验：`tests/accounts.test.ts`
+- GitHub OAuth 登录绑定（state 签名、绑定/登录/冲突/解绑/错误映射）：`tests/github-oauth.test.ts`
 
 浏览器/E2E 验证：
 
@@ -160,8 +164,8 @@ npm run build
 - 未接入 Cloudflare Queues（目标拓扑只用了 D1/KV/R2）。
 - 插件 UI 描述符已建模但尚未在管理 UI 中做按描述符的通用渲染。
 - 没有真实 Provider 凭据的仓库内验证；E2E 使用测试替身。
-- 认证为单站点 bootstrap 模型，无公开注册/找回密码。
+- 认证为单站点 bootstrap 模型，无公开注册/找回密码/账号删除/修改登录邮箱；可选 GitHub OAuth 仅用于已绑定现有账号登录（不自动注册/自动绑定，不保存 GitHub access token），子账号由管理员在 `/admin/accounts` 创建（角色与 `agent:configure` 附加权限），Skill 令牌按所属账号角色限制作用域并实时校验角色。
 - 评论数据模型/审核接口尚未提供；后台 Comments 只有真实空状态。
-- 后台 Settings 只写入现有 `site_settings` 键；公开前台的站点身份仍读取 `src/config/site.ts`，不要伪造未被消费的后台 SEO/Writing 字段。
+- 公开前台站点身份现在由 `site_settings` 驱动（仅缺失时回退 `src/config/site.ts`）；`/admin/studio` 的全局字段通过现有 Settings API 写入同一份数据。Home 模块使用现有 `pages` 表中保留 slug `home-modules`，不新建内容表。Studio 尚未实现“设为任意页面为首页”与 AI 建议 UI。
 
 如果修改这些内容，请同时更新 README、ARCHITECTURE 与对应 docs。

@@ -1,4 +1,5 @@
 import type { SerializedEditorState } from 'lexical';
+import type { Locale } from '@/i18n/config';
 
 import type { TocEntry } from './lexical';
 
@@ -30,9 +31,20 @@ export interface PostSummary {
   tags: TagRef[];
 }
 
+export interface AiTranslationInfo {
+  /** Locale of the article this version was translated from. */
+  sourceLocale: Locale;
+  sourcePostId?: string;
+  providerId?: string;
+  modelId?: string;
+  translatedAt?: string;
+}
+
 export interface ArticleDetail extends PostSummary {
   content: SerializedEditorState;
   toc: TocEntry[];
+  /** Present when this version was created by an AI translation run. */
+  aiTranslation: AiTranslationInfo | null;
 }
 
 export interface PostListResult {
@@ -75,4 +87,6 @@ export interface PublishedListQuery {
   tagSlug?: string;
   query?: string;
   sort?: PostSort;
+  locale?: Locale;
 }
+

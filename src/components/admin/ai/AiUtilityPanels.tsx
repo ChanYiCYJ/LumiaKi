@@ -1,5 +1,6 @@
 import { FileStack, Plug, Puzzle, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ApiClientError, apiJson } from '@/lib/sse-client';
 import { AI_EVENTS } from './ai-events';
 import { formatRelativeTime, toolDisplayName } from './ai-format';
@@ -10,12 +11,13 @@ type PanelId = 'drafts' | 'approvals' | 'plugins' | 'providers';
 const PANELS: Array<{
   id: PanelId;
   label: string;
+  title: string;
   icon: typeof FileStack;
 }> = [
-  { id: 'drafts', label: 'Drafts', icon: FileStack },
-  { id: 'approvals', label: 'Approvals', icon: ShieldCheck },
-  { id: 'plugins', label: 'Plugins', icon: Puzzle },
-  { id: 'providers', label: 'Providers', icon: Plug },
+  { id: 'drafts', label: '草稿', title: 'AI 草稿', icon: FileStack },
+  { id: 'approvals', label: '审批', title: '操作审批', icon: ShieldCheck },
+  { id: 'plugins', label: '插件', title: '插件', icon: Puzzle },
+  { id: 'providers', label: '模型', title: '模型配置', icon: Plug },
 ];
 
 interface DraftView {
@@ -118,7 +120,7 @@ function DraftsPanel({ csrfToken, canWrite }: { csrfToken: string; canWrite: boo
       window.location.assign(
         result.targetType === 'post'
           ? `/admin/posts/${encodeURIComponent(result.targetId)}/edit`
-          : `/admin/pages/${encodeURIComponent(result.targetId)}`,
+          : `/admin/studio?page=${encodeURIComponent(result.targetId)}`,
       );
     } catch (caught) {
       setError(messageOf(caught));
@@ -194,7 +196,7 @@ function DraftsPanel({ csrfToken, canWrite }: { csrfToken: string; canWrite: boo
                     className="ai-panel-action"
                     href={
                       item.targetType === 'page'
-                        ? `/admin/pages/${encodeURIComponent(item.targetId)}`
+                        ? `/admin/studio?page=${encodeURIComponent(item.targetId)}`
                         : `/admin/posts/${encodeURIComponent(item.targetId)}/edit`
                     }
                   >
@@ -459,20 +461,30 @@ export default function AiUtilityPanels({
   isAdmin: boolean;
 }) {
   const [panel, setPanel] = useState<PanelId | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [urlSynced, setUrlSynced] = useState(false);
 
   useEffect(() => {
     const requested = new URL(window.location.href).searchParams.get('panel');
-    if (requested === 'drafts' || requested === 'approvals' || requested === 'plugins' || requested === 'providers') {
+    if (
+      requested === 'drafts' ||
+      requested === 'approvals' ||
+      requested === 'plugins' ||
+      requested === 'providers'
+    ) {
       setPanel(requested);
     }
+    setUrlSynced(true);
+    setMounted(true);
   }, []);
 
   useEffect(() => {
+    if (!urlSynced) return;
     const url = new URL(window.location.href);
     if (panel) url.searchParams.set('panel', panel);
     else url.searchParams.delete('panel');
     window.history.replaceState(window.history.state, '', url);
-  }, [panel]);
+  }, [panel, urlSynced]);
 
   useEffect(() => {
     if (!panel) return;
@@ -484,6 +496,45 @@ export default function AiUtilityPanels({
   }, [panel]);
 
   const active = PANELS.find((item) => item.id === panel);
+  const overlay =
+    mounted && panel
+      ? createPortal(
+          <>
+            <button
+              aria-label="关闭管理面板"
+              className="ai-panel-scrim"
+              onClick={() => setPanel(null)}
+              type="button"
+            />
+            <aside
+              aria-label={`${active?.title ?? ''}面板`}
+              aria-modal="true"
+              className="ai-utility-panel"
+              role="dialog"
+            >
+              <header className="ai-utility-panel-head">
+                <h2>{active?.title}</h2>
+                <button
+                  aria-label="关闭面板"
+                  className="ai-panel-icon-button"
+                  onClick={() => setPanel(null)}
+                  type="button"
+                >
+                  <X aria-hidden="true" size={16} />
+                </button>
+              </header>
+              <div className="ai-utility-panel-body">
+                {panel === 'drafts' && <DraftsPanel canWrite={canWrite} csrfToken={csrfToken} />}
+                {panel === 'approvals' && <ApprovalsPanel csrfToken={csrfToken} />}
+                {panel === 'plugins' && <PluginsPanel csrfToken={csrfToken} isAdmin={isAdmin} />}
+                {panel === 'providers' && <AiProvidersPanel csrfToken={csrfToken} isAdmin={isAdmin} />}
+              </div>
+            </aside>
+          </>,
+          document.body,
+        )
+      : null;
+
   return (
     <div className="ai-utility-dock">
       <div aria-label="AI 管理面板" className="ai-utility-buttons" role="toolbar">
@@ -491,48 +542,20 @@ export default function AiUtilityPanels({
           const Icon = item.icon;
           return (
             <button
+              aria-label={item.label}
               aria-pressed={panel === item.id}
               className={`ai-utility-button${panel === item.id ? ' is-active' : ''}`}
               key={item.id}
               onClick={() => setPanel(panel === item.id ? null : item.id)}
-              title={item.label}
+              title={item.title}
               type="button"
             >
               <Icon aria-hidden="true" size={14} />
-              <span>{item.label}</span>
             </button>
           );
         })}
       </div>
-      {panel && (
-        <>
-          <button
-            aria-label="关闭管理面板"
-            className="ai-panel-scrim"
-            onClick={() => setPanel(null)}
-            type="button"
-          />
-          <aside aria-label={`${active?.label ?? ''} 管理面板`} className="ai-utility-panel" role="dialog">
-            <header className="ai-utility-panel-head">
-              <h2>{active?.label}</h2>
-              <button
-                aria-label="关闭面板"
-                className="ai-panel-icon-button"
-                onClick={() => setPanel(null)}
-                type="button"
-              >
-                <X aria-hidden="true" size={16} />
-              </button>
-            </header>
-            <div className="ai-utility-panel-body">
-              {panel === 'drafts' && <DraftsPanel canWrite={canWrite} csrfToken={csrfToken} />}
-              {panel === 'approvals' && <ApprovalsPanel csrfToken={csrfToken} />}
-              {panel === 'plugins' && <PluginsPanel csrfToken={csrfToken} isAdmin={isAdmin} />}
-              {panel === 'providers' && <AiProvidersPanel csrfToken={csrfToken} isAdmin={isAdmin} />}
-            </div>
-          </aside>
-        </>
-      )}
+      {overlay}
     </div>
   );
 }

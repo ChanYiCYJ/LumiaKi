@@ -1,6 +1,8 @@
 import type {
   CategoryRecord,
+  CategoryTranslationsInput,
   TagRecord,
+  TagTranslationsInput,
   TaxonomyRepository,
 } from '../db/taxonomy-repository';
 import type { TaxonomyServicePort } from '@/ai/types/tool';
@@ -28,22 +30,34 @@ export class TaxonomyService implements TaxonomyServicePort {
     return this.taxonomy.getTagById(id);
   }
 
-  createCategory(input: { name: string; slug?: string; description?: string | null }): Promise<CategoryRecord> {
+  createCategory(input: {
+    name: string;
+    slug?: string;
+    description?: string | null;
+    translations?: CategoryTranslationsInput;
+  }): Promise<CategoryRecord> {
     return this.taxonomy.createCategory({
       name: input.name.trim(),
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
       description: input.description?.trim() || null,
+      ...(input.translations !== undefined ? { translations: input.translations } : {}),
     });
   }
 
   updateCategory(
     id: string,
-    input: { name: string; slug?: string; description?: string | null },
+    input: {
+      name: string;
+      slug?: string;
+      description?: string | null;
+      translations?: CategoryTranslationsInput;
+    },
   ): Promise<CategoryRecord | null> {
     return this.taxonomy.updateCategory(id, {
       name: input.name.trim(),
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
       description: input.description?.trim() || null,
+      ...(input.translations !== undefined ? { translations: input.translations } : {}),
     });
   }
 
@@ -51,17 +65,22 @@ export class TaxonomyService implements TaxonomyServicePort {
     return this.taxonomy.deleteCategory(id);
   }
 
-  createTag(input: { name: string; slug?: string }): Promise<TagRecord> {
+  createTag(input: { name: string; slug?: string; translations?: TagTranslationsInput }): Promise<TagRecord> {
     return this.taxonomy.createTag({
       name: input.name.trim(),
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
+      ...(input.translations !== undefined ? { translations: input.translations } : {}),
     });
   }
 
-  updateTag(id: string, input: { name: string; slug?: string }): Promise<TagRecord | null> {
+  updateTag(
+    id: string,
+    input: { name: string; slug?: string; translations?: TagTranslationsInput },
+  ): Promise<TagRecord | null> {
     return this.taxonomy.updateTag(id, {
       name: input.name.trim(),
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
+      ...(input.translations !== undefined ? { translations: input.translations } : {}),
     });
   }
 

@@ -5,7 +5,11 @@ import { getEnv } from '@/server/env';
 import { PostRepository } from '@/server/db/post-repository';
 import { EditorPreview } from '@/modules/editor/components/EditorPreview';
 import type { ArticleDetail } from '@/lib/content/types';
+import { parseAiTranslation } from '@/lib/content/mapper';
 import type { SerializedEditorState } from 'lexical';
+import { getPublicSiteConfig } from '@/server/services/public-site-config';
+import { DEFAULT_LOCALE, LOCALE_META } from '@/i18n/config';
+import { initialThemeStateFromCookie } from '@/lib/theme-preference';
 
 const auth = Astro.locals.auth;
 if (!auth) return Astro.redirect('/login');
@@ -16,6 +20,9 @@ const repo = new PostRepository(env.DB);
 const post = await repo.getCurrentById(id);
 if (!post) return Astro.redirect('/admin/posts');
 const taxonomy = await repo.getTaxonomy(id);
+const locale = post.locale ?? DEFAULT_LOCALE;
+Astro.locals.locale = locale;
+Astro.locals.siteConfig = await getPublicSiteConfig(env, locale);
 const metadata = post.metadata ?? {};
 const coverImage = typeof metadata.coverImage === 'string' && metadata.coverImage ? metadata.coverImage : null;
 const coverAlt = typeof metadata.coverAlt === 'string' && metadata.coverAlt ? metadata.coverAlt : null;
@@ -40,7 +47,12 @@ const previewArticle: ArticleDetail = {
   tags: taxonomy.tags,
   content: post.lexicalState as SerializedEditorState,
   toc: [],
+  aiTranslation: parseAiTranslation(metadata.aiTranslation),
 };
+const initialPreviewTheme = initialThemeStateFromCookie(
+  Astro.cookies.get('lumia-theme')?.value,
+  'system',
+).resolved;
 ---
 
 <PublicLayout
@@ -68,7 +80,7 @@ const previewArticle: ArticleDetail = {
     <div class="article-grid">
       <article class="article-shell">
         <div class="article-body" data-article-content>
-          <EditorPreview client:load lang="zh-CN" theme="light" value={post.lexicalState} />
+          <EditorPreview client:load initialTheme={initialPreviewTheme} lang={LOCALE_META[locale].htmlLang} value={post.lexicalState} />
         </div>
       </article>
     </div>

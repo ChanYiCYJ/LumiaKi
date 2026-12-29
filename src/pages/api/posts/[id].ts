@@ -23,6 +23,7 @@ export const GET: APIRoute = withApi(
       throw new NotFoundError('文章不存在');
     }
     const taxonomy = await repo.getTaxonomy(id);
+    const translations = await repo.listGroupTranslations(post.translationGroupId ?? post.id);
     return jsonResponse(
       {
         post: {
@@ -33,6 +34,7 @@ export const GET: APIRoute = withApi(
           publishedRevisionId: post.publishedRevisionId,
           publishedAt: post.publishedAt,
           taxonomy,
+          translations,
         },
       },
       context,
@@ -67,6 +69,10 @@ export const PUT: APIRoute = withApi(
       actorId: auth.user.id,
     });
     if (!updated) throw new NotFoundError('文章不存在');
+    if (input.slug !== undefined) {
+      const slugUpdated = await service.updatePostSlug(id, input.slug);
+      if (!slugUpdated) throw new NotFoundError('文章不存在');
+    }
     const fresh = await service.getCurrentPost(id);
     const taxonomy = await service.getTaxonomy(id);
     await recordAudit(new AuditRepository(env.DB), {
@@ -79,15 +85,17 @@ export const PUT: APIRoute = withApi(
         version: updated.version,
         previousStatus: existing.status,
         hasUnpublishedChanges: fresh?.hasUnpublishedChanges ?? false,
+        ...(input.slug !== undefined ? { slug: fresh?.slug ?? input.slug } : {}),
       },
     });
     return jsonResponse(
       {
         post: {
-          ...updated,
+          ...(fresh ? postToDocument(fresh) : updated),
           ...(fresh
             ? {
                 hasUnpublishedChanges: fresh.hasUnpublishedChanges,
+                revisionId: fresh.revisionId,
                 currentRevisionId: fresh.currentRevisionId,
                 publishedRevisionId: fresh.publishedRevisionId,
                 publishedAt: fresh.publishedAt,

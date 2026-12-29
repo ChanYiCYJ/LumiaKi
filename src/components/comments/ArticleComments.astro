@@ -2,28 +2,33 @@
 import FadeIn from '@/components/motion/FadeIn.astro';
 import GitalkComments from './GitalkComments';
 import { resolveGitalkConfig } from '@/config/gitalk';
-import { site } from '@/config/site';
 import type { ArticleDetail } from '@/lib/content/types';
 import { getEnv } from '@/server/env';
 import { SiteSettingsRepository } from '@/server/db/site-settings-repository';
+import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   post: ArticleDetail;
 }
 
 const { post } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
 const env = getEnv();
+const site = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
 const siteUrl =
   typeof env.SITE_URL === 'string' && env.SITE_URL.trim()
     ? env.SITE_URL.trim().replace(/\/+$/, '')
     : Astro.url.origin;
-const path = `/posts/${post.slug}`;
+const path = localizePath(`/posts/${post.slug}`, locale);
 const storedGitalk = await new SiteSettingsRepository(env.DB).get('gitalk');
 const config = resolveGitalkConfig(env, {
   path,
   title: `${post.title} · ${site.name}`,
   body: `${siteUrl}${path}\n\n${post.summary}`.trim(),
-  language: site.locale,
+  language: locale,
 }, storedGitalk);
 // Gitalk handles the OAuth callback by reading `?code=`. Load it immediately
 // on that return visit instead of waiting for the comments area to scroll in.
@@ -41,14 +46,14 @@ const hasOAuthCode = Astro.url.searchParams.has('code');
         order={0}
       >
         <h2 class="section-title" id="comments-heading">
-          Comments
+          {t('post.commentsTitle')}
         </h2>
-        <span class="section-note">通过 GitHub 账号参与讨论</span>
+        <span class="section-note">{t('post.commentsNote')}</span>
       </FadeIn>
       {hasOAuthCode ? (
-        <GitalkComments client:load config={config} />
+        <GitalkComments client:load config={config} locale={locale} />
       ) : (
-        <GitalkComments client:visible config={config} />
+        <GitalkComments client:visible config={config} locale={locale} />
       )}
     </section>
   )

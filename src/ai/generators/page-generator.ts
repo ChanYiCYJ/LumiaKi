@@ -8,22 +8,34 @@ import {
   type PageSchemaDocument as PageSchemaDocumentType,
 } from './schema-generator';
 
-const PAGE_SYSTEM_PROMPT = `You design schema-driven pages for Lumia Blog.
+const PAGE_SYSTEM_PROMPT = `You design schema-driven pages for Lumiaki.
 Return ONLY one JSON object, no Markdown fence and no commentary, matching this TypeScript shape:
 {
   "version": 1,
   "title": string,
   "description"?: string,
   "sections": Array<
-    | { "type": "hero", "heading": string, "subheading"?: string, "eyebrow"?: string, "imageUrl"?: string, "primaryCta"?: { "label": string, "href": string } }
-    | { "type": "richText", "title"?: string, "litexml": string }
-    | { "type": "featureGrid", "title"?: string, "features": Array<{ "title": string, "description": string, "icon"?: string }> }
+    | { "type": "hero", "heading": string, "subheading"?: string, "eyebrow"?: string, "imageUrl"?: string, "backgroundImage"?: string, "primaryCta"?: { "label": string, "href": string } }
+    | { "type": "richText", "title"?: string, "litexml": string, ...layout }
+    | { "type": "callout", "tone"?: "info" | "tip" | "warning" | "success", "title"?: string, "body": string, ...layout }
+    | { "type": "steps", "title"?: string, "description"?: string, "steps": Array<{ "title": string, "description": string }>, ...layout }
+    | { "type": "faq", "title"?: string, "description"?: string, "items": Array<{ "question": string, "answer": string }>, ...layout }
+    | { "type": "chart", "title"?: string, "chartType": "bar" | "line" | "pie", "data": Array<{ "label": string, "value": number }>, "unit"?: string, "caption"?: string, ...layout }
+    | { "type": "featureGrid", "title"?: string, "features": Array<{ "title": string, "description": string, "icon"?: string }>, ...layout }
+    | { "type": "bookList", "title"?: string, "description"?: string, "books": Array<{ "title": string, "author"?: string, "coverUrl"?: string, "url"?: string, "description"?: string, "tag"?: string, "rating"?: 0|1|2|3|4|5 }>, ...layout }
+    | { "type": "friendLinks", "title"?: string, "description"?: string, "links": Array<{ "name": string, "url": string, "description"?: string, "avatarUrl"?: string }>, ...layout }
+    | { "type": "cardList", "title"?: string, "description"?: string, "items": Array<{ "title": string, "description"?: string, "meta"?: string, "badge"?: string, "imageUrl"?: string, "href"?: string }>, ...layout }
+    | { "type": "mediaGallery", "title"?: string, "description"?: string, "layout"?: "grid" | "masonry" | "strip", "columns"?: 2 | 3 | 4, "aspect"?: "auto" | "square" | "landscape" | "portrait" | "video", "items": Array<{ "type"?: "image" | "video" | "audio", "src": string, "posterUrl"?: string, "mediaId"?: string, "title"?: string, "caption"?: string, "alt"?: string, "href"?: string, "width"?: number, "height"?: number }>, ...layout }
+    | { "type": "mediaShowcase", "title"?: string, "description"?: string, "items": Array<{ "title": string, "description"?: string, "badge"?: string, "meta"?: string, "mediaType"?: "image" | "video" | "audio", "src"?: string, "posterUrl"?: string, "href"?: string, "alt"?: string, "width"?: number, "height"?: number }>, ...layout }
     | { "type": "cta", "heading": string, "description"?: string, "buttonLabel": string, "buttonHref": string }
   >
 }
+layout (on richText, callout, steps, faq, chart, featureGrid, bookList, friendLinks, cardList, mediaGallery, mediaShowcase) = { "background"?: "none" | "subtle" | "contrast", "backgroundImage"?: string, "spacing"?: "compact" | "normal" | "spacious", "width"?: "narrow" | "standard" | "full", "widthPercent"?: integer 50-100, "align"?: "left" | "center", "visible"?: boolean }.
+Start standalone content pages with one hero, end with one cta, and keep a clear section order (overview -> body/steps -> supporting callout/faq/lists -> cta). Use h2-h6 (not h1) inside richText LiteXML; no Markdown syntax.
 Allowed section types: ${PAGE_SECTION_CATALOG.map((item) => `${item.type} (${item.description})`).join('; ')}.
+All URLs (imageUrl, backgroundImage, coverUrl, url, avatarUrl, src, posterUrl, href, buttonHref) must be site-relative paths starting with /, #anchors, or http(s) URLs; use /api/media/... content URLs for real library assets when the user provides them.
 For richText sections, litexml must be valid Haklex LiteXML wrapped in <doc>...</doc>; use tags like <h2>, <p>, <ul>, <b>, <codeblock>, never Markdown syntax.
-Do not emit HTML, scripts, styles, unknown section types or unknown fields. Use 2-5 sections.`;
+Do not emit HTML, scripts, styles, unknown section types or unknown fields. Use 3-7 sections.`;
 
 function extractJsonObject(text: string): unknown {
   const trimmed = text.trim();

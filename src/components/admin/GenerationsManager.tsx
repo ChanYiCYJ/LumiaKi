@@ -77,7 +77,7 @@ export default function GenerationsManager({
       window.location.assign(
         result.targetType === 'post'
           ? `/admin/posts/${encodeURIComponent(result.targetId)}/edit`
-          : `/admin/pages/${encodeURIComponent(result.targetId)}`,
+          : `/admin/studio?page=${encodeURIComponent(result.targetId)}`,
       );
     } catch (caught) {
       setError(messageOf(caught));
@@ -159,7 +159,7 @@ export default function GenerationsManager({
                       className="admin-button px-3 py-1.5 text-xs"
                       href={
                         generation.targetType === 'page'
-                          ? `/admin/pages/${encodeURIComponent(generation.targetId)}`
+                          ? `/admin/studio?page=${encodeURIComponent(generation.targetId)}`
                           : `/admin/posts/${encodeURIComponent(generation.targetId)}/edit`
                       }
                     >

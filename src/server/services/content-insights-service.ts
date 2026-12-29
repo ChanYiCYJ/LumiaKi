@@ -49,7 +49,7 @@ export class ContentInsightsService implements ContentInsightsPort {
       media: { total: mediaTotal },
       comments: {
         available: false,
-        reason: 'Lumia Blog 当前未启用评论存储，因此无法查询评论。',
+        reason: 'Lumiaki 当前未启用评论存储，因此无法查询评论。',
       },
     };
   }

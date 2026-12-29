@@ -7,11 +7,12 @@ const searchMedia = defineTool({
   name: 'search_media',
   label: '搜索媒体',
   description:
-    'Search uploaded media by filename/alt text. Returns media ids, URLs, MIME types and sizes. Read-only.',
+    'Search uploaded media by filename, original filename, alt text, description, category or tags. Optionally filter by kind (image/video/audio/document). Returns media ids, URLs, MIME types, dimensions and metadata. Read-only.',
   pluginId: 'media',
   inputSchema: z
     .object({
       query: z.string().trim().max(200).optional(),
+      kind: z.enum(['image', 'video', 'audio', 'document']).optional(),
       limit: z.number().int().min(1).max(30).default(10),
     })
     .strict(),

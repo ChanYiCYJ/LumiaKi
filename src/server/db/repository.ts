@@ -1,4 +1,5 @@
 import type { D1Database, D1PreparedStatement, D1Result } from '@cloudflare/workers-types';
+import { DEFAULT_LOCALE, type Locale } from '@/i18n/config';
 
 export type Db = D1Database;
 
@@ -72,13 +73,14 @@ export async function allocateUniqueSlug(
   db: Db,
   table: 'posts' | 'pages',
   desired: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<string> {
   const base = slugify(desired);
   let candidate = base;
   for (let suffix = 2; suffix < 10_000; suffix += 1) {
     const row = await db
-      .prepare(`SELECT id FROM ${table} WHERE slug = ? LIMIT 1`)
-      .bind(candidate)
+      .prepare(`SELECT id FROM ${table} WHERE slug = ? AND locale = ? LIMIT 1`)
+      .bind(candidate, locale)
       .first<{ id: string }>();
     if (!row) return candidate;
     candidate = `${base}-${suffix}`;

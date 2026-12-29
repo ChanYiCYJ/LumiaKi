@@ -6,7 +6,8 @@ interface AdminModalProps {
   open: boolean;
   title: string;
   description?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+  bodyClassName?: string;
   tone?: 'default' | 'danger';
   children: ReactNode;
   footer?: ReactNode;
@@ -25,6 +26,7 @@ export default function AdminModal({
   title,
   description,
   size = 'md',
+  bodyClassName,
   tone = 'default',
   children,
   footer,
@@ -34,10 +36,15 @@ export default function AdminModal({
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open || !mounted) return;
@@ -55,9 +62,14 @@ export default function AdminModal({
     }, 40);
 
     function onKeyDown(event: KeyboardEvent) {
+      // Nested dialogs (for example a delete confirmation inside the media
+      // picker) must only let the top-most layer handle Escape/Tab.
+      const layers = document.querySelectorAll<HTMLElement>('.admin-modal-layer');
+      const topLayer = layers.item(layers.length - 1);
+      if (topLayer && panelRef.current && !topLayer.contains(panelRef.current)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !panelRef.current) return;
@@ -81,13 +93,13 @@ export default function AdminModal({
       document.body.style.overflow = previousOverflow;
       previousFocus?.focus();
     };
-  }, [mounted, onClose, open]);
+  }, [mounted, open]);
 
   if (!mounted || !open) return null;
 
   return createPortal(
     <div
-      className="admin-modal-layer"
+      className={`admin-modal-layer admin-modal-layer--${size}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -121,7 +133,7 @@ export default function AdminModal({
             <AdminIcon name="x" />
           </button>
         </header>
-        <div className="admin-modal-body">{children}</div>
+        <div className={`admin-modal-body${bodyClassName ? ` ${bodyClassName}` : ''}`}>{children}</div>
         {footer && <footer className="admin-modal-footer">{footer}</footer>}
       </div>
     </div>,

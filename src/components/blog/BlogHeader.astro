@@ -1,39 +1,49 @@
 ---
 import BlogNavigation from './BlogNavigation.astro';
+import LanguageSwitcher from './LanguageSwitcher';
 import SearchDialog from './SearchDialog';
 import ThemeToggle from './ThemeToggle';
 import { Icon } from '@/components/ui/Icon';
-import { site, socialLinks } from '@/config/site';
+import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
+import { DEFAULT_LOCALE, localeSwitchLocales, matchLocalePath, type Locale } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface Props {
   pathname: string;
+  localeLinks?: Partial<Record<Locale, string>>;
 }
 
-const { pathname } = Astro.props;
-const links = socialLinks();
+const { pathname, localeLinks } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const site = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
+const links = site.socialLinks;
+const canonicalPath =
+  Astro.locals.canonicalPath ?? matchLocalePath(Astro.url.pathname).canonicalPath;
+const showLanguageSwitcher = localeSwitchLocales(localeLinks).length >= 2;
 ---
 
 <header class="site-header" data-site-header>
   <div class="header-inner" data-motion-intro style="--motion-rise: 4px">
-    <a aria-label={`${site.name} 首页`} class="site-brand" href="/">
-      <svg aria-hidden="true" class="brand-mark" fill="none" viewBox="0 0 24 24" width="22" height="22">
-        <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.5"></circle>
-        <path d="M12 3.75V20.25" stroke="currentColor" stroke-width="1.5" opacity=".28"></path>
-        <circle cx="12" cy="12" fill="currentColor" r="2.25"></circle>
-      </svg>
-      <span class="brand-name">{site.shortName}</span>
-      <span class="brand-suffix">Blog</span>
-    </a>
-
     <BlogNavigation className="site-nav" pathname={pathname} />
 
     <div class="header-actions">
-      <SearchDialog client:load />
-      <ThemeToggle client:load />
+      {
+        showLanguageSwitcher && (
+          <LanguageSwitcher
+            canonicalPath={canonicalPath}
+            client:load
+            links={localeLinks}
+            locale={locale}
+          />
+        )
+      }
+      <SearchDialog client:load locale={locale} />
+      <ThemeToggle client:load locale={locale} />
       <button
         aria-controls="mobile-navigation"
         aria-expanded="false"
-        aria-label="打开导航"
+        aria-label={t('common.openNav')}
         class="icon-button nav-toggle"
         data-nav-toggle
         type="button"
@@ -46,19 +56,45 @@ const links = socialLinks();
 </header>
 
 <div class="mobile-nav" data-mobile-nav hidden id="mobile-navigation">
-  <nav aria-label="移动端导航">
+  <nav aria-label={t('common.mobileNav')}>
     <BlogNavigation className="mobile-nav-list" indicator={false} pathname={pathname} />
   </nav>
   <div class="mobile-nav-footer">
-    <p>Personal Blog &amp; Knowledge Space</p>
+    <p data-studio-display="tagline">{site.tagline}</p>
     <div class="text-links">
       {
-        links.map((link) => (
-          <a href={link.href} rel={link.href.startsWith('http') ? 'noopener noreferrer' : undefined} target={link.href.startsWith('http') ? '_blank' : undefined}>
-            {link.label}
-          </a>
-        ))
+        links.map((link, index) =>
+          link.visible === false ? null : (
+            <a
+            data-studio-field="socialLinks"
+            data-studio-social-index={index}
+            href={link.href}
+            rel={link.href.startsWith('http') ? 'noopener noreferrer' : undefined}
+            target={link.href.startsWith('http') ? '_blank' : undefined}
+          >
+              {link.label}
+            </a>
+          ),
+        )
       }
+    </div>
+    <div class="mobile-nav-tools">
+      <button aria-label={t('search.open', { shortcut: '' })} class="mobile-nav-tool" data-mobile-search type="button">
+        <Icon name="search" size={16} />
+        <span>{t('search.open', { shortcut: '' }).replace(/\s*[（(].*[）)]\s*$/u, '')}</span>
+      </button>
+      {
+        showLanguageSwitcher && (
+          <LanguageSwitcher
+            canonicalPath={canonicalPath}
+            client:load
+            links={localeLinks}
+            locale={locale}
+            variant="mobile"
+          />
+        )
+      }
+      <ThemeToggle client:load locale={locale} variant="mobile" />
     </div>
   </div>
 </div>

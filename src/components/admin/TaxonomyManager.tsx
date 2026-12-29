@@ -2,6 +2,9 @@ import { useEffect, useId, useState } from 'react';
 import { ApiClientError, apiJson } from '@/lib/sse-client';
 import AdminModal from './AdminModal';
 import { AdminIcon } from './AdminIcon';
+import { LOCALE_META } from '@/i18n/config';
+
+type TaxonomyTranslationLocale = 'en' | 'ja';
 
 export interface TaxonomyManagerItem {
   id: string;
@@ -9,6 +12,9 @@ export interface TaxonomyManagerItem {
   slug: string;
   description: string | null;
   postCount: number;
+  translations?: Partial<
+    Record<TaxonomyTranslationLocale, { name: string; description?: string | null }>
+  >;
 }
 
 interface TaxonomyManagerProps {
@@ -44,6 +50,13 @@ export default function TaxonomyManager({
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
+  const [translatedNames, setTranslatedNames] = useState<Record<TaxonomyTranslationLocale, string>>({
+    en: '',
+    ja: '',
+  });
+  const [translatedDescriptions, setTranslatedDescriptions] = useState<
+    Record<TaxonomyTranslationLocale, string>
+  >({ en: '', ja: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -56,22 +69,41 @@ export default function TaxonomyManager({
   const descriptionId = useId();
 
   useEffect(() => {
-    if (!autoOpen || !canEdit) return;
-    setEditor({ mode: 'create' });
-    setName('');
-    setSlug('');
-    setDescription('');
-    setError(null);
-    setFlash(null);
-    const url = new URL(window.location.href);
-    if (url.searchParams.get('new') === '1') {
-      url.searchParams.delete('new');
-      window.history.replaceState(
-        window.history.state,
-        '',
-        `${url.pathname}${url.search}${url.hash}`,
-      );
+    if (autoOpen && canEdit) {
+      setEditor({ mode: 'create' });
+      setName('');
+      setSlug('');
+      setDescription('');
+      setTranslatedNames({ en: '', ja: '' });
+      setTranslatedDescriptions({ en: '', ja: '' });
+      setError(null);
+      setFlash(null);
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('new') === '1') {
+        url.searchParams.delete('new');
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${url.pathname}${url.search}${url.hash}`,
+        );
+      }
     }
+    function onClick(event: MouseEvent) {
+      const target =
+        event.target instanceof Element ? event.target.closest('[data-taxonomy-create]') : null;
+      if (!target || !canEdit) return;
+      event.preventDefault();
+      setEditor({ mode: 'create' });
+      setName('');
+      setSlug('');
+      setDescription('');
+      setTranslatedNames({ en: '', ja: '' });
+      setTranslatedDescriptions({ en: '', ja: '' });
+      setError(null);
+      setFlash(null);
+    }
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
   }, [autoOpen, canEdit]);
 
   function openCreate(): void {
@@ -80,6 +112,8 @@ export default function TaxonomyManager({
     setName('');
     setSlug('');
     setDescription('');
+    setTranslatedNames({ en: '', ja: '' });
+    setTranslatedDescriptions({ en: '', ja: '' });
     setError(null);
     setFlash(null);
   }
@@ -90,6 +124,14 @@ export default function TaxonomyManager({
     setName(item.name);
     setSlug(item.slug);
     setDescription(item.description ?? '');
+    setTranslatedNames({
+      en: item.translations?.en?.name ?? '',
+      ja: item.translations?.ja?.name ?? '',
+    });
+    setTranslatedDescriptions({
+      en: item.translations?.en?.description ?? '',
+      ja: item.translations?.ja?.description ?? '',
+    });
     setError(null);
     setFlash(null);
   }
@@ -112,14 +154,39 @@ export default function TaxonomyManager({
     try {
       const isCategory = kind === 'categories';
       const trimmedSlug = slug.trim();
+      const translations: Record<string, { name?: string; description?: string | null } | null> = {};
+      for (const locale of ['en', 'ja'] as const) {
+        const translatedName = translatedNames[locale].trim();
+        const translatedDescription = translatedDescriptions[locale].trim();
+        if (isCategory) {
+          if (translatedName || translatedDescription) {
+            translations[locale] = {
+              ...(translatedName ? { name: translatedName } : {}),
+              description: translatedDescription || null,
+            };
+          } else if (editor.mode === 'edit' && editor.item.translations?.[locale]) {
+            translations[locale] = null;
+          }
+        } else if (translatedName) {
+          translations[locale] = { name: translatedName };
+        } else if (editor.mode === 'edit' && editor.item.translations?.[locale]) {
+          translations[locale] = null;
+        }
+      }
+      const hasTranslations = Object.keys(translations).length > 0;
       if (editor.mode === 'create') {
         const payload = isCategory
           ? {
               name: trimmedName,
               ...(trimmedSlug ? { slug: trimmedSlug } : {}),
               description: description.trim() || null,
+              ...(hasTranslations ? { translations } : {}),
             }
-          : { name: trimmedName, ...(trimmedSlug ? { slug: trimmedSlug } : {}) };
+          : {
+              name: trimmedName,
+              ...(trimmedSlug ? { slug: trimmedSlug } : {}),
+              ...(hasTranslations ? { translations } : {}),
+            };
         const result = await apiJson<{ category?: TaxonomyManagerItem; tag?: TaxonomyManagerItem }>(
           `/api/admin/${kind}`,
           {
@@ -137,8 +204,13 @@ export default function TaxonomyManager({
               name: trimmedName,
               slug: trimmedSlug ? trimmedSlug : '',
               description: description.trim() || null,
+              ...(hasTranslations ? { translations } : {}),
             }
-          : { name: trimmedName, slug: trimmedSlug ? trimmedSlug : '' };
+          : {
+              name: trimmedName,
+              slug: trimmedSlug ? trimmedSlug : '',
+              ...(hasTranslations ? { translations } : {}),
+            };
         const result = await apiJson<{ category?: TaxonomyManagerItem; tag?: TaxonomyManagerItem }>(
           `/api/admin/${kind}/${encodeURIComponent(editor.item.id)}`,
           {
@@ -226,7 +298,7 @@ export default function TaxonomyManager({
           {canEdit && (
             <button className="admin-btn admin-btn--sm admin-btn--primary" onClick={openCreate} type="button">
               <AdminIcon name="plus" size={14} />
-              New {kind === 'categories' ? 'category' : 'tag'}
+              新建{singular}
             </button>
           )}
         </div>
@@ -258,6 +330,17 @@ export default function TaxonomyManager({
                   <td>
                     <span className="admin-taxonomy-name">{item.name}</span>
                     <span className="admin-slug">/{item.slug}</span>
+                    {item.translations && Object.keys(item.translations).length > 0 && (
+                      <span className="admin-taxonomy-translations">
+                        {(['en', 'ja'] as const)
+                          .filter((locale) => item.translations?.[locale])
+                          .map((locale) => {
+                            const entry = item.translations?.[locale];
+                            return `${LOCALE_META[locale].shortLabel}: ${entry?.name ?? '—'}`;
+                          })
+                          .join(' · ')}
+                      </span>
+                    )}
                   </td>
                   {kind === 'categories' && (
                     <td className="admin-col-description">
@@ -301,7 +384,11 @@ export default function TaxonomyManager({
       )}
 
       <AdminModal
-        description={`${singular}会用于文章的组织与浏览。`}
+        description={
+          editor?.mode === 'edit'
+            ? `修改${singular}的名称、URL 与展示信息。`
+            : `创建${singular}后即可在编辑器里给文章使用。`
+        }
         footer={
           <>
             <button className="admin-btn" disabled={busy} onClick={closeEditor} type="button">
@@ -319,7 +406,7 @@ export default function TaxonomyManager({
         }
         onClose={closeEditor}
         open={editor !== null}
-        size="sm"
+        size="md"
         title={title}
       >
         <form className="admin-form-grid" id={formId} onSubmit={(event) => { event.preventDefault(); void save(); }}>
@@ -341,7 +428,7 @@ export default function TaxonomyManager({
           </div>
           <div className="admin-field">
             <label className="admin-field-label" htmlFor={slugId}>
-              Slug
+              Slug（可选）
             </label>
             <input
               autoCapitalize="none"
@@ -355,12 +442,12 @@ export default function TaxonomyManager({
               type="text"
               value={slug}
             />
-            <p className="admin-field-hint">留空时会根据名称生成唯一的 URL slug。</p>
+            <p className="admin-field-hint">留空时根据名称生成唯一 URL。</p>
           </div>
           {kind === 'categories' && (
             <div className="admin-field">
               <label className="admin-field-label" htmlFor={descriptionId}>
-                描述
+                描述（可选）
               </label>
               <textarea
                 className="admin-input"
@@ -368,10 +455,51 @@ export default function TaxonomyManager({
                 maxLength={300}
                 onChange={(event) => setDescription(event.target.value)}
                 placeholder="这个分类主要收录什么内容？"
+                rows={3}
                 value={description}
               />
             </div>
           )}
+          <div className="admin-translation-block">
+            <div>
+              <p className="admin-field-label">多语言译文（可选）</p>
+              <p className="admin-field-hint">
+                留空时对应语言站点沿用默认名称；填写后会覆盖公开页面与后台列表中的显示。
+              </p>
+            </div>
+            {(['en', 'ja'] as const).map((locale) => (
+              <div className="admin-translation-row" key={locale}>
+                <p className="admin-translation-locale">{LOCALE_META[locale].label}</p>
+                <input
+                  aria-label={`${LOCALE_META[locale].label} 名称`}
+                  className="admin-input"
+                  maxLength={80}
+                  onChange={(event) =>
+                    setTranslatedNames((current) => ({ ...current, [locale]: event.target.value }))
+                  }
+                  placeholder={`${LOCALE_META[locale].label} 名称`}
+                  type="text"
+                  value={translatedNames[locale]}
+                />
+                {kind === 'categories' && (
+                  <textarea
+                    aria-label={`${LOCALE_META[locale].label} 描述`}
+                    className="admin-input"
+                    maxLength={300}
+                    onChange={(event) =>
+                      setTranslatedDescriptions((current) => ({
+                        ...current,
+                        [locale]: event.target.value,
+                      }))
+                    }
+                    placeholder={`${LOCALE_META[locale].label} 描述（可选）`}
+                    rows={2}
+                    value={translatedDescriptions[locale]}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
           {error && (
             <p className="admin-form-error" role="alert">
               {error}

@@ -1,3 +1,4 @@
+import type { AccountPermission } from '@/config/account-permissions';
 import type { AuditRepository } from '../db/audit-repository';
 import type { SessionRepository, SessionRecord } from '../db/session-repository';
 import type { UserRecord, UserRepository, UserRole } from '../db/user-repository';
@@ -17,6 +18,10 @@ export interface PublicUser {
   email: string;
   name: string;
   role: UserRole;
+  avatarUrl: string | null;
+  permissions: AccountPermission[];
+  githubLogin: string | null;
+  githubBoundAt: string | null;
 }
 
 export interface AuthContext {
@@ -25,8 +30,25 @@ export interface AuthContext {
   csrfToken: string;
 }
 
+export interface LoginResult {
+  user: PublicUser;
+  token: string;
+  csrfToken: string;
+  expiresAt: string;
+  session: SessionRecord;
+}
+
 export function publicUser(user: UserRecord): PublicUser {
-  return { id: user.id, email: user.email, name: user.name, role: user.role };
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    avatarUrl: user.avatarUrl,
+    permissions: user.permissions,
+    githubLogin: user.githubLogin,
+    githubBoundAt: user.githubBoundAt,
+  };
 }
 
 export function validatePassword(password: string): void {
@@ -102,7 +124,7 @@ export class AuthService {
     userAgent?: string;
     ip?: string;
     requestId?: string;
-  }): Promise<{ user: PublicUser; token: string; csrfToken: string; expiresAt: string; session: SessionRecord }> {
+  }): Promise<LoginResult> {
     const email = validateEmail(input.email);
     const user = await this.options.users.findByEmail(email);
     if (!user) {
@@ -115,6 +137,28 @@ export class AuthService {
       await this.audit('auth.login.failed', user.id, input.requestId);
       throw new UnauthorizedError('邮箱或密码不正确');
     }
+    return this.issueSession(user, {
+      userAgent: input.userAgent,
+      ip: input.ip,
+      requestId: input.requestId,
+    });
+  }
+
+  /**
+   * Creates a server-side session for an already-verified identity. Used by
+   * password login and server-side OAuth callbacks; callers must not expose it
+   * without verifying the user first.
+   */
+  async issueSession(
+    user: UserRecord,
+    input: {
+      userAgent?: string;
+      ip?: string;
+      requestId?: string;
+      auditAction?: string;
+      auditMetadata?: Record<string, unknown>;
+    } = {},
+  ): Promise<LoginResult> {
     const token = randomToken(32);
     const tokenHash = await sha256Hex(token);
     const csrfToken = randomToken(24);
@@ -129,7 +173,7 @@ export class AuthService {
     });
     await this.options.sessions.deleteExpired();
     await this.options.users.updateLastLogin(user.id);
-    await this.audit('auth.login', user.id, input.requestId);
+    await this.audit(input.auditAction ?? 'auth.login', user.id, input.requestId, input.auditMetadata);
     return { user: publicUser(user), token, csrfToken, expiresAt, session };
   }
 
@@ -165,6 +209,8 @@ export class AuthService {
     name: string;
     password: string;
     role: UserRole;
+    avatarUrl?: string | null;
+    permissions?: readonly AccountPermission[];
     actorId: string | null;
     requestId?: string;
   }): Promise<PublicUser> {
@@ -178,6 +224,8 @@ export class AuthService {
       email,
       name: input.name.trim() || email,
       role: input.role,
+      avatarUrl: input.avatarUrl ?? null,
+      ...(input.permissions ? { permissions: input.permissions } : {}),
       passwordHash: await derivePassword(input.password, salt, PASSWORD_ITERATIONS),
       passwordSalt: salt,
       passwordIterations: PASSWORD_ITERATIONS,
@@ -185,6 +233,7 @@ export class AuthService {
     await this.audit('user.create', input.actorId, input.requestId, {
       userId: user.id,
       role: user.role,
+      permissions: user.permissions,
     });
     return publicUser(user);
   }

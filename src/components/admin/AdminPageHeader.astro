@@ -2,16 +2,14 @@
 interface Props {
   title: string;
   description?: string;
-  eyebrow?: string;
   class?: string;
 }
 
-const { title, description, eyebrow, class: className } = Astro.props;
+const { title, description, class: className } = Astro.props;
 ---
 
 <header class:list={['admin-page-head', className]}>
   <div class="admin-page-head-copy">
-    {eyebrow && <p class="admin-eyebrow">{eyebrow}</p>}
     <h1 class="admin-page-title">{title}</h1>
     {description && <p class="admin-page-description">{description}</p>}
   </div>

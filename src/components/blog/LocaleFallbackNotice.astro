@@ -1,0 +1,21 @@
+---
+import { getT } from '@/i18n';
+import { DEFAULT_LOCALE, LOCALE_META, type Locale } from '@/i18n/config';
+
+interface Props {
+  contentLocale: Locale;
+}
+
+const { contentLocale } = Astro.props;
+const requestedLocale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(requestedLocale);
+---
+
+<p class="locale-fallback-notice" data-locale-fallback>
+  {
+    t('localeFallback.notice', {
+      requestedLanguage: LOCALE_META[requestedLocale].label,
+      contentLanguage: LOCALE_META[contentLocale].label,
+    })
+  }
+</p>

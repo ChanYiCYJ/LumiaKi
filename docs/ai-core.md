@@ -1,4 +1,4 @@
-# Lumia Blog AI Core
+# Lumiaki AI Core
 
 AI Core 位于 `src/ai/`，是独立于 D1、HTTP 与 React 的服务端 Agent 基础设施。它参考 Lumia Chat 的成熟设计（pi-agent-core 运行时、预算、工具/插件、上下文），但重新实现了面向博客业务的数据边界与安全模型。
 
@@ -8,17 +8,18 @@ AI Core 位于 `src/ai/`，是独立于 D1、HTTP 与 React 的服务端 Agent �
 | --- | --- |
 | `types/agent.ts` | Agent 模式、预算、运行结果、持久化端口 |
 | `types/provider.ts` | Provider/Model、消息、Usage、流事件类型 |
+| `types/search.ts` | `WebSearchPort` 与搜索请求/结果/可用性类型，供生成器与工具复用 |
 | `types/tool.ts` | Tool 定义、权限、风险、执行结果、`ToolServices` / `DocumentCodecPort` |
 | `types/plugin.ts` | 可信插件与声明式 Manifest 的类型 |
 | `types/events.ts` | 统一 `AgentEvent` 联合类型与各 payload |
-| `providers/` | Provider 注册表/配置/Schema、OpenAI-compatible client、Model Gateway |
+| `providers/` | Provider 注册表/配置/Schema、OpenAI-compatible client、Model Gateway、DeepSeek Search Gateway |
 | `runtime/` | pi Agent 适配、生命周期、预算、AbortRegistry、Session、EventEmitter、pi stream |
 | `agent/` | Planner、Context 转换、Executor、Factory、Response 提取 |
 | `context/` | 对话、站点、内容上下文、预算裁剪/压缩 |
 | `prompts/` | PromptRegistry 与默认 sections |
 | `tools/` | Tool 接口/注册/守卫/执行器、builtin 工具 |
 | `plugins/` | 插件接口/生命周期/权限/loader/registry、内置插件 |
-| `generators/` | Article/Page/Schema/Document 生成器 |
+| `generators/` | Article/Page/Schema/Document 生成器、多语言 TranslationGenerator |
 | `streaming/` | SSE 协议、事件序列化、AgentEvent → SSE Response |
 
 AI Core 不直接 import `src/server/db/*`、`cloudflare:workers` 或任何 React/Haklex 编辑器组件。
@@ -148,6 +149,15 @@ data: {"type":"agent_start","runId":"…","sequence":1,"timestamp":…,"payload"
 
 pi 适配（`runtime/pi-stream.ts`）把 Gateway 事件累积为 pi `AssistantMessageEventStream`：`start → text_start/delta/end → toolcall_start/delta/end → done`。它从 `@earendil-works/pi-ai` 的 `utils/event-stream`、`utils/transcript` 子路径导入纯函数，避免把 provider SDK 根入口带入 Worker。
 
+### 5.5 DeepSeek 官方搜索（SearchGateway）
+
+- `SearchGateway`（`providers/search-gateway.ts`）实现 `WebSearchPort`，供 `TranslationGenerator`（`useSearch`）与内置 `web_search` 工具共用。
+- 可用性由 `ProviderService.createSearchGateway()` 根据 D1 中启用的 `kind=deepseek` Provider 及其 `secretName`（默认 `DEEPSEEK_API_KEY`）在 Worker env 中是否有值决定；与具体模型 ID 无关。未配置/禁用/缺 Secret 时 `getAvailability()` 返回原因。
+- 端点由 Provider `baseUrl` 推导（`.../v1/tools/search`，兼容尾部斜杠、`/chat/completions` 与已带 `/tools/search` 的 URL）；请求 `POST { type:"text", query, count?, need_content? }`，Bearer 使用同一个 DeepSeek Secret。
+- 响应 `{ type, results: [{ rerank_score?, title, url, snippet?, summary?, content?, site_name?, site_icon?, date?, authority? }] }`；空结果合法。结果只保留 http(s) URL，字段截断/归一化，且属于**不可信外部数据**。
+- 错误映射为 `AiCoreError`：未配置 `SEARCH_NOT_CONFIGURED`，400 参数错误，401 `SEARCH_AUTH_FAILED`，402 `SEARCH_INSUFFICIENT_BALANCE`，403 `SEARCH_FORBIDDEN`，408/429 限流，413 查询过大，5xx/网络/超时 `SEARCH_UPSTREAM_ERROR`/`SEARCH_TIMEOUT`；错误信息不含密钥。
+- DeepSeek 搜索按成功请求（HTTP 200 且结果非空）计费，官方当前价格 5 元 / 1000 次；产品不会替用户静默开启，只有请求显式 `useSearch=true`（或调用 `web_search` 工具）时才发起。
+
 ## 6. Context Window 管理
 
 - `estimateTokens`：CJK ~1.5 字符/token，其他 ~4 字符/token 的保守估算。
@@ -191,7 +201,7 @@ defineTool({
 - Tool 只通过 `ctx.services` 调用业务能力，不直接访问 D1。
 - 工具异常/非法返回统一转为错误结果，`isError` 回传给模型；不会被当作成功。
 
-内置工具集合（第一方内容/页面/媒体/站点/插件/分类标签/内容洞察）与权限矩阵详见 [plugin-system.md](plugin-system.md)。其中 `publish_post`、`publish_page`、`delete_post` 与 `update_site_config` 为 high_risk，必须经过 ToolGuard 的人类审批；普通内容工具仍只创建 Draft / draft revision / generation。
+内置工具集合（第一方内容/页面/媒体/站点/插件/分类标签/内容洞察/搜索）与权限矩阵详见 [plugin-system.md](plugin-system.md)。其中 `publish_post`、`publish_page`、`delete_post` 与 `update_site_config` 为 high_risk，必须经过 ToolGuard 的人类审批；普通内容工具仍只创建 Draft / draft revision / generation。`web_search` 为只读工具，受 `web:search` 权限约束，DeepSeek 搜索不可用时返回 `SEARCH_NOT_CONFIGURED`，结果内容标注为不可信外部数据。
 
 ## 9. 生成器
 
@@ -205,10 +215,10 @@ defineTool({
 
 ### PageGenerator / SchemaGenerator
 
-- `schema-generator.ts` 定义 `hero`、`richText`、`featureGrid`、`cta` 四种区块的 `strict()` Zod Schema；链接/图片只允许站内路径、锚点或 http(s)。
-- `PageGenerator` 要求模型只输出 JSON；最多一次校验修复；若调用方限制 section 类型，校验结果必须在其子集内。
-- `page-render` 在服务端将 richText 的 LiteXML 转为 Lexical，供 `PageSchemaRenderer` 统一渲染；浏览器不解析 XML。
-- 不渲染模型输出的任意 HTML；React 会转义所有文本。
+- `schema-generator.ts` 定义 `hero`、`richText`、`callout`、`steps`、`faq`、`chart`、`featureGrid`、`bookList`、`friendLinks`、`cardList`、`mediaGallery`、`mediaShowcase`、`cta` 十三种区块的 `strict()` Zod Schema；链接/图片只允许站内路径、锚点或 http(s)。`callout`（tone info/tip/warning/success，body 1–2000）、`steps`（1–12 步 `{ title, description }`）与 `faq`（1–20 条 `{ question, answer }`）用于规范化文章区块；`bookList`（1–24 本书，可选作者/封面/购买链接/标签/0–5 评分）、`friendLinks`（1–32 项，名称+安全 URL 必填，可选简介/头像 Logo）与 `cardList`（1–24 张，可选描述/徽标/辅助信息/图片/链接）用于结构化列表卡片；`mediaGallery`（1–24 项图片/视频/音频，支持 grid/masonry/strip 布局、2–4 列与 aspect 比例）与 `mediaShowcase`（1–24 项带封面媒体的作品/项目卡片）用于统一媒体展示，`hero` 与各布局区块支持可选 `backgroundImage`；`richText`/`callout`/`steps`/`faq`/`chart`/`featureGrid`/`bookList`/`friendLinks`/`cardList`/`mediaGallery`/`mediaShowcase` 支持可选布局字段（`background`/`backgroundImage`/`spacing`/`width`/`widthPercent` 50–100/`align`/`visible`）。同文件还定义 `PAGE_TEMPLATE_IDS`（`article`/`guide`/`about`）、`createPageTemplateSchema()` 与 `PAGE_DESIGN_GUIDELINES`。
+- `PageGenerator` 要求模型只输出 JSON；最多一次校验修复；若调用方限制 section 类型，校验结果必须在其子集内。`generate_page` 工具与 `/api/ai/generate/page` 的 `sections` 枚举、`PAGE_SECTION_CATALOG`/`createPageSchemaSpec()` 均覆盖全部十三种类型；`createPageSchemaSpec()` 额外返回 `templates` 与 `guidelines` 供外部 Agent 按规范编写文章页。
+- `page-render` 在服务端将 richText 的 LiteXML 转为 Lexical，其他区块保留结构化数据，供 `PageSchemaRenderer` 与首页 `HomeModules.astro` 统一渲染；列表/卡片/功能网格与媒体展示由共享服务端组件 `SchemaLists.tsx` 输出，`callout`/`steps`/`faq` 由 `SchemaContent.tsx` 输出（均不水合），浏览器不解析 XML。布局字段在独立页面与首页模块中统一生效（宽度档位/百分比、对齐、背景/背景图、间距、可见性）。
+- 不渲染模型输出的任意 HTML；React 会转义所有文本；无效或不安全 URL 渲染为 `#`/不生成链接。
 
 ### DocumentGenerator
 
@@ -216,6 +226,14 @@ defineTool({
 - 用 Haklex codec 校验/归一化并生成 Markdown；
 - 从 first `<h1>` 提取标题，失败用 fallback；
 - 记录 warnings（例如无可读文本）。
+
+### TranslationGenerator
+
+- 通过 `ModelGateway.completeChat` 使用全局 AI Core 模型（显式 `providerId/modelId` 或默认首个可用模型），不直连厂商，也不读取密钥；上下文注入源语言/目标语言与不可信内容包裹。
+- 文章输出严格 JSON：`{ title, excerpt?, coverAlt?, litexml }`，经 Zod 与 Haklex codec 校验/归一化 LiteXML；`excerpt`/`coverAlt` 缺失时回退源字段并记录 warning。页面输出完整 Schema JSON，并按源结构不变量合并：section 数量/顺序/类型、列表长度、布局/URL/媒体字段/图标/语气/图表数值保持源值，只翻译可读文本；结构不一致视为格式错误。
+- 校验/格式失败默认修复一次（`maxRepairAttempts ?? 1`），usage 跨原尝试与修复累加；Provider/网络/中止错误不重试直接抛出；最终失败返回 `TRANSLATION_FORMAT_ERROR`（HTTP 422，不可重试）。
+- 可选 `search: WebSearchPort`：`useSearch=true` 时先用 `searchQuery || title` 取最多 5 条摘要（`needContent:false`），作为明确标注的不可信参考块注入 Prompt；搜索不可用/失败在模型调用前报错，零结果返回 warning 与 `search` 元数据 `{ providerId, providerName, query, resultCount }`。
+- 生成器本身不写数据库；由路由/服务在成功后创建目标语言草稿，不发布、不覆盖源内容。
 
 ## 10. 持久化端口
 
@@ -253,7 +271,11 @@ defineTool({
 - `tests/ai-core.test.ts`：预算、生命周期、事件、Model Gateway 可用性、pi Agent 工具循环（脚本化 transport，真实 pi-agent-core）、高风险审批/重放消费、Abort、插件禁用/声明式 alias、权限拒绝。
 - `tests/openai-stream.test.ts`：真实本地 HTTP 上游解析流式文本/推理/tool call/usage、`stream_options` 重试、401 错误映射、Abort。
 - `tests/streaming.test.ts`：事件序列化往返、队列到 SSE、终态关闭。
-- `tests/server-integration.test.ts`：PDF? no — D1 SQLite 集成（Auth、Content 版本、Provider、Approval、Generation）。
+- `tests/server-integration.test.ts`：D1 SQLite 集成（Auth、Content 版本、Provider、DeepSeek Search 可用性、Approval、Generation）。
+- `tests/search-gateway.test.ts`：DeepSeek 搜索端点推导、请求/响应映射、字段过滤、Abort/超时与错误映射、无密钥泄露。
+- `tests/translation-generator.test.ts`：文章/页面翻译、Schema 结构不变量合并、修复与错误、搜索注入与不可用处理、usage 累加。
+- `tests/web-search-tool.test.ts`：`web_search` 插件/工具注册、权限矩阵与 Guard、只读执行、`SEARCH_NOT_CONFIGURED` 与 `AiCoreError` 映射。
+- `tests/i18n-content.test.ts`：多语言文案、译文创建与公开详情回退/重定向语义。
 - 真实 workerd E2E：`scripts/e2e-local.mjs` 14 项检查（含 Agent 工具、审批、Abort、生成器、Editor proxy）。
 
 ## 13. 限制
@@ -261,4 +283,5 @@ defineTool({
 - 当前未接 Cloudflare Queues；长任务同步运行在 Worker 请求生命周期内（受平台 wall time 约束）。
 - 没有真实厂商凭据验证；OpenAI-compatible 行为覆盖了测试上游与协议单测。
 - Token 预算的 usage 依赖 Provider 返回；未返回 usage 时按 0 计（不会伪造 token 数），仍受回合/工具数/上下文限制。
-- 生成器的 usage 累加在单次生成调用内的修复尝试；跨多次 API 调用汇总未做。
+- 生成器与 AI 翻译的 usage 累加在单次调用内的修复尝试；跨多次 API 调用汇总未做。
+- DeepSeek 官方搜索未配置或无 Secret 时不可用（不会回退到其他搜索源）；仓库内验证使用脚本化 transport/测试替身，未用真实 DeepSeek 凭据发起付费请求。

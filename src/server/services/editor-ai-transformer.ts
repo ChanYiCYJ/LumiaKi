@@ -18,7 +18,7 @@ const OPERATION_GUIDANCE: Record<EditorAiOperation, string> = {
     'Expand the selected content with relevant detail, examples or explanation. Do not invent facts; mark uncertainty plainly. Return replacement block(s) only.',
 };
 
-const SYSTEM_PROMPT = `You are Lumia's structured rich-text editing engine.
+const SYSTEM_PROMPT = `You are Lumiaki's structured rich-text editing engine.
 Return ONLY one Haklex LiteXML document wrapped in <doc>...</doc>. No Markdown code fence and no commentary.
 Use LiteXML tags such as <h1>-<h6>, <p>, <ul><li><p>...</p></li></ul>, <ol>, <blockquote>, <codeblock lang="ts">, <hr />; inline tags <b>, <i>, <s>, <u>, <code>, <sub>, <sup>, <mark>, <a href="...">.
 Never write Markdown syntax (#, **, -, [text](url)) inside LiteXML. Never output HTML, scripts, styles, or blockId attributes.

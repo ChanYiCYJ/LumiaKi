@@ -59,7 +59,7 @@ function parseFrame(frame: string): { id?: string; event?: string; data: string 
 
 /**
  * Browser SSE consumer using fetch + ReadableStream so POST requests and CSRF
- * headers are supported (EventSource only supports GET). Works with Lumia's
+ * headers are supported (EventSource only supports GET). Works with Lumiaki's
  * unified AgentEvent SSE protocol as well as OpenAI-compatible frames.
  */
 export async function consumeSse<T = unknown>(

@@ -18,7 +18,7 @@ function insertAdmin(db: TestD1): void {
 }
 
 const env = {
-  SITE_NAME: 'Lumia Blog',
+  SITE_NAME: 'Lumiaki',
   SITE_URL: 'https://example.com',
   GITALK_CLIENT_ID: 'env-client',
   GITALK_CLIENT_SECRET: 'env-secret',

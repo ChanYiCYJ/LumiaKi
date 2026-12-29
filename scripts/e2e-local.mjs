@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Lumia Blog LOCAL end-to-end API smoke test.
+ * Lumiaki LOCAL end-to-end API smoke test.
  *
  * Requirements:
  *   1. Astro dev/preview server at LUMIA_E2E_BASE_URL (default http://127.0.0.1:4321)

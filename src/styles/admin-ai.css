@@ -14,6 +14,14 @@
   animation: none;
 }
 
+/* The global page-enter animation leaves a transform on .admin-content, which
+   turns it into the containing block for fixed drawers inside the full-page
+   AI workspace. Keep this route transform-free so overlays anchor to viewport. */
+html.motion-js [data-page-transition] > .admin-content:has(.ai-workspace) {
+  animation: none;
+  transform: none;
+}
+
 .ai-workspace {
   position: relative;
   display: grid;
@@ -25,6 +33,10 @@
   background: var(--admin-surface);
   color: var(--admin-ink);
   font-family: var(--admin-font-sans);
+}
+
+.ai-workspace.has-history {
+  grid-template-columns: 260px minmax(0, 1fr);
 }
 
 .ai-workspace button,
@@ -560,77 +572,211 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   display: none;
 }
 
-/* The four admin side panels are compact overlays inside the AI workspace. */
+/* History panel (full-page workspace) and dock history keep the list scrollable. */
 
-.ai-utility-dock {
-  position: absolute;
-  top: 10px;
-  right: 14px;
-  z-index: 50;
-}
-
-.ai-utility-buttons {
-  position: relative;
-  z-index: 3;
+.ai-history-panel {
   display: flex;
-  align-items: center;
-  gap: 1px;
-  padding: 3px;
-  border: 1px solid var(--admin-border-subtle);
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--admin-surface) 90%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-right: 1px solid var(--admin-border-subtle);
+  background: var(--admin-bg);
 }
 
-.ai-utility-button {
+.ai-history-panel .admin-conversation-history,
+.ai-dock-history .admin-conversation-history {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.ai-history-panel .admin-conversation-history {
+  padding: 12px 10px 8px;
+}
+
+.ai-history-panel .admin-conversation-history-head {
+  padding: 0 4px 8px;
+}
+
+.ai-history-panel .ai-history-list {
+  gap: 2px;
+}
+
+.ai-history-panel .admin-conversation-history .ai-history-scroll,
+.ai-dock-history .admin-conversation-history .ai-history-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 2px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.ai-dock-history {
+  height: 100%;
+  padding: 10px 10px 6px;
+  overflow: hidden;
+  background: var(--admin-surface);
+}
+
+/* Full-page workspace toolbar and embedded (dock) toolbar. */
+
+.ai-workspace-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 14px 8px 12px;
+  border-bottom: 1px solid var(--admin-border-subtle);
+  background: var(--admin-surface);
+}
+
+.ai-workspace-head-start {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-head-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 999px;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--admin-radius-md);
   background: transparent;
   color: var(--admin-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
   transition:
     background-color var(--admin-duration-fast) var(--admin-ease),
-    color var(--admin-duration-fast) var(--admin-ease);
+    color var(--admin-duration-fast) var(--admin-ease),
+    border-color var(--admin-duration-fast) var(--admin-ease);
 }
 
-.ai-utility-button:hover {
+.ai-head-button:hover:not(:disabled),
+.ai-head-button[aria-expanded='true'] {
   background: var(--admin-fill-tertiary);
   color: var(--admin-ink);
 }
 
+.ai-head-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.ai-embedded-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 2px;
+  background: var(--admin-surface);
+}
+
+.ai-embedded-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* The four admin side panels are compact popovers portaled to document.body. */
+
+.ai-utility-dock {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.ai-utility-buttons {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--admin-border-subtle);
+  border-radius: 999px;
+  background: var(--admin-fill-tertiary);
+}
+
+.ai-utility-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--admin-muted);
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--admin-duration-fast) var(--admin-ease),
+    color var(--admin-duration-fast) var(--admin-ease),
+    box-shadow var(--admin-duration-fast) var(--admin-ease);
+}
+
+.ai-utility-button:hover {
+  background: color-mix(in oklab, var(--admin-surface) 55%, transparent);
+  color: var(--admin-ink);
+}
+
 .ai-utility-button.is-active {
-  background: var(--admin-ink);
-  color: var(--admin-surface);
+  background: var(--admin-surface);
+  color: var(--admin-ink);
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.08),
+    0 0 0 1px var(--admin-border-subtle);
+}
+
+.ai-embedded-toolbar .ai-utility-buttons {
+  padding: 2px;
+}
+
+.ai-embedded-toolbar .ai-utility-button {
+  width: 26px;
+  height: 25px;
+  padding: 0;
+}
+
+.ai-embedded-toolbar .ai-utility-button.is-active {
+  background: var(--admin-surface);
 }
 
 .ai-panel-scrim {
   position: fixed;
   inset: var(--admin-topbar-height) 0 0 0;
-  z-index: 1;
+  z-index: 1490;
   padding: 0;
   border: 0;
-  background: color-mix(in oklab, black 16%, transparent);
+  background: color-mix(in oklab, black 18%, transparent);
   cursor: default;
 }
 
 .ai-utility-panel {
   position: fixed;
-  top: calc(var(--admin-topbar-height) + 50px);
+  top: calc(var(--admin-topbar-height) + 10px);
   right: 14px;
   bottom: 14px;
-  z-index: 2;
+  z-index: 1500;
   display: flex;
-  width: min(430px, calc(100vw - 28px));
+  width: min(440px, calc(100vw - 28px));
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--admin-border-subtle);
@@ -638,6 +784,15 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   background: var(--admin-surface);
   box-shadow: var(--admin-shadow-modal);
   animation: ai-panel-in 160ms var(--admin-ease) both;
+}
+
+.ai-utility-panel button:focus-visible,
+.ai-utility-panel a:focus-visible,
+.ai-utility-panel input:focus-visible,
+.ai-utility-panel select:focus-visible,
+.ai-utility-panel summary:focus-visible {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 2px;
 }
 
 .ai-utility-panel-head {
@@ -1075,7 +1230,6 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   }
 }
 
-.ai-history-toggle,
 .ai-history-scrim {
   display: none;
 }
@@ -1094,7 +1248,7 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 .ai-thread {
   min-height: 0;
   flex: 1;
-  padding: 56px 28px 22px;
+  padding: 20px 28px 22px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -1140,6 +1294,7 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 }
 
 .ai-empty p {
+  max-width: 46ch;
   margin: 10px 0 0;
   color: var(--admin-muted);
   font-size: 13.5px;
@@ -1862,6 +2017,10 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   scrollbar-width: none;
 }
 
+.ai-file-input {
+  display: none;
+}
+
 .ai-composer-input::-webkit-scrollbar {
   display: none;
 }
@@ -1877,6 +2036,43 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 
 .ai-composer-input:focus-visible {
   outline: none;
+}
+
+.ai-attach-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--admin-muted);
+  cursor: pointer;
+  transition:
+    color var(--admin-duration-fast) var(--admin-ease),
+    background-color var(--admin-duration-fast) var(--admin-ease),
+    opacity var(--admin-duration-fast) var(--admin-ease);
+}
+
+.ai-attach-button:hover:not(:disabled) {
+  background: var(--admin-fill-tertiary);
+  color: var(--admin-ink);
+}
+
+.ai-attach-button:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.ai-attach-button:focus-visible {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 2px;
+}
+
+.ai-attach-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
 }
 
 .ai-send-button {
@@ -1927,8 +2123,17 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   line-height: 1.5;
 }
 
+.ai-composer-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ai-composer-model {
   min-width: 0;
+  max-width: 240px;
+  margin-left: auto;
   overflow: hidden;
   color: var(--admin-muted);
   font-family: var(--admin-font-mono);
@@ -1965,78 +2170,37 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 
 /* ── Responsive ────────────────────────────────────────────────────────── */
 
-@media (max-width: 900px) {
-  .ai-workspace {
+@media (max-width: 899px) {
+  .ai-workspace,
+  .ai-workspace.has-history {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .ai-history {
+  .ai-history-panel {
     position: fixed;
     top: var(--admin-topbar-height);
     bottom: 0;
     left: 0;
-    z-index: 75;
+    z-index: 1450;
     width: min(304px, 86vw);
-    height: auto;
-    background: var(--admin-surface);
+    border-right: 1px solid var(--admin-border-subtle);
     box-shadow: var(--admin-shadow-menu);
-    transform: translate3d(-100%, 0, 0);
-    transition: transform var(--admin-duration-base) var(--admin-ease);
-  }
-
-  .ai-history.is-open {
-    transform: translate3d(0, 0, 0);
-  }
-
-  .ai-history-close {
-    display: grid;
-  }
-
-  .ai-history-toggle {
-    position: absolute;
-    top: 11px;
-    left: 12px;
-    z-index: 45;
-    display: grid;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    padding: 0;
-    border: 1px solid var(--admin-border-subtle);
-    border-radius: 10px;
-    background: color-mix(in oklab, var(--admin-surface) 92%, transparent);
-    color: var(--admin-muted);
-    cursor: pointer;
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-  }
-
-  .ai-history-toggle:hover {
-    color: var(--admin-ink);
-    background: var(--admin-surface);
+    animation: ai-history-in 180ms var(--admin-ease) both;
   }
 
   .ai-history-scrim {
     position: fixed;
     inset: var(--admin-topbar-height) 0 0 0;
-    z-index: 60;
+    z-index: 1440;
     display: block;
     padding: 0;
     border: 0;
     background: var(--rc-scrim);
     cursor: default;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--admin-duration-base) var(--admin-ease);
-  }
-
-  .ai-history-scrim.is-open {
-    opacity: 1;
-    pointer-events: auto;
   }
 
   .ai-thread {
-    padding: 56px 18px 18px;
+    padding: 18px 18px 18px;
   }
 
   .ai-composer-dock {
@@ -2044,21 +2208,32 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
   }
 }
 
+@keyframes ai-history-in {
+  from {
+    opacity: 0.5;
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
 @media (max-width: 640px) {
+  .ai-workspace-head {
+    padding: 6px 10px;
+  }
+
   .ai-thread {
-    padding: 52px 14px 16px;
+    padding: 14px 14px 16px;
   }
 
   .ai-empty {
-    padding-bottom: 44px;
+    padding-bottom: 36px;
   }
 
   .ai-empty h2 {
-    font-size: 24px;
+    font-size: 23px;
   }
 
   .ai-empty p {
-    font-size: 13px;
+    font-size: 12.5px;
   }
 
   .ai-user-bubble {
@@ -2100,6 +2275,7 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
     font-size: 14px;
   }
 
+  .ai-attach-button,
   .ai-send-button {
     width: 36px;
     height: 36px;
@@ -2118,9 +2294,8 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
     padding: 12px 13px;
   }
 
-  .ai-utility-dock {
-    top: 8px;
-    right: 10px;
+  .ai-head-button {
+    padding: 0 8px;
   }
 
   .ai-utility-button {
@@ -2128,12 +2303,8 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
     padding: 0;
   }
 
-  .ai-utility-button span {
-    display: none;
-  }
-
   .ai-utility-panel {
-    top: calc(var(--admin-topbar-height) + 48px);
+    top: calc(var(--admin-topbar-height) + 8px);
     right: 8px;
     bottom: 8px;
     left: 8px;
@@ -2170,5 +2341,331 @@ html[data-admin-sidebar='collapsed'] .admin-conversation-history {
 
   .ai-utility-panel {
     animation: none;
+  }
+}
+
+/* ── Embedded (dock) workspace ─────────────────────────────────────────── */
+
+.ai-workspace.is-embedded .ai-thread {
+  padding: 8px 14px 6px;
+}
+
+.ai-workspace.is-embedded .ai-thread-inner {
+  max-width: 100%;
+}
+
+.ai-workspace.is-embedded .ai-empty {
+  padding: 22px 10px 28px;
+}
+
+.ai-workspace.is-embedded .ai-empty h2 {
+  font-size: 20px;
+  letter-spacing: -0.025em;
+}
+
+.ai-workspace.is-embedded .ai-empty p {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.ai-workspace.is-embedded .ai-message {
+  margin-bottom: 18px;
+}
+
+.ai-workspace.is-embedded .ai-user-bubble {
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 15px 15px 5px 15px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.ai-workspace.is-embedded .ai-markdown {
+  font-size: 13px;
+  line-height: 1.68;
+}
+
+.ai-workspace.is-embedded .ai-markdown h1 {
+  font-size: 18px;
+}
+
+.ai-workspace.is-embedded .ai-markdown h2 {
+  font-size: 16px;
+}
+
+.ai-workspace.is-embedded .ai-markdown h3 {
+  font-size: 14.5px;
+}
+
+.ai-workspace.is-embedded .ai-markdown h4 {
+  font-size: 13.5px;
+}
+
+.ai-workspace.is-embedded .ai-composer-dock {
+  padding: 6px 10px 10px;
+}
+
+.ai-workspace.is-embedded .ai-composer {
+  min-height: 48px;
+  padding: 6px 6px 6px 10px;
+  border-radius: 24px;
+}
+
+.ai-workspace.is-embedded .ai-composer-slash {
+  width: 18px;
+  height: 32px;
+  font-size: 15px;
+}
+
+.ai-workspace.is-embedded .ai-composer-input {
+  min-height: 24px;
+  padding: 3px 4px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.ai-workspace.is-embedded .ai-attach-button,
+.ai-workspace.is-embedded .ai-send-button {
+  width: 34px;
+  height: 34px;
+}
+
+.ai-workspace.is-embedded .ai-composer-meta {
+  margin: 6px 6px 0;
+  font-size: 10px;
+}
+
+.ai-workspace.is-embedded .ai-composer-hint {
+  display: none;
+}
+
+.ai-workspace.is-embedded .ai-composer-model {
+  max-width: 220px;
+  font-size: 10px;
+}
+
+.ai-workspace.is-embedded .ai-approval {
+  padding: 11px 12px;
+}
+
+/* ── Global AI dock (bottom-right, collapsed by default) ────────────────── */
+
+.ai-dock {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1400;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.ai-dock-card {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 24px));
+  height: min(640px, calc(100dvh - 110px));
+  overflow: hidden;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-lg);
+  background: var(--admin-surface);
+  box-shadow:
+    0 24px 60px -28px rgb(0 0 0 / 0.38),
+    0 2px 8px rgb(15 23 42 / 0.06);
+  animation: ai-dock-in var(--admin-duration-base) var(--admin-ease) both;
+}
+
+@keyframes ai-dock-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+}
+
+.ai-dock-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ai-dock-chat {
+  height: 100%;
+}
+
+/* The hidden attribute must win over the flex sizing above. */
+.ai-dock-chat[hidden] {
+  display: none;
+}
+
+.ai-dock-chat .ai-workspace {
+  height: 100%;
+  min-height: 0;
+}
+
+.ai-dock-pill {
+  --ai-dock-pill-shadow:
+    0 10px 24px -18px rgb(0 0 0 / 0.32),
+    0 1px 2px rgb(15 23 42 / 0.06);
+  --ai-dock-pill-shadow-hover:
+    0 12px 28px -18px rgb(0 0 0 / 0.36),
+    0 1px 2px rgb(15 23 42 / 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  min-width: 40px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--admin-border);
+  border-radius: 999px;
+  background: var(--admin-surface);
+  color: var(--admin-ink);
+  font-family: var(--admin-font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: var(--ai-dock-pill-shadow);
+  cursor: pointer;
+  transition:
+    transform var(--admin-duration-fast) var(--admin-ease),
+    background-color var(--admin-duration-fast) var(--admin-ease),
+    border-color var(--admin-duration-fast) var(--admin-ease),
+    box-shadow var(--admin-duration-fast) var(--admin-ease);
+}
+
+.ai-dock-pill:hover {
+  border-color: color-mix(in oklab, var(--admin-border) 55%, var(--admin-ink) 45%);
+  background: color-mix(in oklab, var(--admin-surface) 92%, var(--admin-surface-muted));
+  transform: translate3d(0, -1px, 0);
+  box-shadow: var(--ai-dock-pill-shadow-hover);
+}
+
+.ai-dock-pill[aria-expanded="true"] {
+  border-color: color-mix(in oklab, var(--admin-accent) 32%, var(--admin-border));
+  background: color-mix(in oklab, var(--admin-accent-soft) 70%, var(--admin-surface));
+}
+
+.ai-dock-pill:active {
+  transform: scale(0.98);
+}
+
+.ai-dock-pill:focus-visible {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 3px;
+}
+
+.ai-dock-pill svg {
+  flex: none;
+  color: var(--admin-accent);
+}
+
+.ai-dock-pill-logo-frame {
+  display: inline-flex;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--admin-ink) 14%, transparent);
+  transition: box-shadow var(--admin-duration-fast) var(--admin-ease);
+}
+
+.ai-dock-pill:hover .ai-dock-pill-logo-frame {
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--admin-ink) 24%, transparent);
+}
+
+.ai-dock-pill-logo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: filter var(--admin-duration-fast) var(--admin-ease);
+}
+
+[data-theme='dark'] .ai-dock-pill,
+[data-theme-mode='dark'] .ai-dock-pill,
+[data-admin-theme='dark'] .ai-dock-pill,
+.dark .ai-dock-pill {
+  --ai-dock-pill-shadow:
+    0 12px 28px -18px rgb(0 0 0 / 0.65),
+    0 1px 2px rgb(0 0 0 / 0.4);
+  --ai-dock-pill-shadow-hover:
+    0 14px 32px -18px rgb(0 0 0 / 0.72),
+    0 1px 2px rgb(0 0 0 / 0.45);
+}
+
+[data-theme='dark'] .ai-dock-pill-logo,
+[data-theme-mode='dark'] .ai-dock-pill-logo,
+[data-admin-theme='dark'] .ai-dock-pill-logo,
+.dark .ai-dock-pill-logo {
+  filter: invert(1);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='system'] .ai-dock-pill,
+  [data-theme-mode='system'] .ai-dock-pill {
+    --ai-dock-pill-shadow:
+      0 12px 28px -18px rgb(0 0 0 / 0.65),
+      0 1px 2px rgb(0 0 0 / 0.4);
+    --ai-dock-pill-shadow-hover:
+      0 14px 32px -18px rgb(0 0 0 / 0.72),
+      0 1px 2px rgb(0 0 0 / 0.45);
+  }
+
+  [data-theme='system'] .ai-dock-pill-logo,
+  [data-theme-mode='system'] .ai-dock-pill-logo {
+    filter: invert(1);
+  }
+}
+
+.ai-dock-pill-label {
+  display: inline-block;
+}
+
+@media (max-width: 640px) {
+  .ai-dock {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+  }
+
+  .ai-dock-card {
+    width: 100%;
+    height: min(620px, calc(100dvh - 92px));
+  }
+
+  .ai-dock-pill {
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
+    gap: 0;
+    padding: 0;
+  }
+
+  .ai-dock-pill-label {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-dock-card,
+  .ai-history-panel,
+  .ai-dock-pill {
+    animation: none;
+    transition: none;
+  }
+
+  .ai-dock-pill:hover,
+  .ai-dock-pill:active {
+    transform: none;
+  }
+
+  .ai-dock-pill-logo,
+  .ai-dock-pill-logo-frame {
+    transition: none;
   }
 }

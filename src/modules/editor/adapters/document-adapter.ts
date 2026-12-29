@@ -1,6 +1,9 @@
 import { createDefaultRegistry, deserializeFromXml, serializeToXml } from '@haklex/rich-litexml';
 import { createHeadlessEditor } from '@lexical/headless';
-import { allHeadlessNodes, $toMarkdown } from '@haklex/rich-headless';
+import { $convertToMarkdownString, type ElementTransformer } from '@lexical/markdown';
+import { allHeadlessNodes, allHeadlessTransformers } from '@haklex/rich-headless';
+import { LumiaAudioHeadlessNode } from '../nodes/lumia-audio-headless';
+import { registerLumiaLitexml } from './lumia-litexml';
 import { DOMParser as LinkeDomDOMParser } from 'linkedom/worker';
 import type { DocumentCodecPort } from '@/ai/types/tool';
 
@@ -16,6 +19,30 @@ const domScope = globalThis as typeof globalThis & { DOMParser?: typeof DOMParse
 if (typeof domScope.DOMParser === 'undefined') {
   domScope.DOMParser = LinkeDomDOMParser as unknown as typeof DOMParser;
 }
+
+const LUMIA_AUDIO_TRANSFORMER: ElementTransformer = {
+  dependencies: [],
+  export: (node) => {
+    if (node.getType() !== 'lumia-audio') return null;
+    const json = node.exportJSON() as {
+      src?: unknown;
+      title?: unknown;
+      caption?: unknown;
+    };
+    const src = typeof json.src === 'string' ? json.src.trim() : '';
+    if (!src) return null;
+    const title = typeof json.title === 'string' ? json.title.trim() : '';
+    const caption = typeof json.caption === 'string' ? json.caption.trim() : '';
+    const link = title ? `[${title}](${src})` : src;
+    return caption ? `${link}\n\n> ${caption}` : link;
+  },
+  regExp: /$^/,
+  replace: () => undefined,
+  type: 'element',
+};
+
+const HEADLESS_MARKDOWN_TRANSFORMERS = [...allHeadlessTransformers, LUMIA_AUDIO_TRANSFORMER];
+const LUMIA_HEADLESS_NODES = [...allHeadlessNodes, LumiaAudioHeadlessNode];
 
 export class DocumentCodecError extends Error {
   constructor(message: string) {
@@ -58,7 +85,11 @@ export function normalizeLiteXml(input: string): string {
  * It lives outside src/ai so the AI Core remains free of editor dependencies.
  */
 export class HaklexDocumentCodec implements DocumentCodecPort {
-  private readonly registry = createDefaultRegistry();
+  private readonly registry = (() => {
+    const registry = createDefaultRegistry();
+    registerLumiaLitexml(registry);
+    return registry;
+  })();
 
   async litexmlToLexical(litexml: string): Promise<unknown> {
     const normalized = normalizeLiteXml(litexml);
@@ -90,11 +121,11 @@ export class HaklexDocumentCodec implements DocumentCodecPort {
     }
     try {
       const serialized = JSON.stringify(lexicalState);
-      const editor = createHeadlessEditor({ nodes: allHeadlessNodes });
+      const editor = createHeadlessEditor({ nodes: LUMIA_HEADLESS_NODES });
       editor.setEditorState(editor.parseEditorState(serialized));
       let markdown = '';
       editor.read(() => {
-        markdown = $toMarkdown();
+        markdown = $convertToMarkdownString(HEADLESS_MARKDOWN_TRANSFORMERS);
       });
       return markdown;
     } catch (error) {

@@ -1,0 +1,40 @@
+---
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
+import AccountsPanel from '@/components/admin/AccountsPanel';
+import { getEnv } from '@/server/env';
+import { UserRepository } from '@/server/db/user-repository';
+import { AccountService } from '@/server/services/account-service';
+
+const auth = Astro.locals.auth!;
+if (auth.user.role !== 'admin') {
+  return Astro.redirect('/admin');
+}
+const service = new AccountService(new UserRepository(getEnv().DB));
+const accounts = (await service.listAccounts()).map((account) => ({
+  id: account.id,
+  email: account.email,
+  name: account.name,
+  role: account.role,
+  permissions: account.permissions,
+  avatarUrl: account.avatarUrl,
+  githubLogin: account.githubLogin,
+  githubBoundAt: account.githubBoundAt,
+  createdAt: account.createdAt,
+  updatedAt: account.updatedAt,
+  lastLoginAt: account.lastLoginAt,
+}));
+---
+
+<AdminLayout description="管理 Lumiaki 后台账号、角色、附加权限与 GitHub 登录绑定" title="账号">
+  <AdminPageHeader
+    description="管理后台账号、角色与附加权限。"
+    title="账号"
+  />
+  <AccountsPanel
+    client:load
+    csrfToken={auth.csrfToken}
+    currentUserId={auth.user.id}
+    initialAccounts={accounts}
+  />
+</AdminLayout>

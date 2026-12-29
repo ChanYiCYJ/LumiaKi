@@ -1,5 +1,4 @@
 import type { APIRoute } from 'astro';
-import { z } from 'zod';
 import { getEnv } from '@/server/env';
 import { withApi, jsonResponse, parseJsonBody, requireAuth } from '@/server/http/api';
 import { ForbiddenError } from '@/server/http/errors';
@@ -7,29 +6,8 @@ import { PageRepository } from '@/server/db/page-repository';
 import { AuditRepository } from '@/server/db/audit-repository';
 import { PageService } from '@/server/services/page-service';
 import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
-import { pageSchemaDocumentSchema } from '@/ai/generators/schema-generator';
 import { recordAudit } from '@/server/services/audit-helper';
-
-const schema = z
-  .object({
-    title: z.string().trim().min(1).max(160),
-    schema: pageSchemaDocumentSchema.optional(),
-  })
-  .strict();
-
-function defaultSchema(title: string) {
-  return pageSchemaDocumentSchema.parse({
-    version: 1,
-    title,
-    sections: [
-      {
-        type: 'richText',
-        title,
-        litexml: '<doc><p></p></doc>',
-      },
-    ],
-  });
-}
+import { pageCreateSchema as schema, resolvePageCreateSchema } from '@/server/validation/page';
 
 export const GET: APIRoute = withApi(
   async (context, rawAuth) => {
@@ -61,7 +39,9 @@ export const POST: APIRoute = withApi(
     // generated slug for now. Custom page slugs are an admin-facing concern.
     const page = await pageService.savePageDraft({
       title: input.title,
-      schema: input.schema ?? defaultSchema(input.title),
+      ...(input.slug ? { slug: input.slug } : {}),
+      ...(input.locale ? { locale: input.locale } : {}),
+      schema: resolvePageCreateSchema(input),
       actorId: auth.user.id,
     });
     await recordAudit(new AuditRepository(env.DB), {
@@ -70,7 +50,12 @@ export const POST: APIRoute = withApi(
       action: 'page.create_draft',
       resourceType: 'page',
       resourceId: page.id,
-      metadata: { version: page.version, title: page.title },
+      metadata: {
+        version: page.version,
+        title: page.title,
+        locale: page.locale ?? 'zh-CN',
+        ...(input.template ? { template: input.template } : {}),
+      },
     });
     return jsonResponse({ page }, context, { status: 201 });
   },

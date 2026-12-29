@@ -1,0 +1,43 @@
+---
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
+
+interface TagLink {
+  id: string;
+  name: string;
+  slug: string;
+  postCount: number;
+}
+
+interface Props {
+  tags: TagLink[];
+  activeSlug?: string | null;
+}
+
+const { tags, activeSlug = null } = Astro.props;
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+---
+
+<nav aria-label={t('tags.navAria')} class="tag-nav">
+  <ol class="tag-nav-list">
+    {
+      tags.map((tag) => (
+        <li class="tag-nav-item">
+          <a
+            aria-current={activeSlug === tag.slug ? 'true' : undefined}
+            class="tag-nav-link"
+            data-tag-link={tag.slug}
+            href={localizePath(`/tags?tag=${encodeURIComponent(tag.slug)}`, locale)}
+          >
+            <span class="tag-nav-name">
+              <span aria-hidden="true" class="tag-nav-hash">#</span>
+              {tag.name}
+            </span>
+            <span class="tag-nav-count">{tag.postCount}</span>
+          </a>
+        </li>
+      ))
+    }
+  </ol>
+</nav>

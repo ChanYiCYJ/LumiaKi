@@ -1,63 +1,99 @@
 ---
 import ArticleList from '@/components/blog/ArticleList.astro';
+import CategoryNav from '@/components/blog/CategoryNav.astro';
 import EmptyState from '@/components/blog/EmptyState.astro';
 import PageIntro from '@/components/blog/PageIntro.astro';
 import { Icon } from '@/components/ui/Icon';
 import PublicLayout from '@/layouts/PublicLayout.astro';
 import { getCategoriesWithPosts } from '@/server/blog/service';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
-const categories = await getCategoriesWithPosts();
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const categories = await getCategoriesWithPosts(locale);
 ---
 
 <PublicLayout
-  description="按主题浏览 Lumia Blog 的全部文章分类。"
-  title="Categories"
+  canonicalPath="/categories"
+  description={t('categories.metaDescription')}
+  title={t('categories.title')}
 >
   <div class="page-shell">
     <PageIntro
-      description="按主题整理的文章集合。每个分类只保留最近的几篇，完整列表在分类页内。"
-      eyebrow="Browse by topic"
-      title="Categories"
+      description={t('categories.intro')}
+      eyebrow={t('categories.eyebrow')}
+      title={t('categories.title')}
     />
 
     {
       categories.length > 0 ? (
-        <div class="taxonomy-index">
-          {categories.map((category, index) => (
-            <section aria-labelledby={`category-${category.slug}`} class="taxonomy-section">
-              <header
-                class="taxonomy-section-head"
-                data-motion-group="taxonomy-head"
-                data-motion-reveal
-                style={`--motion-order: ${Math.min(index, 8)}`}
-              >
-                <div>
-                  <h2 class="taxonomy-title" id={`category-${category.slug}`}>
-                    <a href={`/articles?category=${category.slug}`}>{category.name}</a>
-                    <span class="taxonomy-count">{category.postCount} 篇</span>
-                  </h2>
-                  {category.description && <p class="taxonomy-description">{category.description}</p>}
-                </div>
-                <a class="section-link" href={`/articles?category=${category.slug}`}>
-                  全部文章
-                  <Icon name="arrow-right" size={13} />
-                </a>
-              </header>
-              <ArticleList
-                emptyTitle="这个分类正在整理中"
-                headingLevel="h3"
-                posts={category.posts}
-                showSummary={false}
-                variant="compact"
-              />
-            </section>
-          ))}
-        </div>
+        <>
+          <details class="categories-mobile-index" data-motion-intro style="--motion-order: 4">
+            <summary>
+              <span>{t('categories.index')}</span>
+              <span class="toc-count">{t('categories.count', { n: categories.length })}</span>
+            </summary>
+            <CategoryNav categories={categories} />
+          </details>
+
+          <div class="categories-layout">
+            <div class="categories-main">
+              <div class="taxonomy-index">
+                {categories.map((category, index) => (
+                  <section
+                    aria-labelledby={`category-${category.slug}-title`}
+                    class="taxonomy-section"
+                    data-category-section={category.slug}
+                    id={`category-${category.slug}`}
+                  >
+                    <header
+                      class="taxonomy-section-head"
+                      data-motion-group="taxonomy-head"
+                      data-motion-reveal
+                      style={`--motion-order: ${Math.min(index, 8)}`}
+                    >
+                      <div>
+                        <h2 class="taxonomy-title" id={`category-${category.slug}-title`}>
+                          <a href={localizePath(`/articles?category=${category.slug}`, locale)}>{category.name}</a>
+                          <span class="taxonomy-count">{t('categories.postsCount', { n: category.postCount })}</span>
+                        </h2>
+                        {category.description && <p class="taxonomy-description">{category.description}</p>}
+                      </div>
+                      <a class="section-link" href={localizePath(`/articles?category=${category.slug}`, locale)}>
+                        {t('categories.allArticles')}
+                        <Icon name="arrow-right" size={13} />
+                      </a>
+                    </header>
+                    <ArticleList
+                      emptyTitle={t('categories.emptySection')}
+                      headingLevel="h3"
+                      posts={category.posts}
+                      showSummary={false}
+                      variant="compact"
+                    />
+                  </section>
+                ))}
+              </div>
+            </div>
+
+            <aside
+              aria-label={t('categories.index')}
+              class="categories-aside"
+              data-motion-intro
+              style="--motion-order: 4"
+            >
+              <div class="categories-index">
+                <p class="toc-label">{t('categories.aside')}</p>
+                <CategoryNav categories={categories} />
+              </div>
+            </aside>
+          </div>
+        </>
       ) : (
         <EmptyState
-          description="文章发布并归入分类后，分类会出现在这里。"
-          icon="folder"
-          title="还没有分类"
+          description={t('categories.emptyDescription')}
+          title={t('categories.emptyTitle')}
         />
       )
     }

@@ -32,7 +32,7 @@ const searchPosts = defineTool({
   name: 'search_posts',
   label: '搜索文章',
   description:
-    'Search the blog posts stored in Lumia Blog. Returns ids, titles, slugs, status and excerpts. Use this before get_post/update_post to find the real record.',
+    'Search the blog posts stored in Lumiaki. Returns ids, titles, slugs, status and excerpts. Use this before get_post/update_post to find the real record.',
   pluginId: 'content',
   inputSchema: z
     .object({

@@ -1,5 +1,12 @@
 ---
-import { site } from '@/config/site';
+import { fallbackPublicSiteConfig } from '@/server/services/public-site-config';
+import {
+  DEFAULT_LOCALE,
+  LOCALE_META,
+  LOCALES,
+  localizePath,
+  type Locale,
+} from '@/i18n/config';
 
 interface Props {
   title?: string;
@@ -10,8 +17,12 @@ interface Props {
   modifiedTime?: string;
   noindex?: boolean;
   canonicalPath?: string;
+  locale?: Locale;
+  alternates?: Partial<Record<Locale, string>>;
 }
 
+const locale = Astro.props.locale ?? Astro.locals.locale ?? DEFAULT_LOCALE;
+const site = Astro.locals.siteConfig ?? fallbackPublicSiteConfig(locale);
 const {
   title,
   description = site.description,
@@ -21,12 +32,23 @@ const {
   modifiedTime,
   noindex = false,
   canonicalPath,
+  alternates,
 } = Astro.props;
 
 const siteOrigin = Astro.url.origin;
 const pageTitle = title ? `${title} · ${site.name}` : `${site.name} — ${site.tagline}`;
-const canonical = new URL(canonicalPath ?? Astro.url.pathname, siteOrigin).toString();
-const imageUrl = image ? new URL(image, siteOrigin).toString() : null;
+const resolvedCanonicalPath = canonicalPath ?? localizePath(Astro.locals.canonicalPath ?? '/', locale);
+const canonical = new URL(resolvedCanonicalPath, siteOrigin).toString();
+const shareImage = image || site.shareImage || null;
+const imageUrl = shareImage ? new URL(shareImage, siteOrigin).toString() : null;
+const alternateLinks = !noindex && alternates
+  ? LOCALES.flatMap((target) => {
+      const href = alternates[target];
+      return href ? [{ locale: target, href: new URL(href, siteOrigin).toString() }] : [];
+    })
+  : [];
+const xDefault =
+  alternateLinks.find((entry) => entry.locale === DEFAULT_LOCALE) ?? alternateLinks[0] ?? null;
 ---
 
 <meta charset="utf-8" />
@@ -38,13 +60,26 @@ const imageUrl = image ? new URL(image, siteOrigin).toString() : null;
 <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
 <meta name="color-scheme" content="light dark" />
 <link rel="canonical" href={canonical} />
-<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-<link rel="alternate" type="application/rss+xml" title={`${site.name} RSS`} href="/rss.xml" />
+<link rel="icon" type="image/svg+xml" href={site.faviconUrl || '/favicon.svg'} />
+<link rel="alternate" type="application/rss+xml" title={`${site.name} RSS`} href={localizePath('/rss.xml', locale)} />
 {noindex && <meta name="robots" content="noindex, follow" />}
+{
+  alternateLinks.map((entry) => (
+    <link rel="alternate" hreflang={LOCALE_META[entry.locale].htmlLang} href={entry.href} />
+  ))
+}
+{xDefault && <link rel="alternate" hreflang="x-default" href={xDefault.href} />}
 
 <meta property="og:type" content={type} />
 <meta property="og:site_name" content={site.name} />
-<meta property="og:locale" content="zh_CN" />
+<meta property="og:locale" content={LOCALE_META[locale].ogLocale} />
+{
+  alternateLinks
+    .filter((entry) => entry.locale !== locale)
+    .map((entry) => (
+      <meta property="og:locale:alternate" content={LOCALE_META[entry.locale].ogLocale} />
+    ))
+}
 <meta property="og:title" content={pageTitle} />
 <meta property="og:description" content={description} />
 <meta property="og:url" content={canonical} />
@@ -63,22 +98,58 @@ const imageUrl = image ? new URL(image, siteOrigin).toString() : null;
 
 <script is:inline>
   (function () {
+    var root = document.documentElement;
+    var modes = { light: true, dark: true, system: true };
+    var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+    function readMode() {
+      try {
+        var saved = localStorage.getItem('lumia-theme');
+        if (saved && modes[saved]) return saved;
+      } catch (error) {}
+      var match = document.cookie.match(/(?:^|;\s*)lumia-theme=(light|dark|system)/);
+      if (match) return match[1];
+      var fallback = root.dataset.defaultTheme;
+      return fallback && modes[fallback] ? fallback : 'system';
+    }
+
+    function resolve(mode) {
+      if (mode === 'light' || mode === 'dark') return mode;
+      return media && media.matches ? 'dark' : 'light';
+    }
+
+    function apply(mode, notify) {
+      var resolved = resolve(mode);
+      root.dataset.themeMode = mode;
+      root.dataset.theme = resolved;
+      root.classList.toggle('dark', resolved === 'dark');
+      root.style.colorScheme = resolved;
+      if (notify) {
+        window.dispatchEvent(new CustomEvent('lumia:themechange', { detail: resolved }));
+      }
+    }
+
     try {
-      var mode = localStorage.getItem('lumia-theme');
-      if (mode !== 'dark' && mode !== 'light') {
-        var match = document.cookie.match(/(?:^|;\s*)lumia-theme=(dark|light)/);
-        if (match) mode = match[1];
-      }
-      if (mode !== 'dark' && mode !== 'light') {
-        mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      }
-      var root = document.documentElement;
-      root.dataset.theme = mode;
-      root.classList.toggle('dark', mode === 'dark');
-      root.style.colorScheme = mode;
+      apply(readMode(), false);
     } catch (error) {
-      document.documentElement.dataset.theme = 'light';
-      document.documentElement.style.colorScheme = 'light';
+      apply('light', false);
+    }
+
+    if (media && !window.__lumiaThemeMediaBound) {
+      window.__lumiaThemeMediaBound = true;
+      var onSystemChange = function () {
+        if (root.dataset.themeMode === 'system') apply('system', true);
+      };
+      if (media && typeof media.addEventListener === 'function') {
+        media.addEventListener('change', onSystemChange);
+      }
+    }
+
+    if (!window.__lumiaThemeSwapBound) {
+      window.__lumiaThemeSwapBound = true;
+      document.addEventListener('astro:after-swap', function () {
+        apply(readMode(), false);
+      });
     }
   })();
 </script>

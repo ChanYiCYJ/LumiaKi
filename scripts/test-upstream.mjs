@@ -131,7 +131,7 @@ function mockPage(title, userText) {
     } else {
       sections.push({
         type: 'cta',
-        heading: '继续探索 Lumia Blog',
+        heading: '继续探索 Lumiaki',
         buttonLabel: '返回文章',
         buttonHref: '/articles',
       });
@@ -146,11 +146,11 @@ function mockPage(title, userText) {
 }
 
 function noToolsResponse(systemText, lastUserText) {
-  if (systemText.includes('senior editor for Lumia Blog') || lastUserText.includes('Return the complete LiteXML document now')) {
+  if (systemText.includes('senior editor for Lumiaki') || lastUserText.includes('Return the complete LiteXML document now')) {
     const topic = /Topic:\s*(.+)/i.exec(lastUserText)?.[1]?.trim() ?? 'Lumia 本地测试文章';
     return mockArticle(topic.slice(0, 120));
   }
-  if (systemText.includes('schema-driven pages for Lumia Blog') || /Page title:/i.test(lastUserText)) {
+  if (systemText.includes('schema-driven pages for Lumiaki') || /Page title:/i.test(lastUserText)) {
     const title = /Page title:\s*(.+)/i.exec(lastUserText)?.[1]?.trim() || 'Lumia 测试页面';
     return JSON.stringify(mockPage(title.slice(0, 80), lastUserText));
   }

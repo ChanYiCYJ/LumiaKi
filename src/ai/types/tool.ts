@@ -1,5 +1,8 @@
 import type { ZodType } from 'zod';
 import type { AgentPermission } from './agent';
+import type { PageSchemaSpec, PageSectionType } from '../generators/schema-generator';
+import type { Locale } from '@/i18n/config';
+import type { WebSearchPort } from './search';
 
 export const TOOL_PERMISSIONS = [
   'content:read',
@@ -13,6 +16,7 @@ export const TOOL_PERMISSIONS = [
   'plugins:read',
   'plugins:manage',
   'approvals:decide',
+  'web:search',
 ] as const;
 
 export type ToolPermission = (typeof TOOL_PERMISSIONS)[number];
@@ -95,6 +99,8 @@ export interface PostDocumentRecord {
   id: string;
   title: string;
   slug: string;
+  locale?: Locale;
+  translationGroupId?: string | null;
   status: 'draft' | 'published';
   lexicalState: unknown;
   litexml: string | null;
@@ -131,6 +137,7 @@ export interface ContentServicePort {
   getPost(id: string): Promise<PostDocumentRecord | null>;
   createPostDraft(input: {
     title: string;
+    locale?: Locale;
     document: LexicalDocument;
     metadata: Record<string, unknown>;
     actorId: string;
@@ -148,8 +155,36 @@ export interface ContentServicePort {
   deletePost(id: string): Promise<boolean>;
 }
 
+export interface MarkdownImportRequest {
+  /** Stable source path used as the idempotency key. */
+  path: string;
+  markdown: string;
+  vault?: string;
+  assets?: Record<string, string>;
+  title?: string;
+  slug?: string;
+  category?: string;
+  tags?: string[];
+  actorId: string;
+}
+
+export interface MarkdownImportOutcome {
+  action: 'created' | 'skipped';
+  reason?: 'unchanged' | 'already_imported';
+  post?: PostDocumentRecord;
+  warnings: { code: string; message: string }[];
+}
+
+/**
+ * Markdown/Obsidian import pipeline. The implementation lives in the server
+ * layer so the AI Core never touches D1 or the editor packages.
+ */
+export interface ContentImportPort {
+  importDocument(input: MarkdownImportRequest): Promise<MarkdownImportOutcome>;
+}
+
 export interface PageSchemaSection {
-  type: 'hero' | 'richText' | 'featureGrid' | 'cta';
+  type: PageSectionType;
   [key: string]: unknown;
 }
 
@@ -164,6 +199,8 @@ export interface PageRecord {
   id: string;
   title: string;
   slug: string;
+  locale?: Locale;
+  translationGroupId?: string | null;
   status: 'draft' | 'published';
   schema: PageSchemaDocument;
   version: number;
@@ -171,15 +208,12 @@ export interface PageRecord {
 }
 
 export interface PageServicePort {
-  getPageSchemaSpec(): Promise<{
-    schema: Record<string, unknown>;
-    sections: Array<{ type: string; description: string }>;
-    example: PageSchemaDocument;
-  }>;
+  getPageSchemaSpec(): Promise<PageSchemaSpec>;
   getPage(id: string): Promise<PageRecord | null>;
   savePageDraft(input: {
     id?: string;
     title: string;
+    locale?: Locale;
     schema: PageSchemaDocument;
     actorId: string;
   }): Promise<PageRecord>;
@@ -188,18 +222,33 @@ export interface PageServicePort {
   publishPage(id: string): Promise<PageRecord | null>;
 }
 
+export type MediaRecordKind = 'image' | 'video' | 'audio' | 'document';
+
 export interface MediaRecord {
   id: string;
   filename: string;
+  originalFilename?: string;
   mimeType: string;
+  kind?: MediaRecordKind;
   size: number;
   url: string;
+  thumbnailUrl?: string | null;
   altText: string | null;
+  description?: string | null;
+  category?: string;
+  tags?: string[];
+  width?: number | null;
+  height?: number | null;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface MediaServicePort {
-  searchMedia(input: { query?: string; limit: number }): Promise<MediaRecord[]>;
+  searchMedia(input: {
+    query?: string;
+    limit: number;
+    kind?: MediaRecordKind;
+  }): Promise<MediaRecord[]>;
   getMedia(id: string): Promise<MediaRecord | null>;
 }
 
@@ -332,6 +381,8 @@ export interface PageGenerationPort {
 export interface ToolServices {
   documents: DocumentCodecPort;
   content: ContentServicePort;
+  /** Markdown/Obsidian import used by the agent's import tool. */
+  imports: ContentImportPort;
   pages: PageServicePort;
   media: MediaServicePort;
   site: SiteConfigPort;
@@ -340,6 +391,8 @@ export interface ToolServices {
   insights: ContentInsightsPort;
   articleGenerator: ArticleGenerationPort;
   pageGenerator: PageGenerationPort;
+  /** Optional DeepSeek-backed web search (read-only external reference data). */
+  search: WebSearchPort;
 }
 
 export type JsonSchema = Record<string, unknown>;

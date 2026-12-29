@@ -5,6 +5,8 @@ import PublicLayout from '@/layouts/PublicLayout.astro';
 import type { PostSummary } from '@/lib/content/types';
 import { archiveParts, formatShortDate } from '@/lib/format';
 import { getArchivePosts } from '@/server/blog/service';
+import { DEFAULT_LOCALE, localizePath } from '@/i18n/config';
+import { getT } from '@/i18n';
 
 interface MonthGroup {
   key: string;
@@ -17,10 +19,12 @@ interface YearGroup {
   months: MonthGroup[];
 }
 
-const posts = await getArchivePosts();
+const locale = Astro.locals.locale ?? DEFAULT_LOCALE;
+const t = getT(locale);
+const posts = await getArchivePosts(locale);
 const yearMap = new Map<string, Map<string, MonthGroup>>();
 for (const post of posts) {
-  const { year, month, monthLabel } = archiveParts(post.publishedAt);
+  const { year, month, monthLabel } = archiveParts(post.publishedAt, locale);
   const months = yearMap.get(year) ?? new Map<string, MonthGroup>();
   const group = months.get(month) ?? { key: `${year}-${month}`, label: monthLabel, posts: [] };
   group.posts.push(post);
@@ -34,14 +38,15 @@ const groups: YearGroup[] = [...yearMap.entries()].map(([year, months]) => ({
 ---
 
 <PublicLayout
-  description="按年份与月份浏览 Lumia Blog 的全部文章。"
-  title="Archives"
+  canonicalPath="/archives"
+  description={t('archives.metaDescription')}
+  title={t('archives.title')}
 >
   <div class="page-shell">
     <PageIntro
-      description="时间是另一种目录。全部文章按年份、月份安静地排列。"
-      eyebrow="Index"
-      title="Archives"
+      description={t('archives.intro')}
+      eyebrow={t('archives.eyebrow')}
+      title={t('archives.title')}
     />
 
     {
@@ -65,12 +70,12 @@ const groups: YearGroup[] = [...yearMap.entries()].map(([year, months]) => ({
                     <ul class="archive-list">
                       {month.posts.map((post) => (
                         <li class="archive-row">
-                          <time datetime={post.publishedAt}>{formatShortDate(post.publishedAt)}</time>
-                          <a class="archive-title" href={`/posts/${post.slug}`}>
+                          <time datetime={post.publishedAt}>{formatShortDate(post.publishedAt, locale)}</time>
+                          <a class="archive-title" href={localizePath(`/posts/${post.slug}`, locale)}>
                             {post.title}
                           </a>
                           {post.category && (
-                            <a class="archive-category" href={`/articles?category=${post.category.slug}`}>
+                            <a class="archive-category" href={localizePath(`/articles?category=${post.category.slug}`, locale)}>
                               {post.category.name}
                             </a>
                           )}
@@ -85,9 +90,8 @@ const groups: YearGroup[] = [...yearMap.entries()].map(([year, months]) => ({
         </div>
       ) : (
         <EmptyState
-          description="第一篇文章发布后，归档会从这里开始。"
-          icon="clock"
-          title="还没有可归档的文章"
+          description={t('archives.emptyDescription')}
+          title={t('archives.emptyTitle')}
         />
       )
     }

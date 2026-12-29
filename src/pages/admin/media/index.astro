@@ -3,25 +3,24 @@ import AdminLayout from '@/layouts/AdminLayout.astro';
 import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
 import MediaManager from '@/components/admin/MediaManager';
 import { getEnv } from '@/server/env';
-import { MediaRepository } from '@/server/db/media-repository';
-import { MediaService } from '@/server/services/media-service';
+import { createMediaService } from '@/server/services/media-factory';
 
 const auth = Astro.locals.auth!;
-const env = getEnv();
-const media = await new MediaService(new MediaRepository(env.DB), env).searchMedia({ limit: 50 });
-const initialMedia = media.map((item) => ({
-  id: item.id,
-  filename: item.filename,
-  mimeType: item.mimeType,
-  size: item.size,
-  url: item.url,
-  altText: item.altText,
-  createdAt: item.createdAt,
-}));
+const initial = await createMediaService(getEnv()).queryMedia({ limit: 60 });
 const canWrite = auth.user.role !== 'viewer';
 ---
 
-<AdminLayout description="管理 Lumia Blog 的图片与 PDF 媒体资源" title="Media">
-  <AdminPageHeader description="图片与 PDF 资源。点击任意条目查看详情、预览与 URL。" eyebrow="Workspace" title="Media" />
-  <MediaManager canWrite={canWrite} client:load csrfToken={auth.csrfToken} initialMedia={initialMedia} />
+<AdminLayout description="管理 Lumiaki 全站图片、视频、音频与文档媒体资源" fluid title="媒体">
+  <AdminPageHeader
+    description="统一管理全站媒体：搜索、分类、上传、替换与删除。"
+    title="媒体"
+  />
+  <MediaManager
+    canWrite={canWrite}
+    client:load
+    csrfToken={auth.csrfToken}
+    initialFacets={initial.facets}
+    initialMedia={initial.media}
+    initialTotal={initial.total}
+  />
 </AdminLayout>

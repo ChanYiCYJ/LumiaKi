@@ -7,6 +7,19 @@ import { defineConfig } from 'astro/config';
 // button. `npm run deploy:prod` rebuilds with wrangler.production.jsonc instead.
 const wranglerConfigPath = process.env.LUMIA_WRANGLER_CONFIG || 'wrangler.jsonc';
 
+function skillHotReload() {
+  return {
+    name: 'lumia-skill-hot-reload',
+    apply: 'serve',
+    handleHotUpdate({ file, server }) {
+      const normalizedFile = file.split('\\').join('/');
+      if (!/\/src\/skills\/[^/]+\/SKILL\.md$/i.test(normalizedFile)) return;
+      server.ws.send({ type: 'full-reload' });
+      return [];
+    },
+  };
+}
+
 // Astro 7 + adapter 14 keeps the Wrangler-based configuration path. The newer
 // adapter 15 migrates configuration to the `cf` CLI; this project deliberately
 // uses Wrangler so D1 migrations and bindings stay in one wrangler.jsonc.
@@ -24,9 +37,6 @@ export default defineConfig({
     checkOrigin: true,
   },
   vite: {
-    plugins: [tailwindcss()],
-    build: {
-      minify: false,
-    },
+    plugins: [tailwindcss(), skillHotReload()],
   },
 });
