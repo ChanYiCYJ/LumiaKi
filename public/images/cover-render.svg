@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
+  <rect width="1440" height="900" fill="#f4f3ef"/>
+  <rect x="184" y="146" width="340" height="608" rx="10" fill="#1b1b1a"/>
+  <g fill="#77766f">
+    <rect x="224" y="194" width="104" height="10" rx="2"/>
+    <rect x="224" y="244" width="250" height="20" rx="3"/>
+    <rect x="224" y="282" width="210" height="20" rx="3"/>
+    <rect x="224" y="346" width="260" height="9" rx="2" opacity=".64"/>
+    <rect x="224" y="372" width="228" height="9" rx="2" opacity=".64"/>
+    <rect x="224" y="398" width="244" height="9" rx="2" opacity=".64"/>
+    <rect x="224" y="456" width="260" height="148" rx="6" opacity=".36"/>
+    <rect x="224" y="640" width="198" height="9" rx="2" opacity=".64"/>
+    <rect x="224" y="666" width="236" height="9" rx="2" opacity=".64"/>
+  </g>
+  <rect x="244" y="476" width="116" height="9" rx="2" fill="#f4f3ef" opacity=".8"/>
+  <rect x="244" y="502" width="84" height="9" rx="2" fill="#f4f3ef" opacity=".48"/>
+  <path d="M556 450 H666" stroke="#3b6ef6" stroke-width="3"/>
+  <path d="M646 438 L666 450 L646 462" fill="none" stroke="#3b6ef6" stroke-width="3"/>
+  <rect x="706" y="146" width="552" height="608" rx="10" fill="#ffffff" stroke="#d7d5ce" stroke-width="2"/>
+  <g fill="#1c1c1c">
+    <rect x="758" y="194" width="150" height="10" rx="2" opacity=".5"/>
+    <rect x="758" y="238" width="418" height="30" rx="3"/>
+    <rect x="758" y="282" width="352" height="30" rx="3"/>
+  </g>
+  <g fill="#b4b2aa">
+    <rect x="758" y="366" width="432" height="11" rx="2"/>
+    <rect x="758" y="394" width="392" height="11" rx="2"/>
+    <rect x="758" y="422" width="410" height="11" rx="2"/>
+    <rect x="758" y="480" width="460" height="192" rx="8" opacity=".25"/>
+    <rect x="758" y="700" width="306" height="11" rx="2"/>
+  </g>
+  <circle cx="180" cy="806" r="8" fill="#3b6ef6"/>
+  <rect x="202" y="803" width="92" height="6" rx="2" fill="#aaa8a0"/>
+  <rect x="1196" y="803" width="64" height="6" rx="2" fill="#aaa8a0"/>
+</svg>

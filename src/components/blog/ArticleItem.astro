@@ -1,0 +1,65 @@
+---
+import CoverImage from './CoverImage.astro';
+import AnimatedCard from '@/components/motion/AnimatedCard.astro';
+import type { PostSummary } from '@/lib/content/types';
+import { archiveParts, formatDate, formatReadingTime, formatShortDate } from '@/lib/format';
+
+interface Props {
+  post: PostSummary;
+  variant?: 'default' | 'compact';
+  showSummary?: boolean;
+  headingLevel?: 'h2' | 'h3';
+  index?: number;
+}
+
+const { post, variant = 'default', showSummary = true, headingLevel = 'h2', index = 0 } = Astro.props;
+const Heading = headingLevel;
+const compact = variant === 'compact';
+const href = `/posts/${post.slug}`;
+const year = archiveParts(post.publishedAt).year;
+const hasSummary = showSummary && post.summary.trim().length > 0;
+---
+
+<AnimatedCard as="article" class={compact ? 'article-item article-item--compact' : 'article-item'} order={index} rise={10}>
+  {
+    !compact && (
+      <time class="article-item-date" datetime={post.publishedAt}>
+        <span class="date-day">{formatShortDate(post.publishedAt)}</span>
+        <span class="date-year">{year}</span>
+      </time>
+    )
+  }
+
+  <div class="article-item-main">
+    <div class="article-item-kicker">
+      {
+        post.category && (
+          <a class="article-item-category" href={`/articles?category=${post.category.slug}`}>
+            {post.category.name}
+          </a>
+        )
+      }
+      {post.featured && <span class="article-item-badge">Featured</span>}
+    </div>
+
+    <Heading class="article-item-title">
+      <a href={href}>{post.title}</a>
+    </Heading>
+
+    {hasSummary && <p class="article-item-summary">{post.summary}</p>}
+
+    <div class="article-item-meta">
+      <time datetime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+      <span aria-hidden="true">·</span>
+      <span>{formatReadingTime(post.readingMinutes)}</span>
+    </div>
+  </div>
+
+  {
+    !compact && post.coverImage && (
+      <a aria-label={`阅读《${post.title}》`} class="article-item-cover" href={href} tabindex="-1">
+        <CoverImage alt={post.coverAlt || post.title} src={post.coverImage} />
+      </a>
+    )
+  }
+</AnimatedCard>

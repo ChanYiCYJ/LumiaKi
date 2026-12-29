@@ -1,0 +1,26 @@
+---
+import { Icon } from '@/components/ui/Icon';
+import PublicLayout from '@/layouts/PublicLayout.astro';
+---
+
+<PublicLayout description="页面不存在。" noindex title="Page not found">
+  <div class="page-shell not-found">
+    <p class="eyebrow" data-motion-intro style="--motion-order: 0">404</p>
+    <h1 class="page-title" data-motion-intro style="--motion-order: 1">
+      Lost in the margins<span aria-hidden="true" class="title-dot">.</span>
+    </h1>
+    <p class="page-description" data-motion-intro style="--motion-order: 2">
+      这一页不存在，或者已经被移到别处。你可以回到首页，或者继续读一些文章。
+    </p>
+    <div class="not-found-links" data-motion-intro style="--motion-order: 3">
+      <a class="text-link" href="/">
+        <Icon name="arrow-left" size={13} />
+        回到首页
+      </a>
+      <a class="text-link" href="/articles">
+        全部文章
+        <Icon name="arrow-right" size={13} />
+      </a>
+    </div>
+  </div>
+</PublicLayout>

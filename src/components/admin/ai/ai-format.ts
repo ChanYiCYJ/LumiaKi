@@ -1,0 +1,69 @@
+const TOOL_LABELS: Record<string, string> = {
+  search_posts: '检索文章',
+  get_post: '读取文章',
+  create_post: '创建文章草稿',
+  update_post: '修改文章',
+  generate_article: '撰写文章',
+  publish_post: '发布文章',
+  delete_post: '删除文章',
+  get_page_schema: '读取页面结构',
+  generate_page: '生成页面',
+  update_page_schema: '修改页面',
+  preview_page: '预览页面',
+  publish_page: '发布页面',
+  search_media: '检索媒体',
+  get_media_info: '读取媒体',
+  get_site_config: '读取站点配置',
+  update_site_config: '修改站点配置',
+  list_plugins: '检查插件',
+  get_plugin_info: '读取插件',
+  seo_audit: '分析 SEO',
+  get_blog_overview: '统计博客数据',
+  list_taxonomy: '读取分类与标签',
+  create_category: '创建分类',
+  create_tag: '创建标签',
+};
+
+export function toolDisplayName(toolName: string): string {
+  return TOOL_LABELS[toolName] ?? '处理请求';
+}
+
+export function toolRunningLabel(toolName: string): string {
+  return `正在${toolDisplayName(toolName)}`;
+}
+
+export function formatRelativeTime(iso: string, now = Date.now()): string {
+  const time = new Date(iso).getTime();
+  if (!Number.isFinite(time)) return '';
+  const diff = Math.max(now - time, 0);
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  if (diff < minute) return '刚刚';
+  if (diff < hour) return `${Math.floor(diff / minute)} 分钟前`;
+  if (diff < day) return `${Math.floor(diff / hour)} 小时前`;
+  if (diff < 2 * day) return '昨天';
+  if (diff < 7 * day) return `${Math.floor(diff / day)} 天前`;
+  return new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric' }).format(
+    new Date(time),
+  );
+}
+
+export function formatAbsoluteTime(iso: string): string {
+  const time = new Date(iso);
+  if (Number.isNaN(time.getTime())) return '';
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(time);
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

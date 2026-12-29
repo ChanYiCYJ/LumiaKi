@@ -1,0 +1,67 @@
+---
+import PublicLayout from '@/layouts/PublicLayout.astro';
+import { PageSchemaRenderer } from '@/components/pages/PageSchemaRenderer';
+import { getEnv } from '@/server/env';
+import { PageRepository } from '@/server/db/page-repository';
+import { pageSchemaToRenderModel } from '@/server/services/page-render';
+import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
+
+const auth = Astro.locals.auth;
+if (!auth) return Astro.redirect('/login');
+const id = Astro.params.id;
+if (!id) return Astro.redirect('/admin/pages');
+const env = getEnv();
+const page = await new PageRepository(env.DB).getCurrentById(id);
+if (!page) return Astro.redirect('/admin/pages');
+const model = await pageSchemaToRenderModel(page.schema, getDocumentCodec());
+---
+
+<PublicLayout
+  canonicalPath={`/pages/${page.slug}`}
+  description={model.description ?? `草稿预览：${page.title}`}
+  modifiedTime={page.updatedAt}
+  noindex={true}
+  title={`预览 · ${page.title}`}
+>
+  <div class="page-preview-banner" role="status">
+    <strong>页面草稿预览</strong>
+    <span>
+      {page.status === 'published'
+        ? page.hasUnpublishedChanges
+          ? '当前显示未发布的草稿修订，公开页面仍使用已发布版本。'
+          : '当前显示已发布版本。'
+        : '当前页面是草稿，尚未发布。'}
+    </span>
+    <a href={`/admin/pages/${page.id}`}>返回编辑</a>
+  </div>
+  <PageSchemaRenderer model={model} />
+</PublicLayout>
+
+<style>
+  .page-preview-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 14px;
+    width: min(100% - 32px, 1040px);
+    margin: 18px auto 0;
+    padding: 10px 16px;
+    border: 1px solid var(--rc-border);
+    border-radius: 12px;
+    background: var(--rc-bg-elevated);
+    color: var(--rc-text-secondary);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .page-preview-banner strong {
+    color: var(--rc-text);
+    font-weight: 600;
+  }
+  .page-preview-banner a {
+    color: var(--rc-accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+</style>

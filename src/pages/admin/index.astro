@@ -1,0 +1,26 @@
+---
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import AiChat from '@/components/admin/AiChat';
+import '@/styles/admin-ai.css';
+
+const auth = Astro.locals.auth!;
+const rawConversation = Astro.url.searchParams.get('conversation');
+const initialConversationId =
+  rawConversation && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawConversation)
+    ? rawConversation
+    : undefined;
+---
+
+<AdminLayout
+  description="通过一个统一的消息框，用自然语言管理 Lumia Blog 的文章、媒体与站点配置。"
+  fluid
+  title="Lumia AI"
+>
+  <AiChat
+    client:load
+    canWrite={auth.user.role !== 'viewer'}
+    csrfToken={auth.csrfToken}
+    isAdmin={auth.user.role === 'admin'}
+    {...(initialConversationId ? { initialConversationId } : {})}
+  />
+</AdminLayout>

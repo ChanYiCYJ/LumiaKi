@@ -1,0 +1,27 @@
+---
+import type { HTMLTag } from 'astro/types';
+
+interface Props {
+  as?: HTMLTag;
+  class?: string;
+  group?: string;
+  /** Milliseconds between siblings on top of the caller-assigned order. */
+  stagger?: number;
+  label?: string;
+  [key: string]: unknown;
+}
+
+const { as = 'div', class: className = '', group = 'stagger', stagger = 60, label, ...rest } = Astro.props;
+const Tag = as as HTMLTag;
+---
+
+<Tag
+  class:list={['motion-stagger', className]}
+  data-motion-group={group}
+  data-motion-stagger={stagger}
+  style={`--motion-stagger:${stagger}ms`}
+  aria-label={label}
+  {...rest}
+>
+  <slot />
+</Tag>

@@ -1,0 +1,547 @@
+import { getSearchTerms, likePattern } from '@/lib/content/search';
+import { toPostSummary, type MappedPostRow } from '@/lib/content/mapper';
+import type {
+  PostListResult,
+  PostSummary,
+  PublishedListQuery,
+} from '@/lib/content/types';
+
+/**
+ * Public read model for the Lumia content schema.
+ *
+ * The public site never reads `posts.current_revision_id`: display data comes
+ * from the revision explicitly referenced by `posts.published_revision_id`.
+ * A post is readable only when the post is published, it has a published
+ * revision, and its publication time has arrived.
+ */
+const PUBLIC_FROM = `
+  FROM posts p
+  JOIN post_revisions pr
+    ON pr.id = p.published_revision_id
+   AND pr.post_id = p.id
+  LEFT JOIN users u ON u.id = p.author_id
+  LEFT JOIN categories c ON c.id = p.category_id
+`;
+
+const SUMMARY_COLUMNS = `
+  p.id,
+  p.slug,
+  p.category_id,
+  p.published_at,
+  pr.created_at AS updated_at,
+  pr.title,
+  COALESCE(CAST(json_extract(pr.metadata_json, '$.excerpt') AS TEXT), '') AS summary,
+  CAST(json_extract(pr.metadata_json, '$.coverImage') AS TEXT) AS cover_image,
+  CAST(json_extract(pr.metadata_json, '$.coverAlt') AS TEXT) AS cover_alt,
+  COALESCE(u.name, 'Lumia') AS author_name,
+  COALESCE(json_extract(pr.metadata_json, '$.featured'), 0) AS featured,
+  CAST(
+    COALESCE(
+      json_extract(pr.metadata_json, '$.readingMinutes'),
+      json_extract(pr.metadata_json, '$.readingTime'),
+      MAX(1, (length(COALESCE(pr.markdown, '')) + 499) / 500)
+    ) AS INTEGER
+  ) AS reading_minutes,
+  c.name AS category_name,
+  c.slug AS category_slug,
+  COALESCE(
+    (
+      SELECT json_group_array(json_object('id', t.id, 'name', t.name, 'slug', t.slug))
+      FROM post_tags pt
+      JOIN tags t ON t.id = pt.tag_id
+      WHERE pt.post_id = p.id
+    ),
+    '[]'
+  ) AS tags_json
+`;
+
+export interface PublishedPostRow extends MappedPostRow {
+  content_json: string;
+}
+
+export interface SearchRow extends MappedPostRow {
+  content_snippet: string | null;
+}
+
+export interface CategoryCountRow {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  post_count: number;
+}
+
+export interface TagCountRow {
+  id: string;
+  slug: string;
+  name: string;
+  post_count: number;
+}
+
+export function publicCondition(now: string): { sql: string; params: string[] } {
+  return {
+    sql: `p.status = 'published'
+      AND p.published_revision_id IS NOT NULL
+      AND p.published_at IS NOT NULL
+      AND p.published_at <= ?
+      AND pr.status = 'published'`,
+    params: [now],
+  };
+}
+
+function appendSearchConditions(
+  terms: string[],
+  conditions: string[],
+  params: string[],
+): void {
+  for (const term of terms) {
+    const pattern = likePattern(term.toLocaleLowerCase());
+    conditions.push(`(
+      lower(pr.title) LIKE ? ESCAPE '\\'
+      OR lower(COALESCE(CAST(json_extract(pr.metadata_json, '$.excerpt') AS TEXT), '')) LIKE ? ESCAPE '\\'
+      OR lower(COALESCE(pr.markdown, '')) LIKE ? ESCAPE '\\'
+      OR lower(COALESCE(c.name, '')) LIKE ? ESCAPE '\\'
+      OR EXISTS (
+        SELECT 1
+        FROM post_tags spt
+        JOIN tags st ON st.id = spt.tag_id
+        WHERE spt.post_id = p.id
+          AND lower(st.name) LIKE ? ESCAPE '\\'
+      )
+    )`);
+    params.push(pattern, pattern, pattern, pattern, pattern);
+  }
+}
+
+function clampInteger(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+interface ListFilter {
+  where: string;
+  params: string[];
+}
+
+function buildListFilter(options: PublishedListQuery, now: string): ListFilter {
+  const conditions: string[] = [];
+  const params: string[] = [];
+  const publicFilter = publicCondition(now);
+  conditions.push(publicFilter.sql);
+  params.push(...publicFilter.params);
+
+  if (options.categorySlug) {
+    conditions.push('c.slug = ?');
+    params.push(options.categorySlug);
+  }
+  if (options.tagSlug) {
+    conditions.push(`EXISTS (
+      SELECT 1
+      FROM post_tags fpt
+      JOIN tags ft ON ft.id = fpt.tag_id
+      WHERE fpt.post_id = p.id AND ft.slug = ?
+    )`);
+    params.push(options.tagSlug);
+  }
+  const terms = getSearchTerms(options.query ?? '');
+  if (terms.length > 0) appendSearchConditions(terms, conditions, params);
+
+  return { where: conditions.join(' AND '), params };
+}
+
+export async function listPublishedPosts(
+  db: D1Database,
+  options: PublishedListQuery,
+  now: string,
+): Promise<PostListResult> {
+  const page = clampInteger(options.page, 1, 1, 100_000);
+  const pageSize = clampInteger(options.pageSize, 9, 1, 50);
+  const filter = buildListFilter(options, now);
+
+  const countRow = await db
+    .prepare(`SELECT COUNT(*) AS total ${PUBLIC_FROM} WHERE ${filter.where}`)
+    .bind(...filter.params)
+    .first<{ total: number }>();
+  const total = Number(countRow?.total ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const offset = (safePage - 1) * pageSize;
+  const direction: 'ASC' | 'DESC' = options.sort === 'oldest' ? 'ASC' : 'DESC';
+
+  const rows = await db
+    .prepare(
+      `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+       WHERE ${filter.where}
+       ORDER BY p.published_at ${direction}, p.id ${direction}
+       LIMIT ? OFFSET ?`,
+    )
+    .bind(...filter.params, pageSize, offset)
+    .all<MappedPostRow>();
+
+  return {
+    items: rows.results.map(toPostSummary),
+    total,
+    page: safePage,
+    pageSize,
+    totalPages,
+  };
+}
+
+export async function getFeaturedPosts(
+  db: D1Database,
+  limit: number,
+  now: string,
+): Promise<PostSummary[]> {
+  const publicFilter = publicCondition(now);
+  const rows = await db
+    .prepare(
+      `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+       WHERE ${publicFilter.sql}
+         AND COALESCE(json_extract(pr.metadata_json, '$.featured'), 0) = 1
+       ORDER BY p.published_at DESC, p.id DESC
+       LIMIT ?`,
+    )
+    .bind(...publicFilter.params, clampInteger(limit, 1, 1, 12))
+    .all<MappedPostRow>();
+  return rows.results.map(toPostSummary);
+}
+
+export async function getPublishedPostBySlug(
+  db: D1Database,
+  slug: string,
+  now: string,
+): Promise<PublishedPostRow | null> {
+  const publicFilter = publicCondition(now);
+  return db
+    .prepare(
+      `SELECT ${SUMMARY_COLUMNS}, pr.lexical_state_json AS content_json ${PUBLIC_FROM}
+       WHERE ${publicFilter.sql} AND p.slug = ?
+       LIMIT 1`,
+    )
+    .bind(...publicFilter.params, slug)
+    .first<PublishedPostRow>();
+}
+
+export async function getAdjacentPosts(
+  db: D1Database,
+  cursor: { id: string; publishedAt: string },
+  now: string,
+): Promise<{ newer: PostSummary | null; older: PostSummary | null }> {
+  const publicFilter = publicCondition(now);
+  const [newerRow, olderRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+         WHERE ${publicFilter.sql}
+           AND (p.published_at > ? OR (p.published_at = ? AND p.id > ?))
+         ORDER BY p.published_at ASC, p.id ASC
+         LIMIT 1`,
+      )
+      .bind(...publicFilter.params, cursor.publishedAt, cursor.publishedAt, cursor.id)
+      .first<MappedPostRow>(),
+    db
+      .prepare(
+        `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+         WHERE ${publicFilter.sql}
+           AND (p.published_at < ? OR (p.published_at = ? AND p.id < ?))
+         ORDER BY p.published_at DESC, p.id DESC
+         LIMIT 1`,
+      )
+      .bind(...publicFilter.params, cursor.publishedAt, cursor.publishedAt, cursor.id)
+      .first<MappedPostRow>(),
+  ]);
+
+  return {
+    newer: newerRow ? toPostSummary(newerRow) : null,
+    older: olderRow ? toPostSummary(olderRow) : null,
+  };
+}
+
+export async function getRelatedPosts(
+  db: D1Database,
+  post: PostSummary,
+  limit: number,
+  now: string,
+): Promise<PostSummary[]> {
+  const publicFilter = publicCondition(now);
+  const conditions: string[] = [publicFilter.sql, 'p.id <> ?'];
+  const matchConditions: string[] = [];
+  const baseParams: string[] = [...publicFilter.params, post.id];
+  const matchParams: string[] = [];
+
+  if (post.category) {
+    matchConditions.push('p.category_id = ?');
+    matchParams.push(post.category.id);
+  }
+  if (post.tags.length > 0) {
+    const placeholders = post.tags.map(() => '?').join(', ');
+    matchConditions.push(`EXISTS (
+      SELECT 1
+      FROM post_tags mpt
+      WHERE mpt.post_id = p.id AND mpt.tag_id IN (${placeholders})
+    )`);
+    matchParams.push(...post.tags.map((tag) => tag.id));
+  }
+
+  let orderBy = 'p.published_at DESC, p.id DESC';
+  const orderParams: string[] = [];
+  if (matchConditions.length > 0) {
+    conditions.push(`(${matchConditions.join(' OR ')})`);
+    const scoreParts: string[] = [];
+    if (post.category) {
+      scoreParts.push('(CASE WHEN p.category_id = ? THEN 2 ELSE 0 END)');
+      orderParams.push(post.category.id);
+    }
+    if (post.tags.length > 0) {
+      const placeholders = post.tags.map(() => '?').join(', ');
+      scoreParts.push(`(
+        SELECT COUNT(*)
+        FROM post_tags rpt
+        WHERE rpt.post_id = p.id AND rpt.tag_id IN (${placeholders})
+      )`);
+      orderParams.push(...post.tags.map((tag) => tag.id));
+    }
+    if (scoreParts.length > 0) orderBy = `(${scoreParts.join(' + ')}) DESC, ${orderBy}`;
+  }
+
+  const rows = await db
+    .prepare(
+      `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY ${orderBy}
+       LIMIT ?`,
+    )
+    .bind(
+      ...baseParams,
+      ...matchParams,
+      ...orderParams,
+      clampInteger(limit, 3, 1, 12),
+    )
+    .all<MappedPostRow>();
+
+  return rows.results.map(toPostSummary);
+}
+
+export async function listAllPublishedSummaries(
+  db: D1Database,
+  limit: number,
+  now: string,
+): Promise<PostSummary[]> {
+  const publicFilter = publicCondition(now);
+  const rows = await db
+    .prepare(
+      `SELECT ${SUMMARY_COLUMNS} ${PUBLIC_FROM}
+       WHERE ${publicFilter.sql}
+       ORDER BY p.published_at DESC, p.id DESC
+       LIMIT ?`,
+    )
+    .bind(...publicFilter.params, clampInteger(limit, 100, 1, 2000))
+    .all<MappedPostRow>();
+  return rows.results.map(toPostSummary);
+}
+
+export async function listPublishedPostsForCategories(
+  db: D1Database,
+  perCategory: number,
+  now: string,
+): Promise<MappedPostRow[]> {
+  const publicFilter = publicCondition(now);
+  const result = await db
+    .prepare(
+      `SELECT * FROM (
+         SELECT ${SUMMARY_COLUMNS},
+           ROW_NUMBER() OVER (
+             PARTITION BY p.category_id
+             ORDER BY p.published_at DESC, p.id DESC
+           ) AS rn
+         ${PUBLIC_FROM}
+         WHERE ${publicFilter.sql} AND p.category_id IS NOT NULL
+       ) ranked
+       WHERE rn <= ?
+       ORDER BY category_name COLLATE NOCASE, published_at DESC, id DESC`,
+    )
+    .bind(...publicFilter.params, clampInteger(perCategory, 4, 1, 12))
+    .all<MappedPostRow>();
+  return result.results;
+}
+
+export async function listPublishedPostsForTags(
+  db: D1Database,
+  perTag: number,
+  now: string,
+): Promise<Array<MappedPostRow & { filter_tag_id: string }>> {
+  const publicFilter = publicCondition(now);
+  const result = await db
+    .prepare(
+      `SELECT * FROM (
+         SELECT ${SUMMARY_COLUMNS},
+           t.id AS filter_tag_id,
+           ROW_NUMBER() OVER (
+             PARTITION BY t.id
+             ORDER BY p.published_at DESC, p.id DESC
+           ) AS rn
+         FROM post_tags pt
+         JOIN tags t ON t.id = pt.tag_id
+         JOIN posts p ON p.id = pt.post_id
+         JOIN post_revisions pr
+           ON pr.id = p.published_revision_id
+          AND pr.post_id = p.id
+         LEFT JOIN users u ON u.id = p.author_id
+         LEFT JOIN categories c ON c.id = p.category_id
+         WHERE ${publicFilter.sql}
+       ) ranked
+       WHERE rn <= ?
+       ORDER BY filter_tag_id, published_at DESC, id DESC`,
+    )
+    .bind(...publicFilter.params, clampInteger(perTag, 3, 1, 12))
+    .all<MappedPostRow & { filter_tag_id: string }>();
+  return result.results;
+}
+
+export async function searchPublishedPosts(
+  db: D1Database,
+  options: { query: string; limit?: number; offset?: number },
+  now: string,
+): Promise<{ total: number; rows: SearchRow[] }> {
+  const terms = getSearchTerms(options.query);
+  if (terms.length === 0) return { total: 0, rows: [] };
+
+  const conditions: string[] = [];
+  const params: string[] = [];
+  const publicFilter = publicCondition(now);
+  conditions.push(publicFilter.sql);
+  params.push(...publicFilter.params);
+  appendSearchConditions(terms, conditions, params);
+  const where = conditions.join(' AND ');
+
+  const totalRow = await db
+    .prepare(`SELECT COUNT(*) AS total ${PUBLIC_FROM} WHERE ${where}`)
+    .bind(...params)
+    .first<{ total: number }>();
+
+  const firstTermLower = terms[0]!.toLocaleLowerCase();
+  const titlePattern = likePattern(firstTermLower);
+  const summaryPattern = likePattern(firstTermLower);
+  const limit = clampInteger(options.limit, 12, 1, 50);
+  const offset = clampInteger(options.offset, 0, 0, 5000);
+
+  const rows = await db
+    .prepare(
+      `SELECT ${SUMMARY_COLUMNS},
+         substr(
+           COALESCE(pr.markdown, ''),
+           max(instr(lower(COALESCE(pr.markdown, '')), ?) - 80, 1),
+           360
+         ) AS content_snippet
+       ${PUBLIC_FROM}
+       WHERE ${where}
+       ORDER BY
+         CASE
+           WHEN lower(pr.title) LIKE ? ESCAPE '\\' THEN 0
+           WHEN lower(COALESCE(CAST(json_extract(pr.metadata_json, '$.excerpt') AS TEXT), '')) LIKE ? ESCAPE '\\' THEN 1
+           ELSE 2
+         END,
+         p.published_at DESC,
+         p.id DESC
+       LIMIT ? OFFSET ?`,
+    )
+    .bind(
+      firstTermLower,
+      ...params,
+      titlePattern,
+      summaryPattern,
+      limit,
+      offset,
+    )
+    .all<SearchRow>();
+
+  return { total: Number(totalRow?.total ?? 0), rows: rows.results };
+}
+
+export async function listCategoryCounts(
+  db: D1Database,
+  now: string,
+): Promise<CategoryCountRow[]> {
+  const publicFilter = publicCondition(now);
+  const result = await db
+    .prepare(
+      `SELECT c.id, c.slug, c.name, COALESCE(c.description, '') AS description,
+         COUNT(DISTINCT p.id) AS post_count
+       ${PUBLIC_FROM}
+       WHERE ${publicFilter.sql} AND p.category_id IS NOT NULL
+       GROUP BY c.id, c.slug, c.name, c.description
+       HAVING COUNT(DISTINCT p.id) > 0
+       ORDER BY c.name COLLATE NOCASE`,
+    )
+    .bind(...publicFilter.params)
+    .all<CategoryCountRow>();
+  return result.results.map((row) => ({ ...row, post_count: Number(row.post_count) }));
+}
+
+export async function listTagCounts(db: D1Database, now: string): Promise<TagCountRow[]> {
+  const publicFilter = publicCondition(now);
+  const result = await db
+    .prepare(
+      `SELECT t.id, t.slug, t.name, COUNT(DISTINCT p.id) AS post_count
+       FROM tags t
+       JOIN post_tags pt ON pt.tag_id = t.id
+       JOIN posts p ON p.id = pt.post_id
+       JOIN post_revisions pr
+         ON pr.id = p.published_revision_id
+        AND pr.post_id = p.id
+       WHERE ${publicFilter.sql}
+       GROUP BY t.id, t.slug, t.name
+       HAVING COUNT(DISTINCT p.id) > 0
+       ORDER BY post_count DESC, t.name COLLATE NOCASE`,
+    )
+    .bind(...publicFilter.params)
+    .all<TagCountRow>();
+  return result.results.map((row) => ({ ...row, post_count: Number(row.post_count) }));
+}
+
+export function groupCategoryPosts(
+  categories: CategoryCountRow[],
+  rows: MappedPostRow[],
+): Array<{
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  postCount: number;
+  posts: PostSummary[];
+}> {
+  const grouped = new Map<string, PostSummary[]>();
+  for (const row of rows) {
+    if (!row.category_id || !row.category_slug) continue;
+    const list = grouped.get(row.category_id) ?? [];
+    list.push(toPostSummary(row));
+    grouped.set(row.category_id, list);
+  }
+  return categories.map((category) => ({
+    id: category.id,
+    name: category.name,
+    slug: category.slug,
+    description: category.description,
+    postCount: category.post_count,
+    posts: grouped.get(category.id) ?? [],
+  }));
+}
+
+export function groupTagPosts(
+  tags: TagCountRow[],
+  rows: Array<MappedPostRow & { filter_tag_id: string }>,
+): Array<{ id: string; name: string; slug: string; postCount: number; posts: PostSummary[] }> {
+  const grouped = new Map<string, PostSummary[]>();
+  for (const row of rows) {
+    const list = grouped.get(row.filter_tag_id) ?? [];
+    list.push(toPostSummary(row));
+    grouped.set(row.filter_tag_id, list);
+  }
+  return tags.map((tag) => ({
+    id: tag.id,
+    name: tag.name,
+    slug: tag.slug,
+    postCount: tag.post_count,
+    posts: grouped.get(tag.id) ?? [],
+  }));
+}

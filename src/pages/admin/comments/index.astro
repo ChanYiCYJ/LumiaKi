@@ -1,0 +1,52 @@
+---
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
+import { AdminIcon } from '@/components/admin/AdminIcon';
+
+const tabs = [
+  { id: 'pending', label: '待审核' },
+  { id: 'approved', label: '已通过' },
+  { id: 'spam', label: '垃圾评论' },
+] as const;
+const statusParam = Astro.url.searchParams.get('status');
+const active = tabs.some((tab) => tab.id === statusParam)
+  ? (statusParam as (typeof tabs)[number]['id'])
+  : 'pending';
+const emptyTitles = {
+  pending: '没有待审核的评论',
+  approved: '还没有已通过的评论',
+  spam: '没有垃圾评论',
+} as const;
+---
+
+<AdminLayout description="审核与管理 Lumia Blog 的读者评论" title="Comments">
+  <AdminPageHeader description="审核、回复与管理读者评论。" eyebrow="Workspace" title="Comments" />
+
+  <nav aria-label="评论状态" class="admin-filter-tabs">
+    {tabs.map((tab) => (
+      <a
+        aria-current={active === tab.id ? 'page' : undefined}
+        class="admin-filter-tab"
+        href={`/admin/comments${tab.id === 'pending' ? '' : `?status=${tab.id}`}`}
+      >
+        {tab.label}
+        <span class="admin-filter-tab-count">0</span>
+      </a>
+    ))}
+  </nav>
+
+  <div class="admin-page-empty admin-comments-empty">
+    <div class="admin-empty">
+      <span aria-hidden="true" class="admin-empty-icon">
+        <AdminIcon name="message-square" size={16} />
+      </span>
+      <div>
+        <p class="admin-empty-title">{emptyTitles[active]}</p>
+        <p class="admin-empty-description">
+          评论功能尚未启用。接入评论存储与审核接口后，待审核、已通过和垃圾评论会显示在这里，并可以回复或删除。
+        </p>
+      </div>
+    </div>
+    <a class="admin-btn admin-btn--sm" href="/admin/posts">返回文章</a>
+  </div>
+</AdminLayout>

@@ -1,0 +1,27 @@
+---
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
+import MediaManager from '@/components/admin/MediaManager';
+import { getEnv } from '@/server/env';
+import { MediaRepository } from '@/server/db/media-repository';
+import { MediaService } from '@/server/services/media-service';
+
+const auth = Astro.locals.auth!;
+const env = getEnv();
+const media = await new MediaService(new MediaRepository(env.DB), env).searchMedia({ limit: 50 });
+const initialMedia = media.map((item) => ({
+  id: item.id,
+  filename: item.filename,
+  mimeType: item.mimeType,
+  size: item.size,
+  url: item.url,
+  altText: item.altText,
+  createdAt: item.createdAt,
+}));
+const canWrite = auth.user.role !== 'viewer';
+---
+
+<AdminLayout description="管理 Lumia Blog 的图片与 PDF 媒体资源" title="Media">
+  <AdminPageHeader description="图片与 PDF 资源。点击任意条目查看详情、预览与 URL。" eyebrow="Workspace" title="Media" />
+  <MediaManager canWrite={canWrite} client:load csrfToken={auth.csrfToken} initialMedia={initialMedia} />
+</AdminLayout>

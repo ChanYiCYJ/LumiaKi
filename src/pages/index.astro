@@ -1,0 +1,84 @@
+---
+import ArticleList from '@/components/blog/ArticleList.astro';
+import BlogProfile from '@/components/blog/BlogProfile.astro';
+import CategoryList from '@/components/blog/CategoryList.astro';
+import FeaturedArticle from '@/components/blog/FeaturedArticle.astro';
+import TagList from '@/components/blog/TagList.astro';
+import FadeIn from '@/components/motion/FadeIn.astro';
+import StaggerContainer from '@/components/motion/StaggerContainer.astro';
+import PublicLayout from '@/layouts/PublicLayout.astro';
+import { getHomePageData } from '@/server/blog/service';
+
+const { featured, latest, categories, tags } = await getHomePageData();
+const topTags = tags.slice(0, 12);
+---
+
+<PublicLayout canonicalPath="/">
+  <div class="page-shell home">
+    <BlogProfile />
+
+    {
+      featured && (
+        <StaggerContainer
+          as="section"
+          aria-labelledby="featured-heading"
+          class="home-section home-featured"
+          group="home-featured"
+          stagger={70}
+        >
+          <FadeIn as="header" class="section-heading" order={0}>
+            <h2 class="section-title" id="featured-heading">
+              Featured
+            </h2>
+            <a class="section-link" href={`/posts/${featured.slug}`}>
+              阅读全文
+              <span aria-hidden="true">→</span>
+            </a>
+          </FadeIn>
+          <FeaturedArticle order={1} post={featured} />
+        </StaggerContainer>
+      )
+    }
+
+    <StaggerContainer as="section" aria-labelledby="latest-heading" class="home-section" group="home-latest" stagger={65}>
+      <FadeIn as="header" class="section-heading" order={0}>
+        <h2 class="section-title" id="latest-heading">
+          Latest writing
+        </h2>
+        <a class="section-link" href="/articles">
+          全部文章
+          <span aria-hidden="true">→</span>
+        </a>
+      </FadeIn>
+      <ArticleList
+        emptyDescription="第一篇文章发布后，会出现在这里。"
+        emptyTitle="更多文章正在路上"
+        headingLevel="h3"
+        posts={latest}
+      />
+    </StaggerContainer>
+
+    {
+      (categories.length > 0 || topTags.length > 0) && (
+        <StaggerContainer as="section" aria-labelledby="browse-heading" class="home-section" group="home-browse">
+          <FadeIn as="header" class="section-heading" order={0}>
+            <h2 class="section-title" id="browse-heading">
+              Browse
+            </h2>
+            <span class="section-note">按主题与标签继续探索</span>
+          </FadeIn>
+          <StaggerContainer as="div" class="taxonomy-grid" group="home-taxonomy" stagger={80}>
+            <FadeIn order={0}>
+              <h3 class="taxonomy-subtitle">Categories</h3>
+              <CategoryList categories={categories.slice(0, 6)} />
+            </FadeIn>
+            <FadeIn order={1}>
+              <h3 class="taxonomy-subtitle">Tags</h3>
+              <TagList tags={topTags} />
+            </FadeIn>
+          </StaggerContainer>
+        </StaggerContainer>
+      )
+    }
+  </div>
+</PublicLayout>

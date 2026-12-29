@@ -1,0 +1,64 @@
+---
+import { AdminIcon } from './AdminIcon';
+
+interface Props {
+  page: number;
+  totalPages: number;
+  buildHref: (page: number) => string;
+  ariaLabel?: string;
+}
+
+const { page, totalPages, buildHref, ariaLabel = '分页' } = Astro.props;
+const safeTotal = Math.max(1, totalPages);
+const safePage = Math.min(Math.max(1, page), safeTotal);
+const pages: Array<number | '…'> = [];
+for (let candidate = 1; candidate <= safeTotal; candidate += 1) {
+  if (
+    candidate === 1 ||
+    candidate === safeTotal ||
+    Math.abs(candidate - safePage) <= 1
+  ) {
+    pages.push(candidate);
+  } else if (pages[pages.length - 1] !== '…') {
+    pages.push('…');
+  }
+}
+---
+
+{safeTotal > 1 && (
+  <nav aria-label={ariaLabel} class="admin-pagination">
+    {safePage > 1 ? (
+      <a aria-label="上一页" class="admin-pagination-step" href={buildHref(safePage - 1)}>
+        <AdminIcon name="chevron-left" size={14} />
+      </a>
+    ) : (
+      <span aria-disabled="true" aria-label="上一页" class="admin-pagination-step is-disabled">
+        <AdminIcon name="chevron-left" size={14} />
+      </span>
+    )}
+    <span class="admin-pagination-pages">
+      {pages.map((candidate) =>
+        candidate === '…' ? (
+          <span aria-hidden="true" class="admin-pagination-gap">…</span>
+        ) : (
+          <a
+            aria-current={candidate === safePage ? 'page' : undefined}
+            class:list={['admin-pagination-page', candidate === safePage && 'is-current']}
+            href={buildHref(candidate)}
+          >
+            {candidate}
+          </a>
+        ),
+      )}
+    </span>
+    {safePage < safeTotal ? (
+      <a aria-label="下一页" class="admin-pagination-step" href={buildHref(safePage + 1)}>
+        <AdminIcon name="chevron-right" size={14} />
+      </a>
+    ) : (
+      <span aria-disabled="true" aria-label="下一页" class="admin-pagination-step is-disabled">
+        <AdminIcon name="chevron-right" size={14} />
+      </span>
+    )}
+  </nav>
+)}

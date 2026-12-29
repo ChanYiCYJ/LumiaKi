@@ -1,0 +1,20 @@
+---
+import { AdminIcon, type AdminIconName } from './AdminIcon';
+
+interface Props {
+  title: string;
+  description?: string;
+  icon?: AdminIconName;
+}
+
+const { title, description, icon = 'inbox' } = Astro.props;
+---
+
+<div class="admin-empty">
+  <span class="admin-empty-icon" aria-hidden="true"><AdminIcon name={icon} size={18} /></span>
+  <div class="admin-empty-copy">
+    <p class="admin-empty-title">{title}</p>
+    {description && <p class="admin-empty-description">{description}</p>}
+    <slot />
+  </div>
+</div>

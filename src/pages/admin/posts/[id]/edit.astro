@@ -1,0 +1,64 @@
+---
+import '@/styles/admin.css';
+import BlogEditor from '@/modules/editor/components/BlogEditor';
+import { getEnv } from '@/server/env';
+import { PostRepository } from '@/server/db/post-repository';
+import { ProviderRepository } from '@/server/db/provider-repository';
+import { ProviderService } from '@/server/services/provider-service';
+import type { EditorPostData } from '@/modules/editor/types';
+import { adminThemeCss } from '@/lib/admin-theme';
+
+const auth = Astro.locals.auth;
+if (!auth) return Astro.redirect('/login');
+const env = getEnv();
+const id = Astro.params.id;
+if (!id) return Astro.redirect('/admin/posts');
+const repo = new PostRepository(env.DB);
+const post = await repo.getCurrentById(id);
+if (!post) return Astro.redirect('/admin/posts');
+const taxonomy = await repo.getTaxonomy(id);
+const models = await new ProviderService(env, new ProviderRepository(env.DB)).listModels();
+
+const editorPost: EditorPostData = {
+  id: post.id,
+  title: post.title,
+  slug: post.slug,
+  status: post.status,
+  lexicalState: post.lexicalState,
+  litexml: post.litexml,
+  markdown: post.markdown,
+  metadata: post.metadata,
+  version: post.version,
+  updatedAt: post.updatedAt,
+  publishedAt: post.publishedAt,
+  hasUnpublishedChanges: post.hasUnpublishedChanges,
+  currentRevisionId: post.currentRevisionId,
+  publishedRevisionId: post.publishedRevisionId,
+  taxonomy,
+};
+const canPublish = auth.user.role === 'admin';
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>编辑 · {post.title} · Lumia Blog</title>
+    <style is:inline set:html={adminThemeCss()}></style>
+  </head>
+  <body class="admin-body">
+    <BlogEditor
+      canPublish={canPublish}
+      client:only="react"
+      csrfToken={auth.csrfToken}
+      models={models}
+      post={editorPost}
+    />
+    <noscript>
+      <div style="padding: 24px; font-family: sans-serif">Haklex 编辑器需要启用 JavaScript。请使用支持 JavaScript 的浏览器打开此页面。</div>
+    </noscript>
+  </body>
+</html>

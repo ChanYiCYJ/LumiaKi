@@ -1,0 +1,73 @@
+---
+import { Icon } from '@/components/ui/Icon';
+import type { PostSort } from '@/lib/content/types';
+
+interface Option {
+  name: string;
+  slug: string;
+  postCount: number;
+}
+
+interface Props {
+  categories: Option[];
+  tags: Option[];
+  query: string;
+  categorySlug: string;
+  tagSlug: string;
+  sort: PostSort;
+}
+
+const { categories, tags, query, categorySlug, tagSlug, sort } = Astro.props;
+const hasActiveFilter = Boolean(query || categorySlug || tagSlug || sort !== 'newest');
+---
+
+<form action="/articles" class="filter-form" data-motion-intro method="get" role="search" style="--motion-order: 3">
+  <label class="sr-only" for="filter-q">搜索文章</label>
+  <div class="filter-search">
+    <Icon name="search" size={15} />
+    <input
+      autocomplete="off"
+      class="filter-control"
+      id="filter-q"
+      name="q"
+      placeholder="搜索标题、摘要与正文…"
+      type="search"
+      value={query}
+    />
+  </div>
+
+  <label class="sr-only" for="filter-category">按分类筛选</label>
+  <select class="filter-control filter-select" id="filter-category" name="category">
+    <option value="">全部分类</option>
+    {
+      categories.map((category) => (
+        <option selected={categorySlug === category.slug} value={category.slug}>
+          {category.name}（{category.postCount}）
+        </option>
+      ))
+    }
+  </select>
+
+  <label class="sr-only" for="filter-tag">按标签筛选</label>
+  <select class="filter-control filter-select" id="filter-tag" name="tag">
+    <option value="">全部标签</option>
+    {
+      tags.map((tag) => (
+        <option selected={tagSlug === tag.slug} value={tag.slug}>
+          {tag.name}（{tag.postCount}）
+        </option>
+      ))
+    }
+  </select>
+
+  <label class="sr-only" for="filter-sort">排序方式</label>
+  <select class="filter-control filter-select" id="filter-sort" name="sort">
+    <option selected={sort === 'newest'} value="newest">最新发布</option>
+    <option selected={sort === 'oldest'} value="oldest">最早发布</option>
+  </select>
+
+  <div class="filter-actions">
+    <button class="filter-submit" type="submit">筛选</button>
+    {hasActiveFilter && <a class="filter-clear" href="/articles">清除</a>}
+  </div>
+</form>

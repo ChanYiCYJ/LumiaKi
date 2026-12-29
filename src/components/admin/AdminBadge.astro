@@ -1,0 +1,13 @@
+---
+interface Props {
+  tone?: 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
+  dot?: boolean;
+}
+
+const { tone = 'neutral', dot = false } = Astro.props;
+---
+
+<span class:list={['admin-badge', `admin-badge--${tone}`]}>
+  {dot && <span aria-hidden="true" class="admin-badge-dot" />}
+  <slot />
+</span>

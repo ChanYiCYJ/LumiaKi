@@ -1,0 +1,105 @@
+---
+import ArticleHeader from '@/components/article/ArticleHeader.astro';
+import PublicLayout from '@/layouts/PublicLayout.astro';
+import { getEnv } from '@/server/env';
+import { PostRepository } from '@/server/db/post-repository';
+import { EditorPreview } from '@/modules/editor/components/EditorPreview';
+import type { ArticleDetail } from '@/lib/content/types';
+import type { SerializedEditorState } from 'lexical';
+
+const auth = Astro.locals.auth;
+if (!auth) return Astro.redirect('/login');
+const id = Astro.params.id;
+if (!id) return Astro.redirect('/admin/posts');
+const env = getEnv();
+const repo = new PostRepository(env.DB);
+const post = await repo.getCurrentById(id);
+if (!post) return Astro.redirect('/admin/posts');
+const taxonomy = await repo.getTaxonomy(id);
+const metadata = post.metadata ?? {};
+const coverImage = typeof metadata.coverImage === 'string' && metadata.coverImage ? metadata.coverImage : null;
+const coverAlt = typeof metadata.coverAlt === 'string' && metadata.coverAlt ? metadata.coverAlt : null;
+const summary = typeof metadata.excerpt === 'string' ? metadata.excerpt : '';
+const readingMinutes =
+  typeof metadata.readingMinutes === 'number' && Number.isFinite(metadata.readingMinutes)
+    ? metadata.readingMinutes
+    : 1;
+const previewArticle: ArticleDetail = {
+  id: post.id,
+  slug: post.slug,
+  title: post.title,
+  summary,
+  coverImage,
+  coverAlt,
+  authorName: auth.user.name,
+  featured: metadata.featured === true,
+  readingMinutes,
+  publishedAt: post.publishedAt ?? post.createdAt,
+  updatedAt: post.updatedAt,
+  category: taxonomy.category,
+  tags: taxonomy.tags,
+  content: post.lexicalState as SerializedEditorState,
+  toc: [],
+};
+---
+
+<PublicLayout
+  description={summary || `草稿预览：${post.title}`}
+  modifiedTime={post.updatedAt}
+  noindex={true}
+  title={`预览 · ${post.title}`}
+  type="article"
+>
+  <div class="preview-banner" role="status">
+    <strong>草稿预览</strong>
+    <span>
+      {post.status === 'published'
+        ? post.hasUnpublishedChanges
+          ? '当前显示的是尚未发布的草稿修订；公开页面仍使用已发布版本。'
+          : '当前显示的是已发布版本。'
+        : '当前文档是草稿，尚未发布。'}
+    </span>
+    <a href={`/admin/posts/${post.id}/edit`}>返回编辑器</a>
+  </div>
+  <div class="article-page">
+    <div class="article-head-wrap">
+      <ArticleHeader post={previewArticle} />
+    </div>
+    <div class="article-grid">
+      <article class="article-shell">
+        <div class="article-body" data-article-content>
+          <EditorPreview client:load lang="zh-CN" theme="light" value={post.lexicalState} />
+        </div>
+      </article>
+    </div>
+  </div>
+</PublicLayout>
+
+<style>
+  .preview-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 14px;
+    width: min(100% - 32px, 960px);
+    margin: 18px auto 0;
+    padding: 10px 16px;
+    border: 1px solid var(--rc-border);
+    border-radius: 12px;
+    background: var(--rc-bg-elevated);
+    color: var(--rc-text-secondary);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .preview-banner strong {
+    color: var(--rc-text);
+    font-weight: 600;
+  }
+  .preview-banner a {
+    color: var(--rc-accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+</style>

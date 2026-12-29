@@ -1,0 +1,55 @@
+---
+import FadeIn from '@/components/motion/FadeIn.astro';
+import GitalkComments from './GitalkComments';
+import { resolveGitalkConfig } from '@/config/gitalk';
+import { site } from '@/config/site';
+import type { ArticleDetail } from '@/lib/content/types';
+import { getEnv } from '@/server/env';
+import { SiteSettingsRepository } from '@/server/db/site-settings-repository';
+
+interface Props {
+  post: ArticleDetail;
+}
+
+const { post } = Astro.props;
+const env = getEnv();
+const siteUrl =
+  typeof env.SITE_URL === 'string' && env.SITE_URL.trim()
+    ? env.SITE_URL.trim().replace(/\/+$/, '')
+    : Astro.url.origin;
+const path = `/posts/${post.slug}`;
+const storedGitalk = await new SiteSettingsRepository(env.DB).get('gitalk');
+const config = resolveGitalkConfig(env, {
+  path,
+  title: `${post.title} · ${site.name}`,
+  body: `${siteUrl}${path}\n\n${post.summary}`.trim(),
+  language: site.locale,
+}, storedGitalk);
+// Gitalk handles the OAuth callback by reading `?code=`. Load it immediately
+// on that return visit instead of waiting for the comments area to scroll in.
+const hasOAuthCode = Astro.url.searchParams.has('code');
+---
+
+{
+  config && (
+    <section aria-labelledby="comments-heading" class="article-comments">
+      <FadeIn
+        as="header"
+        class="section-heading article-comments-head"
+        group="comments"
+        mode="reveal"
+        order={0}
+      >
+        <h2 class="section-title" id="comments-heading">
+          Comments
+        </h2>
+        <span class="section-note">通过 GitHub 账号参与讨论</span>
+      </FadeIn>
+      {hasOAuthCode ? (
+        <GitalkComments client:load config={config} />
+      ) : (
+        <GitalkComments client:visible config={config} />
+      )}
+    </section>
+  )
+}

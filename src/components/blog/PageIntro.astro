@@ -1,0 +1,18 @@
+---
+interface Props {
+  eyebrow: string;
+  title: string;
+  description?: string;
+}
+
+const { eyebrow, title, description } = Astro.props;
+---
+
+<header class="page-intro">
+  <p class="eyebrow" data-motion-intro style="--motion-order: 0">{eyebrow}</p>
+  <h1 class="page-title" data-motion-intro style="--motion-order: 1">
+    {title}<span aria-hidden="true" class="title-dot">.</span>
+  </h1>
+  {description && <p class="page-description" data-motion-intro style="--motion-order: 2">{description}</p>}
+  <slot />
+</header>

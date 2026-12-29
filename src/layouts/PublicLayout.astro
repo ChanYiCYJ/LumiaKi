@@ -1,0 +1,54 @@
+---
+import '@haklex/rich-compose/style.css';
+import '@haklex/rich-editor-ui/style.css';
+import 'katex/dist/katex.min.css';
+import '@/styles/global.css';
+import '@/styles/motion.css';
+
+import BlogFooter from '@/components/blog/BlogFooter.astro';
+import BlogHeader from '@/components/blog/BlogHeader.astro';
+import MotionHead from '@/components/motion/MotionHead.astro';
+import PageTransition from '@/components/motion/PageTransition.astro';
+import BaseHead from '@/components/seo/BaseHead.astro';
+import { site } from '@/config/site';
+
+interface Props {
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+  image?: string | null;
+  publishedTime?: string;
+  modifiedTime?: string;
+  noindex?: boolean;
+  mainClass?: string;
+  canonicalPath?: string;
+}
+
+const { title, description = site.description, type, image, publishedTime, modifiedTime, noindex, mainClass = '', canonicalPath } = Astro.props;
+const pathname = Astro.url.pathname;
+---
+
+<!doctype html>
+<html lang={site.locale} data-theme="light">
+  <head>
+    <BaseHead
+      title={title}
+      description={description}
+      type={type}
+      image={image}
+      publishedTime={publishedTime}
+      modifiedTime={modifiedTime}
+      noindex={noindex}
+      canonicalPath={canonicalPath}
+    />
+    <MotionHead />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳到正文</a>
+    <BlogHeader pathname={pathname} />
+    <PageTransition mainClass={mainClass}>
+      <slot />
+    </PageTransition>
+    <BlogFooter />
+  </body>
+</html>

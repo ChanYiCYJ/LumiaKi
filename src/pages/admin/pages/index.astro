@@ -1,0 +1,123 @@
+---
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
+import AdminBadge from '@/components/admin/AdminBadge.astro';
+import AdminEmptyState from '@/components/admin/AdminEmptyState.astro';
+import { AdminIcon } from '@/components/admin/AdminIcon';
+import NewPageForm from '@/components/admin/NewPageForm';
+import PageGeneratorPanel from '@/components/admin/PageGeneratorPanel';
+import { getEnv } from '@/server/env';
+import { PageRepository } from '@/server/db/page-repository';
+import { ProviderRepository } from '@/server/db/provider-repository';
+import { ProviderService } from '@/server/services/provider-service';
+
+const auth = Astro.locals.auth!;
+const env = getEnv();
+const [pages, models] = await Promise.all([
+  new PageRepository(env.DB).listAll(100),
+  new ProviderService(env, new ProviderRepository(env.DB)).listModels(),
+]);
+const canWrite = auth.user.role !== 'viewer';
+const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'Asia/Hong_Kong',
+});
+function formatDate(value: string | null): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : dateFormatter.format(date);
+}
+---
+
+<AdminLayout description="管理 Lumia Blog 的 Schema 驱动页面" title="Pages">
+  <AdminPageHeader description="页面由受约束的 Schema 区块组成，而不是任意 HTML。AI 生成或手动修改都会先保存为草稿。" eyebrow="Workspace" title="Pages" />
+
+  {canWrite && (
+    <div class="admin-pages-create">
+      <NewPageForm client:load csrfToken={auth.csrfToken} />
+      <PageGeneratorPanel client:load csrfToken={auth.csrfToken} models={models} />
+    </div>
+  )}
+
+  <section aria-label="全部页面" class="admin-section">
+    <div class="admin-section-head">
+      <div>
+        <h2 class="admin-section-title">All pages</h2>
+        <p class="admin-section-description">共 {pages.length} 个页面</p>
+      </div>
+    </div>
+
+    {pages.length === 0 ? (
+      <AdminEmptyState
+        description="在上方创建一个空白草稿，或者让 AI 生成一个。"
+        icon="files"
+        title="还没有页面"
+      />
+    ) : (
+      <div class="admin-table-scroll">
+        <table class="admin-table">
+          <caption class="sr-only">页面列表</caption>
+          <thead>
+            <tr>
+              <th scope="col">标题</th>
+              <th class="admin-col-narrow" scope="col">状态</th>
+              <th class="admin-col-updated" scope="col">更新时间</th>
+              <th class="admin-col-actions" scope="col"><span class="sr-only">操作</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {pages.map((page) => {
+              const editHref = `/admin/pages/${encodeURIComponent(page.id)}`;
+              return (
+                <tr>
+                  <td>
+                    {canWrite ? (
+                      <a class="admin-post-link" href={editHref}>{page.title}</a>
+                    ) : (
+                      <span class="admin-post-link" aria-disabled="true">{page.title}</span>
+                    )}
+                    <span class="admin-slug">/pages/{page.slug}</span>
+                  </td>
+                  <td class="admin-col-narrow">
+                    <AdminBadge dot tone={page.status === 'published' ? 'success' : 'warning'}>
+                      {page.status === 'published' ? '已发布' : '草稿'}
+                    </AdminBadge>
+                  </td>
+                  <td class="admin-col-updated">
+                    <time datetime={page.updatedAt}>{formatDate(page.updatedAt)}</time>
+                  </td>
+                  <td class="admin-col-actions">
+                    <div class="admin-row-actions">
+                      <a
+                        aria-label={`预览页面：${page.title}`}
+                        class="admin-row-action"
+                        href={`/preview/pages/${encodeURIComponent(page.id)}`}
+                        rel="noreferrer"
+                        target="_blank"
+                        title="预览"
+                      >
+                        <AdminIcon name="eye" size={15} />
+                      </a>
+                      {canWrite && (
+                        <a
+                          aria-label={`编辑页面：${page.title}`}
+                          class="admin-row-action"
+                          href={editHref}
+                          title="编辑 Schema"
+                        >
+                          <AdminIcon name="pencil" size={15} />
+                        </a>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</AdminLayout>

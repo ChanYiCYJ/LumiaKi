@@ -1,0 +1,44 @@
+---
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
+import TaxonomyManager from '@/components/admin/TaxonomyManager';
+import { AdminIcon } from '@/components/admin/AdminIcon';
+import { getEnv } from '@/server/env';
+import { TaxonomyRepository } from '@/server/db/taxonomy-repository';
+import { TaxonomyService } from '@/server/services/taxonomy-service';
+
+const auth = Astro.locals.auth!;
+const env = getEnv();
+const service = new TaxonomyService(new TaxonomyRepository(env.DB));
+const categories = await service.listCategories();
+const canEdit = auth.user.role !== 'viewer';
+const canDelete = auth.user.role === 'admin';
+const autoOpen = Astro.url.searchParams.get('new') === '1';
+const items = categories.map((category) => ({
+  id: category.id,
+  name: category.name,
+  slug: category.slug,
+  description: category.description,
+  postCount: category.postCount,
+}));
+---
+
+<AdminLayout description="管理 Lumia Blog 的文章分类" title="Categories">
+  <AdminPageHeader description="按主题组织文章。删除分类不会删除文章，只会清空它们的分类。" eyebrow="Workspace" title="Categories">
+    {canEdit && (
+      <a class="admin-btn admin-btn--primary" href="/admin/categories?new=1">
+        <AdminIcon name="plus" size={15} />
+        New category
+      </a>
+    )}
+  </AdminPageHeader>
+  <TaxonomyManager
+    autoOpen={autoOpen}
+    canDelete={canDelete}
+    canEdit={canEdit}
+    client:load
+    csrfToken={auth.csrfToken}
+    initialItems={items}
+    kind="categories"
+  />
+</AdminLayout>

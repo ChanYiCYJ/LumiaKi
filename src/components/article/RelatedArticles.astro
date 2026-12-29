@@ -1,0 +1,28 @@
+---
+import ArticleList from '@/components/blog/ArticleList.astro';
+import FadeIn from '@/components/motion/FadeIn.astro';
+import type { PostSummary } from '@/lib/content/types';
+
+interface Props {
+  posts: PostSummary[];
+}
+
+const { posts } = Astro.props;
+---
+
+{
+  posts.length > 0 && (
+    <section aria-labelledby="related-heading" class="related-articles">
+      <FadeIn as="header" class="section-heading related-heading" group="article-after" order={1}>
+        <h2 class="section-title" id="related-heading">
+          Related writing
+        </h2>
+        <a class="section-link" href="/articles">
+          全部文章
+          <span aria-hidden="true">→</span>
+        </a>
+      </FadeIn>
+      <ArticleList headingLevel="h3" posts={posts} showSummary={false} variant="compact" />
+    </section>
+  )
+}

@@ -1,0 +1,31 @@
+---
+interface CategoryLink {
+  id: string;
+  name: string;
+  slug: string;
+  postCount: number;
+  description?: string;
+}
+
+interface Props {
+  categories: CategoryLink[];
+}
+
+const { categories } = Astro.props;
+---
+
+<ul class="category-list">
+  {
+    categories.map((category) => (
+      <li class="category-item">
+        <a href={`/articles?category=${category.slug}`}>
+          <span class="category-name">
+            {category.name}
+            {category.description && <span class="category-description">{category.description}</span>}
+          </span>
+          <span class="category-count">{String(category.postCount).padStart(2, '0')}</span>
+        </a>
+      </li>
+    ))
+  }
+</ul>

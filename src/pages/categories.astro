@@ -1,0 +1,65 @@
+---
+import ArticleList from '@/components/blog/ArticleList.astro';
+import EmptyState from '@/components/blog/EmptyState.astro';
+import PageIntro from '@/components/blog/PageIntro.astro';
+import { Icon } from '@/components/ui/Icon';
+import PublicLayout from '@/layouts/PublicLayout.astro';
+import { getCategoriesWithPosts } from '@/server/blog/service';
+
+const categories = await getCategoriesWithPosts();
+---
+
+<PublicLayout
+  description="按主题浏览 Lumia Blog 的全部文章分类。"
+  title="Categories"
+>
+  <div class="page-shell">
+    <PageIntro
+      description="按主题整理的文章集合。每个分类只保留最近的几篇，完整列表在分类页内。"
+      eyebrow="Browse by topic"
+      title="Categories"
+    />
+
+    {
+      categories.length > 0 ? (
+        <div class="taxonomy-index">
+          {categories.map((category, index) => (
+            <section aria-labelledby={`category-${category.slug}`} class="taxonomy-section">
+              <header
+                class="taxonomy-section-head"
+                data-motion-group="taxonomy-head"
+                data-motion-reveal
+                style={`--motion-order: ${Math.min(index, 8)}`}
+              >
+                <div>
+                  <h2 class="taxonomy-title" id={`category-${category.slug}`}>
+                    <a href={`/articles?category=${category.slug}`}>{category.name}</a>
+                    <span class="taxonomy-count">{category.postCount} 篇</span>
+                  </h2>
+                  {category.description && <p class="taxonomy-description">{category.description}</p>}
+                </div>
+                <a class="section-link" href={`/articles?category=${category.slug}`}>
+                  全部文章
+                  <Icon name="arrow-right" size={13} />
+                </a>
+              </header>
+              <ArticleList
+                emptyTitle="这个分类正在整理中"
+                headingLevel="h3"
+                posts={category.posts}
+                showSummary={false}
+                variant="compact"
+              />
+            </section>
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          description="文章发布并归入分类后，分类会出现在这里。"
+          icon="folder"
+          title="还没有分类"
+        />
+      )
+    }
+  </div>
+</PublicLayout>

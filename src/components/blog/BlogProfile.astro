@@ -1,0 +1,51 @@
+---
+import { Icon } from '@/components/ui/Icon';
+import { site, socialLinks } from '@/config/site';
+
+const links = socialLinks();
+---
+
+<section aria-labelledby="profile-heading" class="profile">
+  <p class="eyebrow" data-motion-intro style="--motion-order: 0">{site.tagline}</p>
+  <h1 class="profile-title" id="profile-heading">
+    <span class="motion-title-text" style="--motion-delay: 60ms">{site.shortName}</span><span
+      aria-hidden="true"
+      class="profile-title-dot"
+      data-motion-intro
+      style="--motion-order: 1; --motion-rise: 0px">.</span
+    >
+  </h1>
+  <p class="profile-bio" data-motion-intro style="--motion-order: 2">{site.bio}</p>
+
+  <div class="profile-meta" data-motion-intro style="--motion-order: 3">
+    <div>
+      <p class="meta-label">Writing about</p>
+      <ul class="profile-focus-list">
+        {
+          site.focus.map((item) => (
+            <li>{item}</li>
+          ))
+        }
+      </ul>
+    </div>
+    <div>
+      <p class="meta-label">Elsewhere</p>
+      <ul class="profile-social-list">
+        {
+          links.map((link) => (
+            <li>
+              <a
+                href={link.href}
+                rel={link.href.startsWith('http') ? 'noopener noreferrer' : undefined}
+                target={link.href.startsWith('http') ? '_blank' : undefined}
+              >
+                {link.label}
+                <Icon name="arrow-up-right" size={12} />
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,264 @@
+# Lumia Blog AI Core
+
+AI Core 位于 `src/ai/`，是独立于 D1、HTTP 与 React 的服务端 Agent 基础设施。它参考 Lumia Chat 的成熟设计（pi-agent-core 运行时、预算、工具/插件、上下文），但重新实现了面向博客业务的数据边界与安全模型。
+
+## 1. 目录与职责
+
+| 路径 | 职责 |
+| --- | --- |
+| `types/agent.ts` | Agent 模式、预算、运行结果、持久化端口 |
+| `types/provider.ts` | Provider/Model、消息、Usage、流事件类型 |
+| `types/tool.ts` | Tool 定义、权限、风险、执行结果、`ToolServices` / `DocumentCodecPort` |
+| `types/plugin.ts` | 可信插件与声明式 Manifest 的类型 |
+| `types/events.ts` | 统一 `AgentEvent` 联合类型与各 payload |
+| `providers/` | Provider 注册表/配置/Schema、OpenAI-compatible client、Model Gateway |
+| `runtime/` | pi Agent 适配、生命周期、预算、AbortRegistry、Session、EventEmitter、pi stream |
+| `agent/` | Planner、Context 转换、Executor、Factory、Response 提取 |
+| `context/` | 对话、站点、内容上下文、预算裁剪/压缩 |
+| `prompts/` | PromptRegistry 与默认 sections |
+| `tools/` | Tool 接口/注册/守卫/执行器、builtin 工具 |
+| `plugins/` | 插件接口/生命周期/权限/loader/registry、内置插件 |
+| `generators/` | Article/Page/Schema/Document 生成器 |
+| `streaming/` | SSE 协议、事件序列化、AgentEvent → SSE Response |
+
+AI Core 不直接 import `src/server/db/*`、`cloudflare:workers` 或任何 React/Haklex 编辑器组件。
+
+## 2. 运行主链路（服务端）
+
+1. `/api/ai/chat` 由 `withApi` 完成认证、CSRF、限流、Zod 输入校验与 `requestId`。
+2. `buildAiStack()` 从 Worker env 读取 D1/KV/R2 与 Secrets，构造 Provider、Plugin runtime、ToolExecutor、Guard 与业务服务适配器。
+3. `AgentExecutor.run()`：
+   - 解析实际模型（`ModelGateway.resolveModel`）；
+   - `AgentPlanner.plan()` 计算模式计划；
+   - 过滤当前权限可用的工具（只读运行不向模型暴露写工具）；
+   - `ContextManager.prepare()` 组装动态 System Prompt、历史、站点/内容上下文并按预算裁剪；
+   - 调用 `AgentRuntime.execute()`。
+4. `AgentRuntime` 构造 pi-agent-core `Agent`：
+   - `initialState`：systemPrompt / model / messages / tools；
+   - `streamFn`：`createPiStreamFn(gateway, resolvedModel)`；
+   - `transformContext`：按上下文预算保持连续历史；
+   - `prepareRequest`：收尾阶段移除全部工具；
+   - `prepareNextTurn`：注入收尾指令；
+   - `beforeToolCall`：预算、插件 hook、ToolGuard；
+   - `finishTurn`：记录回合，触发主动收尾或结束。
+5. Runtime 将 pi 事件翻译为 `AgentEvent`，通过 `AgentEventEmitter` 发送；API 用 `AgentEventQueue` 桥接 `createSseResponse`。
+6. `RunPersistenceService` 将 run 开始、完成、工具调用开始/完成写入 D1；最终 assistant 消息由 route 在发出终态 SSE 之前写入 `messages`。
+
+### 错误/取消闭环
+
+- 模型 HTTP/JSON/协议错误 → `AiCoreError` → pi stream 的 `error` 事件 → Agent end → Runtime `error` 结果 → `agent_error`。
+- 外部 signal / AbortRegistry / D1 abort flag → pi `agent.abort()` → `agent_aborted` → run `aborted`。
+- 预算耗尽或主动收尾：无工具收尾轮；仍无内容则返回明确 fallback/错误，绝不空结束。
+
+## 3. 统一事件协议
+
+SSE 每一帧：
+
+```text
+id: 1
+event: agent_start
+data: {"type":"agent_start","runId":"…","sequence":1,"timestamp":…,"payload":{…}}
+```
+
+事件及 payload：
+
+| 事件 | 关键字段 |
+| --- | --- |
+| `agent_start` | `mode`, `providerId`, `modelId`, `conversationId?` |
+| `assistant_delta` | `delta`（流式正文增量） |
+| `assistant_message` | `content`（当前 assistant 消息完整正文） |
+| `tool_start` | `toolCallId`, `toolName`, `args` |
+| `tool_progress` | `toolCallId`, `toolName`, `message`, `data?` |
+| `tool_result` | `toolCallId`, `toolName`, `isError`, `result?`（含 text/details）, `durationMs?` |
+| `usage_update` | `usage`（input/output/cacheRead/total） |
+| `approval_required` | `approvalId?`, `toolCallId`, `toolName`, `args`, `reason` |
+| `generation_preview` | `kind`, `draftId?`, `preview?`, `litexml?`, `streaming?`, `title?` |
+| `agent_complete` | `status`（completed/awaiting_approval/budget_exhausted）, `content`, `usage`, `turns`, `toolCalls`, `draftId?`, `reason?` |
+| `agent_error` | `code`, `message`, `retryable?` |
+| `agent_aborted` | `reason?` |
+
+`sequence` 单调递增；`timestamp` 为毫秒。客户端不要依赖 pi-agent-core 的内部事件。
+
+`src/ai/streaming/stream-adapter.ts` 会在 15s 无事件时写 SSE 注释 `: keep-alive`，在终态事件后关闭流；`request.signal` abort 会触发 `onCancel` 并关闭。
+
+## 4. Fast / Auto / Deep 预算
+
+唯一定义位置：`src/ai/runtime/agent-budget.ts` 的 `AGENT_BUDGETS`。
+
+| 参数 | Fast | Auto | Deep |
+| --- | --- | --- | --- |
+| `maxTurns` | 5 | 10 | 16 |
+| `maxToolCalls` | 8 | 20 | 40 |
+| `maxToolCallsPerTurn` | 5 | 8 | 12 |
+| `maxTotalTokens` | 30,000 | 90,000 | 220,000 |
+| `finalizeAtTurn` | 3 | 8 | 13 |
+| `finalizeAtToolCalls` | 4 | 16 | 32 |
+| `maxContextChars` | 60,000 | 120,000 | 240,000 |
+
+`BudgetTracker` 行为：
+
+- `canCallTool()`：在 finalizing、回合上限、工具上限、单回合上限、token 上限时阻止，并返回用户可读原因。
+- `needsFinalization()`：接近软上限或到达硬上限时要求收尾；优先让 Runtime 进入无工具收尾轮，而不是无声中断。
+- `finishTurn`：记录本回合；如果已无工具且已有正文，可立即结束；否则注入收尾指令；收尾轮结束后终止。
+- `snapshot()` 用于观测与测试。
+
+系统 Prompt 的 Workflow section 明确提示“收尾阶段不要再调用工具”；Runtime 的 `beforeToolCall` 也禁止工具。
+
+## 5. Provider / Model Gateway
+
+### 5.1 配置模型
+
+`ProviderConfig`（D1 持久化部分，无密钥）：
+
+- `id`, `name`, `kind`（openai/deepseek/kimi/qwen/glm/openai-compatible）
+- `baseUrl`, `secretName`, `enabled`, `builtin`
+- `models[]`: `id`, `label`, `contextWindow`, `maxOutputTokens`, `defaultTemperature`, `capabilities.{streaming,tools,vision}`, `enabled`
+
+密钥只通过 worker env 的 `secretName` 解析；`resolveEnvSecret` 只接受非空字符串。
+
+### 5.2 内置 Provider
+
+`src/ai/providers/provider-registry.ts` 提供非敏感预设：
+
+- OpenAI：`https://api.openai.com/v1`，`OPENAI_API_KEY`，模型 `gpt-4.1`, `gpt-4.1-mini`, `gpt-4o`, `gpt-4o-mini`
+- DeepSeek：`https://api.deepseek.com/v1`，`DEEPSEEK_API_KEY`，`deepseek-chat`, `deepseek-reasoner`
+- Kimi：`https://api.moonshot.cn/v1`，`MOONSHOT_API_KEY`，`moonshot-v1-8k/32k/128k`
+- Qwen：`https://dashscope.aliyuncs.com/compatible-mode/v1`，`DASHSCOPE_API_KEY`，`qwen-plus/max/turbo`
+- GLM：`https://open.bigmodel.cn/api/paas/v4`，`ZHIPU_API_KEY`，`glm-4-plus/flash`
+- 自定义：管理员创建 `openai-compatible` Provider。
+
+模型 ID/上下文/输出上限均为可编辑预设，不代表任意时刻上游一定提供；实际可用性以 Secret 是否配置和上游返回为准。
+
+### 5.3 选择与可用性
+
+- `resolveModel(selection)` 优先显式 `providerId/modelId`；否则选择第一个可用启用模型。
+- 缺 Secret、Provider/模型禁用、模型不支持流式 → 不可用，`listModels` 给出原因，调用返回 `MODEL_NOT_CONFIGURED`/`MODEL_NOT_FOUND`。
+- 没有“假可用”的 fallback；没有配置模型时 AI 功能会明确报错，UI 引导去配置 Provider。
+
+### 5.4 OpenAI-compatible 流
+
+`OpenAICompatibleClient`：
+
+- `POST {baseUrl}/chat/completions` 带 `stream:true`、`stream_options.include_usage`；
+- 如果兼容网关因 `stream_options` 返回 400，会去掉该字段重试一次；
+- 解析 `content`、`reasoning_content`/`reasoning`、流式 `tool_calls`（按 index 累积、发出 arguments 增量）、`usage`、`finish_reason`；
+- 如果上游响应是 `application/json` 而非 SSE，仍解析标准 completion JSON；
+- 每请求组合 timeout（默认 120s）与外部 signal，取消时抛 `AiAbortError`；
+- HTTP 错误映射为 `ProviderHttpError`/`AiCoreError`（带 retryable），错误文本截断并不包含 key。
+
+pi 适配（`runtime/pi-stream.ts`）把 Gateway 事件累积为 pi `AssistantMessageEventStream`：`start → text_start/delta/end → toolcall_start/delta/end → done`。它从 `@earendil-works/pi-ai` 的 `utils/event-stream`、`utils/transcript` 子路径导入纯函数，避免把 provider SDK 根入口带入 Worker。
+
+## 6. Context Window 管理
+
+- `estimateTokens`：CJK ~1.5 字符/token，其他 ~4 字符/token 的保守估算。
+- `fitMessagesToBudget`：
+  - 始终保留 system prompt 与当前 user turn；
+  - 先裁剪过大的 tool result / user 输入；
+  - 历史从新到旧保留连续对话，一旦一个最近的片段放不下就停止，避免保留“旧 user 但丢失最近 assistant”的断链；
+  - 发生丢弃时插入明确 omission 说明（system note），不是伪造摘要；
+  - 返回 `ContextFitStats` 用于日志/测试。
+- `fitPiTranscript` 对 pi `AgentMessage` 做同样的按 user turn 分段裁剪。
+- `ContextManager` 的 prompt 将站点和当前文章/页面内容放在 `<untrusted_data>` 中；内容会截断（LiteXML 36k、Markdown 18k、site 值 400 字符）。
+
+## 7. Prompt 组装
+
+`PromptRegistry` 按 priority 渲染 `PromptSectionDefinition`：
+
+1. Identity & Mission
+2. Safety & Permissions（含当前 read/write 权限）
+3. Working Method（模式提示 + planner hint + 收尾提示）
+4. Tools（可用工具名/插件说明）
+5. Plugin Guidance（插件 `systemSection`）
+6. Untrusted Context（site/content 数据，带标签）
+
+插件可通过 `pluginRegistry.promptLines()` 与 `pluginRegistry.systemSections()` 注入；`AgentExecutor` 将两部分传给 ContextManager。外部文本永远不拼入工具声明或安全规则本身。
+
+## 8. Tool 体系
+
+Tool 定义见 `src/ai/types/tool.ts`：
+
+```ts
+defineTool({
+  name, label, description, pluginId,
+  inputSchema: z.object(...),
+  risk: 'read' | 'draft_write' | 'high_risk',
+  permissions: ['content:read'],
+  execute: async (input, ctx) => okResult(...)
+});
+```
+
+- `defineTool` 用 Zod 4 生成 JSON Schema（去掉 `$schema`），供模型函数调用；执行时 `ToolExecutor` 再 `safeParse`。
+- Tool 只通过 `ctx.services` 调用业务能力，不直接访问 D1。
+- 工具异常/非法返回统一转为错误结果，`isError` 回传给模型；不会被当作成功。
+
+内置工具集合（第一方内容/页面/媒体/站点/插件/分类标签/内容洞察）与权限矩阵详见 [plugin-system.md](plugin-system.md)。其中 `publish_post`、`publish_page`、`delete_post` 与 `update_site_config` 为 high_risk，必须经过 ToolGuard 的人类审批；普通内容工具仍只创建 Draft / draft revision / generation。
+
+## 9. 生成器
+
+### ArticleGenerator
+
+- System Prompt 要求只输出 Haklex LiteXML `<doc>`；
+- `DocumentGenerator` 从模型文本中提取 `<doc>`（允许 code fence），经 codec 验证、转 Lexical、再转 Markdown；
+- 失败时最多一次修复尝试；
+- 结果保存 `generations`（kind=article, status=draft），不创建文章、不发布；
+- 返回 `draftId/title/document/warnings/usage`。
+
+### PageGenerator / SchemaGenerator
+
+- `schema-generator.ts` 定义 `hero`、`richText`、`featureGrid`、`cta` 四种区块的 `strict()` Zod Schema；链接/图片只允许站内路径、锚点或 http(s)。
+- `PageGenerator` 要求模型只输出 JSON；最多一次校验修复；若调用方限制 section 类型，校验结果必须在其子集内。
+- `page-render` 在服务端将 richText 的 LiteXML 转为 Lexical，供 `PageSchemaRenderer` 统一渲染；浏览器不解析 XML。
+- 不渲染模型输出的任意 HTML；React 会转义所有文本。
+
+### DocumentGenerator
+
+- 接受 LiteXML 文本，剥离 code fence，抽取 `<doc>...</doc>`；
+- 用 Haklex codec 校验/归一化并生成 Markdown；
+- 从 first `<h1>` 提取标题，失败用 fallback；
+- 记录 warnings（例如无可读文本）。
+
+## 10. 持久化端口
+
+`RunPersistencePort`（`types/agent.ts`）：
+
+- `markRunning`
+- `finishRun`
+- `isAbortRequested`
+- `recordToolCall` / `finishToolCall`（可选）
+
+实际实现由 `src/server/services/run-persistence.ts` 委托给 D1 Repository。`AgentRuntime` 侧重试/容错：工具调用日志写入失败只记录错误不破坏用户流；run 完成状态写入失败会记录，尽力不丢终态事件。
+
+## 11. 扩展指南
+
+### 添加 Provider
+
+1. 在 `provider-registry.ts` 增加配置或让管理员在 UI 添加。
+2. 如果 OpenAI-compatible 足够，不用改 client。
+3. 若新协议不同，实现 `ModelClient` 并从 `ModelGateway.clientFactory` 注入。
+4. 必须通过 `providerConfigSchema` 与 URL 校验。
+
+### 添加工具
+
+1. 用 `defineTool` 加 Zod schema、权限、风险、描述。
+2. 加入某个 `AgentPlugin.tools`；插件权限必须覆盖。
+3. 在 `ToolServices` 中定义窄接口并由服务层实现。
+4. 加单测；高风险工具必须通过 approval 流程，不要用 `confirm: boolean` 取代服务端审批。
+
+### 添加 Plugin
+
+见 [plugin-system.md](plugin-system.md)。
+
+## 12. 测试与证据
+
+- `tests/ai-core.test.ts`：预算、生命周期、事件、Model Gateway 可用性、pi Agent 工具循环（脚本化 transport，真实 pi-agent-core）、高风险审批/重放消费、Abort、插件禁用/声明式 alias、权限拒绝。
+- `tests/openai-stream.test.ts`：真实本地 HTTP 上游解析流式文本/推理/tool call/usage、`stream_options` 重试、401 错误映射、Abort。
+- `tests/streaming.test.ts`：事件序列化往返、队列到 SSE、终态关闭。
+- `tests/server-integration.test.ts`：PDF? no — D1 SQLite 集成（Auth、Content 版本、Provider、Approval、Generation）。
+- 真实 workerd E2E：`scripts/e2e-local.mjs` 14 项检查（含 Agent 工具、审批、Abort、生成器、Editor proxy）。
+
+## 13. 限制
+
+- 当前未接 Cloudflare Queues；长任务同步运行在 Worker 请求生命周期内（受平台 wall time 约束）。
+- 没有真实厂商凭据验证；OpenAI-compatible 行为覆盖了测试上游与协议单测。
+- Token 预算的 usage 依赖 Provider 返回；未返回 usage 时按 0 计（不会伪造 token 数），仍受回合/工具数/上下文限制。
+- 生成器的 usage 累加在单次生成调用内的修复尝试；跨多次 API 调用汇总未做。

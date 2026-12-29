@@ -1,0 +1,64 @@
+---
+import ArticleList from '@/components/blog/ArticleList.astro';
+import EmptyState from '@/components/blog/EmptyState.astro';
+import PageIntro from '@/components/blog/PageIntro.astro';
+import { Icon } from '@/components/ui/Icon';
+import PublicLayout from '@/layouts/PublicLayout.astro';
+import { getTagsWithPosts } from '@/server/blog/service';
+
+const tags = await getTagsWithPosts();
+---
+
+<PublicLayout description="按标签浏览 Lumia Blog 的全部文章。" title="Tags">
+  <div class="page-shell">
+    <PageIntro
+      description="关键词是通向文章的另一种路径。选择一个标签，从它最近的几篇文章开始。"
+      eyebrow="Browse by keyword"
+      title="Tags"
+    />
+
+    {
+      tags.length > 0 ? (
+        <div class="taxonomy-index">
+          {tags.map((tag, index) => (
+            <section aria-labelledby={`tag-${tag.slug}`} class="taxonomy-section tags-section">
+              <header
+                class="taxonomy-section-head"
+                data-motion-group="taxonomy-head"
+                data-motion-reveal
+                style={`--motion-order: ${Math.min(index, 8)}`}
+              >
+                <div>
+                  <h2 class="taxonomy-title" id={`tag-${tag.slug}`}>
+                    <a href={`/articles?tag=${tag.slug}`}>
+                      <span class="tag-title-hash">#</span>
+                      {tag.name}
+                    </a>
+                    <span class="taxonomy-count">{tag.postCount} 篇</span>
+                  </h2>
+                </div>
+                <a class="section-link" href={`/articles?tag=${tag.slug}`}>
+                  全部文章
+                  <Icon name="arrow-right" size={13} />
+                </a>
+              </header>
+              <ArticleList
+                emptyTitle="这个标签下暂时没有文章"
+                headingLevel="h3"
+                posts={tag.posts}
+                showSummary={false}
+                variant="compact"
+              />
+            </section>
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          description="文章添加标签后，标签会出现在这里。"
+          icon="hash"
+          title="还没有标签"
+        />
+      )
+    }
+  </div>
+</PublicLayout>

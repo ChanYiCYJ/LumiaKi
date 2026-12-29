@@ -1,0 +1,37 @@
+---
+import type { HTMLTag } from 'astro/types';
+
+interface Props {
+  as?: HTMLTag;
+  class?: string;
+  /** 'intro' animates immediately with CSS; 'reveal' observes the viewport. */
+  mode?: 'intro' | 'reveal';
+  order?: number;
+  delay?: number;
+  rise?: number;
+  group?: string;
+  [key: string]: unknown;
+}
+
+const { as = 'div', class: className = '', mode = 'reveal', order = 0, delay = 0, rise, group, ...rest } =
+  Astro.props;
+const Tag = as as HTMLTag;
+const style = [
+  `--motion-order:${Math.min(order, 8)}`,
+  ...(delay ? [`--motion-delay:${delay}ms`] : []),
+  ...(rise !== undefined ? [`--motion-rise:${rise}px`] : []),
+].join(';');
+const motionAttrs =
+  mode === 'intro'
+    ? { 'data-motion-intro': '' }
+    : { 'data-motion-reveal': '', ...(group ? { 'data-motion-group': group } : {}) };
+---
+
+<Tag
+  class:list={['motion-fade', `motion-fade--${mode}`, className]}
+  style={style}
+  {...motionAttrs}
+  {...rest}
+>
+  <slot />
+</Tag>

@@ -1,0 +1,22 @@
+---
+interface Props {
+  src: string;
+  alt: string;
+  class?: string;
+  loading?: 'eager' | 'lazy';
+  fetchpriority?: 'high' | 'low' | 'auto';
+  sizes?: string;
+}
+
+const { src, alt, class: className = '', loading = 'lazy', fetchpriority = 'auto', sizes } = Astro.props;
+---
+
+<img
+  alt={alt}
+  class={className}
+  decoding="async"
+  fetchpriority={fetchpriority}
+  loading={loading}
+  sizes={sizes}
+  src={src}
+/>

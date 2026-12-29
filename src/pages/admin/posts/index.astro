@@ -1,0 +1,138 @@
+---
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
+import AdminEmptyState from '@/components/admin/AdminEmptyState.astro';
+import AdminPagination from '@/components/admin/AdminPagination.astro';
+import PostsManager from '@/components/admin/PostsManager';
+import AdminFlash from '@/components/admin/AdminFlash';
+import NewPostForm from '@/components/admin/NewPostForm';
+import { AdminIcon } from '@/components/admin/AdminIcon';
+import { getEnv } from '@/server/env';
+import { PostRepository } from '@/server/db/post-repository';
+import { TaxonomyRepository } from '@/server/db/taxonomy-repository';
+import { TaxonomyService } from '@/server/services/taxonomy-service';
+
+const auth = Astro.locals.auth!;
+const env = getEnv();
+const repo = new PostRepository(env.DB);
+const q = Astro.url.searchParams.get('q')?.trim() ?? '';
+const statusParam = Astro.url.searchParams.get('status');
+const status = statusParam === 'draft' || statusParam === 'published' ? statusParam : undefined;
+const category = Astro.url.searchParams.get('category')?.trim() ?? '';
+const pageParam = Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10);
+const requestedPage = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
+const categoryService = new TaxonomyService(new TaxonomyRepository(env.DB));
+
+const [result, categories] = await Promise.all([
+  repo.listAdmin({
+    ...(q ? { query: q } : {}),
+    ...(status ? { status } : {}),
+    ...(category ? { categorySlug: category } : {}),
+    page: requestedPage,
+    pageSize: 20,
+  }),
+  categoryService.listCategories(),
+]);
+
+const canWrite = auth.user.role !== 'viewer';
+const canManage = auth.user.role === 'admin';
+const hasFilters = Boolean(q || status || category);
+const autoOpen = Astro.url.searchParams.get('new') === '1';
+
+function buildHref(page: number): string {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (status) params.set('status', status);
+  if (category) params.set('category', category);
+  if (page > 1) params.set('page', String(page));
+  const query = params.toString();
+  return query ? `/admin/posts?${query}` : '/admin/posts';
+}
+
+const items = result.items.map((post) => ({
+  id: post.id,
+  title: post.title,
+  slug: post.slug,
+  status: post.status,
+  category: post.category,
+  updatedAt: post.updatedAt,
+}));
+---
+
+<AdminLayout description="管理 Lumia Blog 的文章草稿与发布状态" title="Posts">
+  <AdminPageHeader description="管理草稿、发布状态与分类。AI 修改只进入草稿，发布需要明确的发布操作。" eyebrow="Workspace" title="Posts">
+    <NewPostForm autoOpen={autoOpen} canWrite={canWrite} client:load csrfToken={auth.csrfToken} />
+  </AdminPageHeader>
+
+  <AdminFlash client:load />
+
+  <form aria-label="筛选文章" class="admin-toolbar" method="get" role="search">
+    <div class="admin-search">
+      <span aria-hidden="true" class="admin-search-icon">
+        <AdminIcon name="search" size={15} />
+      </span>
+      <input
+        aria-label="搜索文章"
+        class="admin-input"
+        maxlength={200}
+        name="q"
+        placeholder="搜索标题或正文…"
+        type="search"
+        value={q}
+      />
+    </div>
+    <select aria-label="按状态筛选" class="admin-input admin-select" name="status">
+      <option selected={!status} value="">全部状态</option>
+      <option selected={status === 'published'} value="published">已发布</option>
+      <option selected={status === 'draft'} value="draft">草稿</option>
+    </select>
+    <select aria-label="按分类筛选" class="admin-input admin-select" name="category">
+      <option selected={!category} value="">全部分类</option>
+      {categories.map((item) => (
+        <option selected={category === item.slug} value={item.slug}>{item.name}</option>
+      ))}
+    </select>
+    <button class="admin-btn admin-btn--sm" type="submit">筛选</button>
+    {hasFilters && (
+      <a class="admin-btn admin-btn--sm admin-btn--ghost" href="/admin/posts">清除</a>
+    )}
+  </form>
+
+  <p aria-live="polite" class="admin-list-summary">
+    共 {result.total} 篇文章{hasFilters ? ' · 已应用筛选' : ''}
+  </p>
+
+  {items.length === 0 ? (
+    <AdminEmptyState
+      description={
+        hasFilters
+          ? '尝试更换关键词、状态或分类。'
+          : canWrite
+            ? '创建第一篇草稿后，它会出现在这个列表里。'
+            : '当前没有可查看的文章。'
+      }
+      icon="file-text"
+      title={hasFilters ? '没有匹配的文章' : '还没有文章'}
+    >
+      {hasFilters ? (
+        <a class="admin-btn admin-btn--sm" href="/admin/posts">清除筛选</a>
+      ) : (
+        canWrite && (
+          <a class="admin-btn admin-btn--sm admin-btn--primary" href="/admin/posts?new=1">
+            New post
+          </a>
+        )
+      )}
+    </AdminEmptyState>
+  ) : (
+    <PostsManager
+      canManage={canManage}
+      canWrite={canWrite}
+      client:load
+      csrfToken={auth.csrfToken}
+      posts={items}
+    />
+  )}
+
+  <AdminPagination ariaLabel="文章分页" buildHref={buildHref} page={result.page} totalPages={result.totalPages} />
+</AdminLayout>

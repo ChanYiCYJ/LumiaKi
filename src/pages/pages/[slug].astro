@@ -1,0 +1,24 @@
+---
+import PublicLayout from '@/layouts/PublicLayout.astro';
+import { PageSchemaRenderer } from '@/components/pages/PageSchemaRenderer';
+import { getEnv } from '@/server/env';
+import { PageRepository } from '@/server/db/page-repository';
+import { pageSchemaToRenderModel } from '@/server/services/page-render';
+import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
+
+const slug = Astro.params.slug;
+const env = getEnv();
+const page = slug ? await new PageRepository(env.DB).getPublishedBySlug(slug) : null;
+if (!page) return Astro.rewrite('/404');
+const model = await pageSchemaToRenderModel(page.schema, getDocumentCodec());
+---
+
+<PublicLayout
+  canonicalPath={`/pages/${page.slug}`}
+  description={model.description ?? page.title}
+  modifiedTime={page.updatedAt}
+  publishedTime={page.publishedAt ?? undefined}
+  title={page.title}
+>
+  <PageSchemaRenderer model={model} />
+</PublicLayout>

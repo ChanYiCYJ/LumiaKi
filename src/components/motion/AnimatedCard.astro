@@ -1,0 +1,42 @@
+---
+import type { HTMLTag } from 'astro/types';
+
+interface Props {
+  as?: HTMLTag;
+  class?: string;
+  group?: string;
+  order?: number;
+  rise?: number;
+  label?: string;
+  href?: string;
+  [key: string]: unknown;
+}
+
+const {
+  as = 'article',
+  class: className = '',
+  group,
+  order = 0,
+  rise,
+  label,
+  href,
+  ...rest
+} = Astro.props;
+const Tag = as as HTMLTag;
+const style = [
+  `--motion-order:${Math.min(order, 8)}`,
+  ...(rise !== undefined ? [`--motion-rise:${rise}px`] : []),
+].join(';');
+---
+
+<Tag
+  class:list={['motion-card', className]}
+  data-motion-reveal
+  data-motion-group={group}
+  style={style}
+  aria-label={label}
+  href={href}
+  {...rest}
+>
+  <slot />
+</Tag>

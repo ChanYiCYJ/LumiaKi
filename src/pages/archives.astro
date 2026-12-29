@@ -1,0 +1,95 @@
+---
+import EmptyState from '@/components/blog/EmptyState.astro';
+import PageIntro from '@/components/blog/PageIntro.astro';
+import PublicLayout from '@/layouts/PublicLayout.astro';
+import type { PostSummary } from '@/lib/content/types';
+import { archiveParts, formatShortDate } from '@/lib/format';
+import { getArchivePosts } from '@/server/blog/service';
+
+interface MonthGroup {
+  key: string;
+  label: string;
+  posts: PostSummary[];
+}
+
+interface YearGroup {
+  year: string;
+  months: MonthGroup[];
+}
+
+const posts = await getArchivePosts();
+const yearMap = new Map<string, Map<string, MonthGroup>>();
+for (const post of posts) {
+  const { year, month, monthLabel } = archiveParts(post.publishedAt);
+  const months = yearMap.get(year) ?? new Map<string, MonthGroup>();
+  const group = months.get(month) ?? { key: `${year}-${month}`, label: monthLabel, posts: [] };
+  group.posts.push(post);
+  months.set(month, group);
+  yearMap.set(year, months);
+}
+const groups: YearGroup[] = [...yearMap.entries()].map(([year, months]) => ({
+  year,
+  months: [...months.values()],
+}));
+---
+
+<PublicLayout
+  description="按年份与月份浏览 Lumia Blog 的全部文章。"
+  title="Archives"
+>
+  <div class="page-shell">
+    <PageIntro
+      description="时间是另一种目录。全部文章按年份、月份安静地排列。"
+      eyebrow="Index"
+      title="Archives"
+    />
+
+    {
+      groups.length > 0 ? (
+        <div class="archive-index">
+          {groups.map((group, index) => (
+            <section
+              aria-labelledby={`year-${group.year}`}
+              class="archive-year"
+              data-motion-group="archives"
+              data-motion-reveal
+              style={`--motion-order: ${Math.min(index, 8)}`}
+            >
+              <h2 class="archive-year-title" id={`year-${group.year}`}>
+                {group.year}
+              </h2>
+              <div class="archive-year-body">
+                {group.months.map((month) => (
+                  <div class="archive-month">
+                    <h3 class="archive-month-title">{month.label}</h3>
+                    <ul class="archive-list">
+                      {month.posts.map((post) => (
+                        <li class="archive-row">
+                          <time datetime={post.publishedAt}>{formatShortDate(post.publishedAt)}</time>
+                          <a class="archive-title" href={`/posts/${post.slug}`}>
+                            {post.title}
+                          </a>
+                          {post.category && (
+                            <a class="archive-category" href={`/articles?category=${post.category.slug}`}>
+                              {post.category.name}
+                            </a>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          description="第一篇文章发布后，归档会从这里开始。"
+          icon="clock"
+          title="还没有可归档的文章"
+        />
+      )
+    }
+  </div>
+</PublicLayout>

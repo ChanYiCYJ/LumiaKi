@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
+  <rect width="1440" height="900" fill="#f3f1eb"/>
+  <g fill="none" stroke="#c6c1b5" stroke-width="2">
+    <path d="M132 174 V782"/>
+    <path d="M132 260 H1308"/>
+    <path d="M132 396 H1308"/>
+    <path d="M132 532 H1308"/>
+    <path d="M132 668 H1308"/>
+  </g>
+  <g fill="#242320">
+    <rect x="220" y="200" width="282" height="16" rx="2"/>
+    <rect x="220" y="236" width="616" height="8" rx="2" opacity=".6"/>
+    <rect x="220" y="338" width="388" height="16" rx="2"/>
+    <rect x="220" y="374" width="702" height="8" rx="2" opacity=".5"/>
+    <rect x="220" y="474" width="512" height="16" rx="2"/>
+    <rect x="220" y="510" width="598" height="8" rx="2" opacity=".5"/>
+    <rect x="220" y="610" width="348" height="16" rx="2"/>
+    <rect x="220" y="646" width="664" height="8" rx="2" opacity=".5"/>
+  </g>
+  <g fill="#3b6ef6">
+    <circle cx="1220" cy="248" r="8"/>
+    <circle cx="1150" cy="386" r="8"/>
+    <circle cx="1244" cy="522" r="8"/>
+    <circle cx="1196" cy="658" r="8"/>
+  </g>
+  <g fill="#a9a598">
+    <circle cx="166" cy="208" r="5"/>
+    <circle cx="166" cy="346" r="5"/>
+    <circle cx="166" cy="482" r="5"/>
+    <circle cx="166" cy="618" r="5"/>
+  </g>
+</svg>

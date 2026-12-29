@@ -1,0 +1,59 @@
+---
+import CoverImage from './CoverImage.astro';
+import AnimatedCard from '@/components/motion/AnimatedCard.astro';
+import type { PostSummary } from '@/lib/content/types';
+import { formatDate, formatReadingTime } from '@/lib/format';
+
+interface Props {
+  post: PostSummary;
+  order?: number;
+}
+
+const { post, order = 0 } = Astro.props;
+const href = `/posts/${post.slug}`;
+---
+
+<AnimatedCard as="article" class="featured-article" order={order}>
+  <div class="featured-copy">
+    <div class="featured-kicker">
+      {
+        post.category && (
+          <a class="article-item-category" href={`/articles?category=${post.category.slug}`}>
+            {post.category.name}
+          </a>
+        )
+      }
+      <span>Editor's pick</span>
+    </div>
+    <h2 class="featured-title">
+      <a href={href}>{post.title}</a>
+    </h2>
+    {post.summary && <p class="featured-summary">{post.summary}</p>}
+    <div class="featured-meta">
+      <span>{post.authorName}</span>
+      <span aria-hidden="true">·</span>
+      <time datetime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+      <span aria-hidden="true">·</span>
+      <span>{formatReadingTime(post.readingMinutes)}</span>
+      {post.tags.slice(0, 2).map((tag) => (
+        <>
+          <span aria-hidden="true">·</span>
+          <a href={`/articles?tag=${tag.slug}`}>{tag.name}</a>
+        </>
+      ))}
+    </div>
+  </div>
+  {
+    post.coverImage && (
+      <a aria-label={`阅读《${post.title}》`} class="featured-cover" href={href} tabindex="-1">
+        <CoverImage
+          alt={post.coverAlt || post.title}
+          fetchpriority="high"
+          loading="eager"
+          sizes="(max-width: 760px) 100vw, 1000px"
+          src={post.coverImage}
+        />
+      </a>
+    )
+  }
+</AnimatedCard>

@@ -1,0 +1,46 @@
+---
+import { Icon } from '@/components/ui/Icon';
+import type { PostSummary } from '@/lib/content/types';
+
+interface Props {
+  newer: PostSummary | null;
+  older: PostSummary | null;
+}
+
+const { newer, older } = Astro.props;
+---
+
+{
+  (newer || older) && (
+    <nav
+      aria-label="上一篇与下一篇"
+      class="article-pager"
+      data-motion-group="article-after"
+      data-motion-reveal
+      style="--motion-order: 0"
+    >
+      {older ? (
+        <a class="article-pager-item article-pager-prev" href={`/posts/${older.slug}`} rel="prev">
+          <span class="article-pager-label">
+            <Icon name="arrow-left" size={13} />
+            上一篇
+          </span>
+          <span class="article-pager-title">{older.title}</span>
+        </a>
+      ) : (
+        <span />
+      )}
+      {newer ? (
+        <a class="article-pager-item article-pager-next" href={`/posts/${newer.slug}`} rel="next">
+          <span class="article-pager-label">
+            下一篇
+            <Icon name="arrow-right" size={13} />
+          </span>
+          <span class="article-pager-title">{newer.title}</span>
+        </a>
+      ) : (
+        <span />
+      )}
+    </nav>
+  )
+}

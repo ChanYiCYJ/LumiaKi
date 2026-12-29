@@ -1,0 +1,55 @@
+---
+import type { TocEntry } from '@/lib/content/lexical';
+
+interface Props {
+  toc: TocEntry[];
+  variant?: 'aside' | 'mobile';
+}
+
+const { toc, variant = 'aside' } = Astro.props;
+const isMobile = variant === 'mobile';
+---
+
+{
+  toc.length > 0 &&
+    (isMobile ? (
+      <details class="article-toc-mobile" data-motion-intro style="--motion-order: 2">
+        <summary>
+          <span>目录</span>
+          <span class="toc-count">{toc.length} 节</span>
+        </summary>
+        <nav aria-label="文章目录">
+          <ul class="toc-list">
+            {toc.map((entry) => (
+              <li>
+                <a class={`toc-link toc-level-${entry.level}`} data-toc-link={entry.id} href={`#${entry.id}`}>
+                  {entry.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </details>
+    ) : (
+      <aside aria-label="文章目录" class="article-aside" data-motion-intro style="--motion-order: 2">
+        <div class="article-toc">
+          <p class="toc-label">On this page</p>
+          <nav aria-label="文章目录">
+            <ul class="toc-list">
+              {toc.map((entry) => (
+                <li>
+                  <a
+                    class={`toc-link toc-level-${entry.level}`}
+                    data-toc-link={entry.id}
+                    href={`#${entry.id}`}
+                  >
+                    {entry.text}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </div>
+      </aside>
+    ))
+}

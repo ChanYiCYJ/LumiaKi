@@ -1,0 +1,409 @@
+---
+import '@/styles/admin.css';
+import '@/styles/motion.css';
+import LogoutButton from '@/components/admin/LogoutButton';
+import MotionHead from '@/components/motion/MotionHead.astro';
+import { AdminIcon, type AdminIconName } from '@/components/admin/AdminIcon';
+import ConversationSidebar from '@/components/admin/ConversationSidebar';
+import { adminThemeCss } from '@/lib/admin-theme';
+import { APP_VERSION_LABEL, RELEASE_URL } from '@/config/version';
+
+interface Props {
+  title: string;
+  description?: string;
+  fluid?: boolean;
+}
+
+type NavLink = {
+  href: string;
+  label: string;
+  icon: AdminIconName;
+  match: (pathname: string) => boolean;
+};
+
+type NavGroup = {
+  label: string;
+  links: NavLink[];
+};
+
+const { title, description, fluid = false } = Astro.props;
+const auth = Astro.locals.auth;
+const pathname = Astro.url.pathname;
+const user = auth?.user;
+const isAiHome = pathname === '/admin' || pathname === '/admin/';
+
+const groups: NavGroup[] = [
+  {
+    label: 'Workspace',
+    links: [
+      {
+        href: '/admin/posts',
+        label: 'Posts',
+        icon: 'file-text',
+        match: (path) => path.startsWith('/admin/posts'),
+      },
+      {
+        href: '/admin/categories',
+        label: 'Categories',
+        icon: 'folder',
+        match: (path) => path.startsWith('/admin/categories'),
+      },
+      {
+        href: '/admin/tags',
+        label: 'Tags',
+        icon: 'hash',
+        match: (path) => path.startsWith('/admin/tags'),
+      },
+      {
+        href: '/admin/media',
+        label: 'Media',
+        icon: 'image',
+        match: (path) => path.startsWith('/admin/media'),
+      },
+      {
+        href: '/admin/comments',
+        label: 'Comments',
+        icon: 'message-square',
+        match: (path) => path.startsWith('/admin/comments'),
+      },
+      {
+        href: '/admin/pages',
+        label: 'Pages',
+        icon: 'files',
+        match: (path) => path.startsWith('/admin/pages'),
+      },
+    ],
+  },
+];
+
+const settingsLink: NavLink = {
+  href: '/admin/settings',
+  label: 'Settings',
+  icon: 'settings',
+  match: (path) => path.startsWith('/admin/settings'),
+};
+const allLinks = [...groups.flatMap((group) => group.links), settingsLink];
+const activeLink = allLinks.find((link) => link.match(pathname));
+const isActive = (link: NavLink) => link === activeLink;
+const currentLabel = activeLink?.label ?? 'Workspace';
+
+const displayName = user?.name?.trim() || user?.email || 'Account';
+const roleLabels: Record<string, string> = {
+  admin: 'Admin',
+  editor: 'Editor',
+  viewer: 'Viewer',
+};
+const roleLabel = user ? (roleLabels[user.role] ?? user.role) : '';
+const initials =
+  [...(displayName.match(/[\p{L}\p{N}]/u)?.[0] ?? displayName[0] ?? 'U')]
+    .join('')
+    .toUpperCase() || 'U';
+const sidebarToggleLabel = 'Collapse sidebar';
+---
+
+<!doctype html>
+<html lang="zh-CN" data-admin-sidebar="expanded">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content={description ?? 'Lumia Blog 管理后台'} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title} · Lumia Blog</title>
+    <style is:inline set:html={adminThemeCss()}></style>
+    <script is:inline>
+      (() => {
+        try {
+          if (localStorage.getItem('lumia-admin-sidebar') === 'collapsed') {
+            document.documentElement.dataset.adminSidebar = 'collapsed';
+          }
+        } catch {
+          // Storage can be unavailable in hardened browsers; expanded is a safe default.
+        }
+      })();
+    </script>
+    <MotionHead />
+  </head>
+  <body class="admin-body">
+    {user ? (
+      <div class="admin-shell" data-admin-shell>
+        <aside aria-label="管理后台导航" class="admin-sidebar" id="admin-sidebar">
+          <div class="admin-sidebar-frame">
+            <div class="admin-sidebar-top">
+              <a aria-label="Lumia Blog 管理后台" class="admin-brand" href="/admin">
+                <span class="admin-brand-mark">
+                  <svg aria-hidden="true" fill="none" height="22" viewBox="0 0 24 24" width="22">
+                    <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.5"></circle>
+                    <path d="M12 3.75V20.25" stroke="currentColor" stroke-width="1.5" opacity=".28"></path>
+                    <circle cx="12" cy="12" fill="currentColor" r="2.25"></circle>
+                  </svg>
+                </span>
+                <span class="admin-brand-copy">
+                  <span class="admin-brand-word">Lumia</span>
+                  <span class="admin-brand-suffix">Blog</span>
+                </span>
+              </a>
+              <button
+                aria-label={sidebarToggleLabel}
+                class="admin-icon-btn admin-sidebar-collapse"
+                data-sidebar-collapse
+                title={sidebarToggleLabel}
+                type="button"
+              >
+                <AdminIcon name="panel-left-close" />
+              </button>
+              <button
+                aria-label="关闭导航"
+                class="admin-icon-btn admin-sidebar-close"
+                data-sidebar-close
+                type="button"
+              >
+                <AdminIcon name="x" />
+              </button>
+            </div>
+
+            <div class="admin-sidebar-scroll">
+              <nav aria-label="后台导航">
+                {groups.map((group) => (
+                  <div class="admin-nav-group">
+                    <p class="admin-nav-label">{group.label}</p>
+                    <ul class="admin-nav-list">
+                      {group.links.map((link) => (
+                        <li>
+                          <a
+                            aria-current={isActive(link) ? 'page' : undefined}
+                            aria-label={link.label}
+                            class="admin-nav-link"
+                            href={link.href}
+                            title={link.label}
+                          >
+                            <span class="admin-nav-icon">
+                              <AdminIcon name={link.icon} size={17} />
+                            </span>
+                            <span class="admin-nav-text">{link.label}</span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </nav>
+              {isAiHome && (
+                <ConversationSidebar client:load csrfToken={auth?.csrfToken ?? ''} />
+              )}
+            </div>
+
+            <div class="admin-sidebar-bottom">
+              <nav aria-label="账户与设置">
+                <ul class="admin-nav-list">
+                  <li>
+                    <a
+                      aria-current={isActive(settingsLink) ? 'page' : undefined}
+                      aria-label={settingsLink.label}
+                      class="admin-nav-link"
+                      href={settingsLink.href}
+                      title={settingsLink.label}
+                    >
+                      <span class="admin-nav-icon">
+                        <AdminIcon name={settingsLink.icon} size={17} />
+                      </span>
+                      <span class="admin-nav-text">{settingsLink.label}</span>
+                    </a>
+                  </li>
+                </ul>
+              </nav>
+              <div class="admin-account">
+                <span aria-hidden="true" class="admin-account-avatar">{initials}</span>
+                <div class="admin-account-copy">
+                  <p class="admin-account-name">{displayName}</p>
+                  <p class="admin-account-meta">{roleLabel} · {user.email}</p>
+                </div>
+                <LogoutButton
+                  className="admin-logout"
+                  client:idle
+                  csrfToken={auth?.csrfToken ?? ''}
+                  variant="icon"
+                />
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <div class="admin-main-shell">
+          <header class="admin-topbar">
+            <button
+              aria-controls="admin-sidebar"
+              aria-expanded="false"
+              aria-label="打开导航"
+              class="admin-icon-btn admin-topbar-menu"
+              data-sidebar-open
+              type="button"
+            >
+              <AdminIcon name="panel-left" />
+            </button>
+            <span class="admin-topbar-context">{currentLabel}</span>
+            <span class="admin-topbar-spacer"></span>
+            <a
+              class="admin-topbar-link"
+              href={RELEASE_URL}
+              rel="noopener noreferrer"
+              target="_blank"
+              title={`Lumia Blog ${APP_VERSION_LABEL} release notes`}
+            >{APP_VERSION_LABEL}</a>
+            <a class="admin-topbar-link" href="/" rel="noreferrer" target="_blank">
+              View site
+              <AdminIcon name="arrow-up-right" size={13} />
+            </a>
+          </header>
+          <main class="admin-main" data-page-transition>
+            <div class:list={['admin-content', fluid && 'admin-content--fluid']}>
+              <slot />
+            </div>
+          </main>
+        </div>
+
+        <div aria-hidden="true" class="admin-scrim" data-sidebar-scrim></div>
+      </div>
+    ) : (
+      <div class="grid min-h-screen place-items-center p-6 text-sm text-zinc-500">
+        <a class="admin-btn" href="/login">请先登录</a>
+      </div>
+    )}
+
+    <script>
+      type AdminWindow = Window & { __lumiaAdminShellBooted?: boolean };
+      const win = window as AdminWindow;
+      const desktopQuery = window.matchMedia('(min-width: 1024px)');
+      const STORAGE_KEY = 'lumia-admin-sidebar';
+
+      function currentShell(): HTMLElement | null {
+        return document.querySelector<HTMLElement>('[data-admin-shell]');
+      }
+
+      function syncOpenButtons(): void {
+        const shell = currentShell();
+        const sidebar = document.getElementById('admin-sidebar');
+        const desktop = desktopQuery.matches;
+        const expanded = desktop
+          ? document.documentElement.dataset.adminSidebar !== 'collapsed'
+          : Boolean(shell?.classList.contains('is-nav-open'));
+        for (const button of document.querySelectorAll<HTMLButtonElement>('[data-sidebar-open]')) {
+          button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+          button.setAttribute('aria-label', expanded ? '关闭导航' : '打开导航');
+        }
+        if (sidebar) {
+          // On desktop the collapsed sidebar is still a visible icon rail, so
+          // its links must stay interactive. Only the off-canvas mobile drawer
+          // is inert while closed.
+          const accessible = desktop || expanded;
+          sidebar.setAttribute('aria-hidden', accessible ? 'false' : 'true');
+          sidebar.toggleAttribute('inert', !accessible);
+        }
+      }
+
+      function closeMobileNav(): void {
+        const shell = currentShell();
+        if (!shell?.classList.contains('is-nav-open')) return;
+        shell.classList.remove('is-nav-open');
+        document.body.style.removeProperty('overflow');
+        syncOpenButtons();
+      }
+
+      function openMobileNav(): void {
+        const shell = currentShell();
+        if (!shell) return;
+        shell.classList.add('is-nav-open');
+        document.body.style.overflow = 'hidden';
+        syncOpenButtons();
+        window.setTimeout(() => {
+          document.querySelector<HTMLElement>('#admin-sidebar .admin-sidebar-close')?.focus();
+        }, 40);
+      }
+
+      function setCollapsed(collapsed: boolean): void {
+        const root = document.documentElement;
+        const shell = currentShell();
+        if (collapsed) {
+          root.dataset.adminSidebar = 'collapsed';
+          try {
+            localStorage.setItem(STORAGE_KEY, 'collapsed');
+          } catch {
+            // The visual state still applies for this page.
+          }
+          syncOpenButtons();
+          shell?.querySelector<HTMLButtonElement>('[data-sidebar-open]')?.focus();
+        } else {
+          root.dataset.adminSidebar = 'expanded';
+          try {
+            localStorage.setItem(STORAGE_KEY, 'expanded');
+          } catch {
+            // The visual state still applies for this page.
+          }
+          syncOpenButtons();
+          document.querySelector<HTMLElement>('#admin-sidebar .admin-nav-link')?.focus();
+        }
+      }
+
+      function syncFromPageState(): void {
+        const shell = currentShell();
+        const stored = (() => {
+          try {
+            return localStorage.getItem(STORAGE_KEY);
+          } catch {
+            return null;
+          }
+        })();
+        document.documentElement.dataset.adminSidebar = stored === 'collapsed' ? 'collapsed' : 'expanded';
+        shell?.classList.remove('is-nav-open');
+        document.body.style.removeProperty('overflow');
+        syncOpenButtons();
+      }
+
+      if (!win.__lumiaAdminShellBooted) {
+        win.__lumiaAdminShellBooted = true;
+
+        document.addEventListener('click', (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+
+          if (target.closest('[data-sidebar-collapse]')) {
+            setCollapsed(true);
+            return;
+          }
+          if (target.closest('[data-sidebar-open]')) {
+            if (desktopQuery.matches) {
+              setCollapsed(false);
+            } else {
+              openMobileNav();
+            }
+            return;
+          }
+          if (target.closest('[data-sidebar-close]') || target.closest('[data-sidebar-scrim]')) {
+            closeMobileNav();
+            return;
+          }
+          if (!desktopQuery.matches && target.closest('#admin-sidebar a')) {
+            closeMobileNav();
+          }
+        });
+
+        document.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape') closeMobileNav();
+        });
+
+        desktopQuery.addEventListener('change', () => {
+          if (desktopQuery.matches) closeMobileNav();
+          syncOpenButtons();
+        });
+
+        window.addEventListener('resize', () => {
+          if (desktopQuery.matches) closeMobileNav();
+        }, { passive: true });
+
+        document.addEventListener('astro:page-load', syncFromPageState);
+      }
+
+      syncFromPageState();
+    </script>
+  </body>
+</html>

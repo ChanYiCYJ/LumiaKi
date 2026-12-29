@@ -1,0 +1,64 @@
+---
+import BlogNavigation from './BlogNavigation.astro';
+import SearchDialog from './SearchDialog';
+import ThemeToggle from './ThemeToggle';
+import { Icon } from '@/components/ui/Icon';
+import { site, socialLinks } from '@/config/site';
+
+interface Props {
+  pathname: string;
+}
+
+const { pathname } = Astro.props;
+const links = socialLinks();
+---
+
+<header class="site-header" data-site-header>
+  <div class="header-inner" data-motion-intro style="--motion-rise: 4px">
+    <a aria-label={`${site.name} 首页`} class="site-brand" href="/">
+      <svg aria-hidden="true" class="brand-mark" fill="none" viewBox="0 0 24 24" width="22" height="22">
+        <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.5"></circle>
+        <path d="M12 3.75V20.25" stroke="currentColor" stroke-width="1.5" opacity=".28"></path>
+        <circle cx="12" cy="12" fill="currentColor" r="2.25"></circle>
+      </svg>
+      <span class="brand-name">{site.shortName}</span>
+      <span class="brand-suffix">Blog</span>
+    </a>
+
+    <BlogNavigation className="site-nav" pathname={pathname} />
+
+    <div class="header-actions">
+      <SearchDialog client:load />
+      <ThemeToggle client:load />
+      <button
+        aria-controls="mobile-navigation"
+        aria-expanded="false"
+        aria-label="打开导航"
+        class="icon-button nav-toggle"
+        data-nav-toggle
+        type="button"
+      >
+        <span class="nav-toggle-open"><Icon name="menu" size={18} /></span>
+        <span class="nav-toggle-close"><Icon name="x" size={18} /></span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="mobile-nav" data-mobile-nav hidden id="mobile-navigation">
+  <nav aria-label="移动端导航">
+    <BlogNavigation className="mobile-nav-list" indicator={false} pathname={pathname} />
+  </nav>
+  <div class="mobile-nav-footer">
+    <p>Personal Blog &amp; Knowledge Space</p>
+    <div class="text-links">
+      {
+        links.map((link) => (
+          <a href={link.href} rel={link.href.startsWith('http') ? 'noopener noreferrer' : undefined} target={link.href.startsWith('http') ? '_blank' : undefined}>
+            {link.label}
+          </a>
+        ))
+      }
+    </div>
+  </div>
+</div>

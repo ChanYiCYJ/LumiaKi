@@ -1,0 +1,129 @@
+---
+import ArticleList from '@/components/blog/ArticleList.astro';
+import FilterBar from '@/components/blog/FilterBar.astro';
+import PageIntro from '@/components/blog/PageIntro.astro';
+import Pagination from '@/components/blog/Pagination.astro';
+import { Icon } from '@/components/ui/Icon';
+import PublicLayout from '@/layouts/PublicLayout.astro';
+import { normalizeSearchQuery } from '@/lib/content/search';
+import type { PostSort } from '@/lib/content/types';
+import { getCategoriesWithPosts, getTagsWithPosts, listPosts } from '@/server/blog/service';
+
+const url = Astro.url;
+const query = normalizeSearchQuery(url.searchParams.get('q'));
+const categorySlug = (url.searchParams.get('category') ?? '').trim().slice(0, 80);
+const tagSlug = (url.searchParams.get('tag') ?? '').trim().slice(0, 80);
+const sort: PostSort = url.searchParams.get('sort') === 'oldest' ? 'oldest' : 'newest';
+const requestedPage = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
+const page = Number.isFinite(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 100_000) : 1;
+
+const [result, categories, tags] = await Promise.all([
+  listPosts({
+    page,
+    pageSize: 9,
+    categorySlug: categorySlug || undefined,
+    tagSlug: tagSlug || undefined,
+    query: query || undefined,
+    sort,
+  }),
+  getCategoriesWithPosts(),
+  getTagsWithPosts(),
+]);
+
+function buildUrl(overrides: { q?: string; category?: string; tag?: string; sort?: PostSort; page?: number } = {}): string {
+  const state = {
+    q: query,
+    category: categorySlug,
+    tag: tagSlug,
+    sort,
+    page: 1,
+    ...overrides,
+  };
+  const params = new URLSearchParams();
+  if (state.q) params.set('q', state.q);
+  if (state.category) params.set('category', state.category);
+  if (state.tag) params.set('tag', state.tag);
+  if (state.sort !== 'newest') params.set('sort', state.sort);
+  if (state.page && state.page > 1) params.set('page', String(state.page));
+  const search = params.toString();
+  return `/articles${search ? `?${search}` : ''}`;
+}
+
+const categoryName = categories.find((category) => category.slug === categorySlug)?.name ?? categorySlug;
+const tagName = tags.find((tag) => tag.slug === tagSlug)?.name ?? tagSlug;
+
+const activeFilters: Array<{ label: string; href: string }> = [];
+if (query) activeFilters.push({ label: `搜索：${query}`, href: buildUrl({ q: '' }) });
+if (categorySlug) activeFilters.push({ label: `分类：${categoryName}`, href: buildUrl({ category: '' }) });
+if (tagSlug) activeFilters.push({ label: `标签：#${tagName}`, href: buildUrl({ tag: '' }) });
+if (sort === 'oldest') activeFilters.push({ label: '排序：最早发布', href: buildUrl({ sort: 'newest' }) });
+---
+
+<PublicLayout
+  canonicalPath={buildUrl({ page: result.page })}
+  description="浏览 Lumia Blog 公开发布的全部文章，按分类、标签与关键词筛选。"
+  noindex={Boolean(query)}
+  title="Articles"
+>
+  <div class="page-shell">
+    <PageIntro
+      description="公开发布的全部文章。按主题、标签或关键词，找到你想读的那一篇。"
+      eyebrow="Writing"
+      title="Articles"
+    />
+
+    <FilterBar
+      categories={categories}
+      categorySlug={categorySlug}
+      query={query}
+      sort={sort}
+      tagSlug={tagSlug}
+      tags={tags}
+    />
+
+    <div class="list-summary" data-motion-intro style="--motion-order: 4">
+      <p aria-live="polite">
+        共 <strong>{result.total}</strong> 篇文章
+        {result.totalPages > 1 && <span> · 第 {result.page} / {result.totalPages} 页</span>}
+      </p>
+      {
+        activeFilters.length > 0 && (
+          <div class="active-filters" aria-label="当前筛选条件">
+            {activeFilters.map((filter) => (
+              <a class="active-filter" href={filter.href}>
+                {filter.label}
+                <Icon name="x" size={12} />
+              </a>
+            ))}
+            <a class="active-filter-clear" href="/articles">
+              清除全部
+            </a>
+          </div>
+        )
+      }
+    </div>
+
+    <ArticleList
+      emptyDescription="换一个关键词，或清除部分筛选条件后再试。"
+      emptyTitle="没有找到匹配的文章"
+      headingLevel="h2"
+      posts={result.items}
+    />
+    {
+      result.total === 0 && (
+        <div class="list-empty-action" data-motion-group="articles-empty" data-motion-reveal>
+          <a class="text-link" href="/articles">
+            查看全部文章
+            <Icon name="arrow-right" size={13} />
+          </a>
+        </div>
+      )
+    }
+
+    <Pagination
+      hrefForPage={(targetPage) => buildUrl({ page: targetPage })}
+      page={result.page}
+      totalPages={result.totalPages}
+    />
+  </div>
+</PublicLayout>

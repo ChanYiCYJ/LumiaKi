@@ -1,0 +1,151 @@
+---
+import EmptyState from '@/components/blog/EmptyState.astro';
+import PageIntro from '@/components/blog/PageIntro.astro';
+import AnimatedCard from '@/components/motion/AnimatedCard.astro';
+import StaggerContainer from '@/components/motion/StaggerContainer.astro';
+import { Icon } from '@/components/ui/Icon';
+import PublicLayout from '@/layouts/PublicLayout.astro';
+import { highlightSegments, normalizeSearchQuery } from '@/lib/content/search';
+import { formatDate, formatReadingTime } from '@/lib/format';
+import { searchPosts } from '@/server/blog/service';
+
+const query = normalizeSearchQuery(Astro.url.searchParams.get('q'));
+const results = await searchPosts(query);
+---
+
+<PublicLayout
+  description="搜索 Lumia Blog 的文章、摘要、正文、分类与标签。"
+  noindex
+  canonicalPath="/search"
+  title="Search"
+>
+  <div class="page-shell">
+    <PageIntro
+      description="在标题、摘要、正文、分类与标签里查找。也可以随时按 Ctrl / ⌘ + K 打开搜索。"
+      eyebrow="Find a note"
+      title="Search"
+    />
+
+    <form action="/search" class="search-page-form" data-motion-intro method="get" role="search" style="--motion-order: 3">
+      <label class="sr-only" for="search-page-input">搜索文章</label>
+      <div class="search-page-field">
+        <Icon name="search" size={17} />
+        <input
+          autocomplete="off"
+          id="search-page-input"
+          name="q"
+          placeholder="输入关键词，例如：Astro、设计、Agent…"
+          type="search"
+          value={query}
+        />
+      </div>
+      <button class="search-page-submit" type="submit">搜索</button>
+    </form>
+
+    {
+      !query && (
+        <div class="search-guide" data-motion-group="search-guide" data-motion-reveal>
+          <p class="meta-label">How it works</p>
+          <p>
+            搜索会覆盖文章标题、摘要、正文、分类与标签。多个关键词用空格分开，所有关键词都会参与匹配。
+          </p>
+          <div class="search-quick-links">
+            <a href="/articles">
+              <Icon name="file-text" size={14} />
+              全部文章
+            </a>
+            <a href="/categories">
+              <Icon name="folder" size={14} />
+              分类
+            </a>
+            <a href="/tags">
+              <Icon name="hash" size={14} />
+              标签
+            </a>
+          </div>
+        </div>
+      )
+    }
+
+    {
+      query && (
+        <div class="search-page-summary" data-motion-group="search-summary" data-motion-reveal>
+          <p aria-live="polite">
+            {results.total > 0 ? (
+              <>
+                找到 <strong>{results.total}</strong> 篇与「{query}」相关的文章
+                {results.total > results.items.length && <span>（显示前 {results.items.length} 篇）</span>}
+              </>
+            ) : (
+              <>没有找到与「{query}」相关的文章</>
+            )}
+          </p>
+        </div>
+      )
+    }
+
+    {query && results.items.length > 0 && (
+      <StaggerContainer as="ol" class="search-page-results" group="search-results" stagger={45}>
+        {results.items.map((item, index) => (
+          <AnimatedCard as="li" class="search-page-result" order={index} rise={8}>
+            <div class="search-page-result-main">
+              <h2 class="search-page-result-title">
+                <a href={`/posts/${item.slug}`}>
+                  {highlightSegments(item.title, results.terms).map((segment) =>
+                    segment.match ? (
+                      <mark class="search-mark">{segment.text}</mark>
+                    ) : (
+                      segment.text
+                    ),
+                  )}
+                </a>
+              </h2>
+              <p class="search-page-result-excerpt">
+                {highlightSegments(item.excerpt || item.summary, results.terms).map((segment) =>
+                  segment.match ? (
+                    <mark class="search-mark">{segment.text}</mark>
+                  ) : (
+                    segment.text
+                  ),
+                )}
+              </p>
+              <div class="search-result-meta">
+                {item.category && (
+                  <span class="search-result-category">
+                    <Icon name="folder" size={12} />
+                    {item.category.name}
+                  </span>
+                )}
+                <span>{formatDate(item.publishedAt)}</span>
+                <span>{formatReadingTime(item.readingMinutes)}</span>
+                <span class="search-result-fields">{item.matchedIn.join(' · ')}</span>
+              </div>
+            </div>
+            <Icon name="arrow-up-right" size={16} />
+          </AnimatedCard>
+        ))}
+      </StaggerContainer>
+    )}
+
+    {
+      query && results.items.length === 0 && (
+        <EmptyState
+          description="换一个更短的词，或减少关键词数量。也可以浏览全部文章，从分类与标签开始。"
+          icon="search"
+          title={`没有找到与「${query}」相关的文章`}
+        >
+          <div class="empty-state-actions">
+            <a class="text-link" href="/articles">
+              浏览全部文章
+              <Icon name="arrow-right" size={13} />
+            </a>
+            <a class="text-link" href="/tags">
+              按标签浏览
+              <Icon name="arrow-right" size={13} />
+            </a>
+          </div>
+        </EmptyState>
+      )
+    }
+  </div>
+</PublicLayout>

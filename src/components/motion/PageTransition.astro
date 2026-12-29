@@ -1,0 +1,16 @@
+---
+interface Props {
+  mainClass?: string;
+}
+
+const { mainClass = '' } = Astro.props;
+---
+
+<main
+  class:list={['site-main', 'motion-page', mainClass]}
+  data-page-transition
+  id="main-content"
+  tabindex="-1"
+>
+  <slot />
+</main>

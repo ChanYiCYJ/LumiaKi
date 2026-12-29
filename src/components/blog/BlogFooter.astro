@@ -1,0 +1,53 @@
+---
+import { Icon } from '@/components/ui/Icon';
+import { site, socialLinks } from '@/config/site';
+import { APP_VERSION_LABEL, RELEASE_URL } from '@/config/version';
+
+const links = socialLinks();
+const year = new Date().getFullYear();
+const iconFor = (label: string) => {
+  if (label === 'GitHub') return 'github' as const;
+  if (label === 'RSS') return 'rss' as const;
+  return 'mail' as const;
+};
+---
+
+<footer class="site-footer">
+  <div class="footer-inner" data-motion-group="footer" data-motion-reveal style="--motion-rise: 10px">
+    <div class="footer-brand-block">
+      <a aria-label={`${site.name} 首页`} class="site-brand footer-brand" href="/">
+        <svg aria-hidden="true" class="brand-mark" fill="none" viewBox="0 0 24 24" width="20" height="20">
+          <circle cx="12" cy="12" r="8.25" stroke="currentColor" stroke-width="1.5"></circle>
+          <circle cx="12" cy="12" fill="currentColor" r="2.25"></circle>
+        </svg>
+        <span class="brand-name">{site.shortName}</span>
+      </a>
+      <p class="footer-note">
+        © {year} {site.name}. 写作、代码与长期主义。
+        <span class="footer-credit">Rendered with Haklex.</span>
+        <a
+          class="footer-version"
+          href={RELEASE_URL}
+          rel="noopener noreferrer"
+          target="_blank"
+          title={`Lumia Blog ${APP_VERSION_LABEL} release notes`}
+        >{APP_VERSION_LABEL}</a>
+      </p>
+    </div>
+    <nav aria-label="社交链接" class="footer-links">
+      {
+        links.map((link) => (
+          <a
+            class="footer-link"
+            href={link.href}
+            rel={link.href.startsWith('http') ? 'noopener noreferrer' : undefined}
+            target={link.href.startsWith('http') ? '_blank' : undefined}
+          >
+            <Icon name={iconFor(link.label)} size={14} />
+            {link.label}
+          </a>
+        ))
+      }
+    </nav>
+  </div>
+</footer>

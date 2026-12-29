@@ -1,0 +1,68 @@
+---
+import CoverImage from '@/components/blog/CoverImage.astro';
+import { Icon } from '@/components/ui/Icon';
+import type { ArticleDetail } from '@/lib/content/types';
+import { formatDate, formatReadingTime } from '@/lib/format';
+
+interface Props {
+  post: ArticleDetail;
+}
+
+const { post } = Astro.props;
+---
+
+<header class="article-header">
+  <div class="article-crumbs" data-motion-intro style="--motion-order: 0">
+    <a href="/articles">
+      <Icon name="arrow-left" size={13} />
+      文章
+    </a>
+    {post.category && (
+      <>
+        <span aria-hidden="true">/</span>
+        <a href={`/articles?category=${post.category.slug}`}>{post.category.name}</a>
+      </>
+    )}
+  </div>
+
+  <h1 class="article-title" data-motion-intro style="--motion-order: 1">{post.title}</h1>
+  {post.summary && <p class="article-summary" data-motion-intro style="--motion-order: 2">{post.summary}</p>}
+
+  <div class="article-meta" data-motion-intro style="--motion-order: 3">
+    <span class="article-author">{post.authorName}</span>
+    <span aria-hidden="true">·</span>
+    <time datetime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+    <span aria-hidden="true">·</span>
+    <span>{formatReadingTime(post.readingMinutes)}</span>
+  </div>
+
+  <div class="article-dates" data-motion-intro style="--motion-order: 4">
+    <span>更新于 {formatDate(post.updatedAt)}</span>
+  </div>
+
+  {
+    post.tags.length > 0 && (
+      <ul aria-label="文章标签" class="article-tags" data-motion-intro style="--motion-order: 5">
+        {post.tags.map((tag) => (
+          <li>
+            <a href={`/articles?tag=${tag.slug}`}>#{tag.name}</a>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
+  {
+    post.coverImage && (
+      <figure class="article-cover" data-motion-intro style="--motion-order: 6; --motion-rise: 0px">
+        <CoverImage
+          alt={post.coverAlt || post.title}
+          fetchpriority="high"
+          loading="eager"
+          sizes="(max-width: 760px) 100vw, 700px"
+          src={post.coverImage}
+        />
+      </figure>
+    )
+  }
+</header>

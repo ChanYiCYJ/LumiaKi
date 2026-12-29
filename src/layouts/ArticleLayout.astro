@@ -1,0 +1,54 @@
+---
+import ArticleHeader from '@/components/article/ArticleHeader.astro';
+import ArticleNavigation from '@/components/article/ArticleNavigation.astro';
+import ArticleProgress from '@/components/article/ArticleProgress.astro';
+import ArticleRenderer from '@/components/article/ArticleRenderer';
+import ArticleTOC from '@/components/article/ArticleTOC.astro';
+import RelatedArticles from '@/components/article/RelatedArticles.astro';
+import ArticleComments from '@/components/comments/ArticleComments.astro';
+import { site } from '@/config/site';
+import type { ArticleDetail, PostSummary } from '@/lib/content/types';
+import PublicLayout from './PublicLayout.astro';
+
+interface Props {
+  article: ArticleDetail;
+  newer: PostSummary | null;
+  older: PostSummary | null;
+  related: PostSummary[];
+  theme?: 'light' | 'dark';
+}
+
+const { article, newer, older, related, theme = 'light' } = Astro.props;
+const description = (article.summary || site.description).slice(0, 180);
+---
+
+<PublicLayout
+  description={description}
+  image={article.coverImage}
+  modifiedTime={article.updatedAt}
+  publishedTime={article.publishedAt}
+  title={article.title}
+  type="article"
+>
+  <ArticleProgress />
+  <div class="article-page">
+    <div class="article-head-wrap">
+      <ArticleHeader post={article} />
+    </div>
+    <div class="article-grid">
+      <article class="article-shell">
+        <ArticleTOC toc={article.toc} variant="mobile" />
+        <div class="article-body" data-article-content>
+          <ArticleRenderer client:load lang="zh-CN" theme={theme} value={article.content} />
+        </div>
+      </article>
+      <ArticleTOC toc={article.toc} variant="aside" />
+    </div>
+
+    <div class="article-after">
+      <ArticleNavigation newer={newer} older={older} />
+      <RelatedArticles posts={related} />
+      <ArticleComments post={article} />
+    </div>
+  </div>
+</PublicLayout>

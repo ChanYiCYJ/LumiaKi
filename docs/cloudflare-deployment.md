@@ -1,0 +1,231 @@
+# Cloudflare 部署与运维
+
+本项目是 **单个 Cloudflare Worker**（Astro 7 SSR + `@astrojs/cloudflare` 14.4.11），绑定：
+
+| 绑定 | 资源 | 用途 |
+| --- | --- | --- |
+| `DB` | D1 `lumia-blog-db` | 用户/会话、文章/页面/修订、会话消息、Agent runs/tool calls、Provider 配置（无密钥）、审批、审计、媒体元数据、生成草稿 |
+| `KV` | KV namespace（示例名 `LUMIA_RATE_LIMIT`） | 限流固定窗口；Astro adapter 的 session 支持也使用该 KV 绑定，但业务认证使用 D1 自定义 session |
+| `MEDIA` | R2 `lumia-blog-media` | 上传的图片/PDF 二进制 |
+
+未配置任何 Queue producer/consumer；没有自定义 Worker entrypoint。`wrangler.jsonc` 的 `main` 是 `@astrojs/cloudflare/entrypoints/server`。
+
+仓库维护两份 Wrangler 配置：
+
+- `wrangler.jsonc`：通用模板，供 README 的 **Deploy to Cloudflare** 一键部署按钮与他人自托管使用。D1/KV 使用占位 ID，Cloudflare 会在一键部署流程中自动创建并替换；不包含自定义域。
+- `wrangler.production.jsonc`：维护者现有生产部署（独立 D1/KV/R2 资源与 `lumiaki.yogofor.top` 自定义域），通过 `npm run deploy:prod` 使用。
+
+## 0. 一键部署（推荐新用户）
+
+点击 [README](../README.md#一键部署到-cloudflare) 中的 **Deploy to Cloudflare** 按钮。Cloudflare 会把仓库克隆到你的 GitHub 账号，并在你的 Cloudflare 账号中自动创建 D1/KV/R2、构建并部署 Worker。随后在 Worker 的 Variables/Secrets 中设置 `ADMIN_BOOTSTRAP_TOKEN`、`SITE_URL` 与所需的模型 Provider 密钥。R2 需要先在 Cloudflare 账号中开通。
+
+构建配置应使用 Build command `npm run build`、Deploy command `npm run deploy`；`npm run deploy` 会执行 `wrangler d1 migrations apply DB --remote` 后运行 `wrangler deploy`。如果按钮没有自动填入这些命令，请手动填写。使用按钮时不需要执行下面的手动资源创建与替换 ID 步骤。
+
+## 1. 前置条件
+
+- Node.js ≥ 22.23.4（`package.json#engines`）；
+- Cloudflare 账号与 `wrangler login`（或 `CLOUDFLARE_API_TOKEN`）；
+- 依赖已安装：`npm ci`（lockfile 包含直接依赖 `linkedom`）。
+
+当前 Wrangler 为 4.x；配置兼容日期为 `2026-08-04`，启用 `nodejs_compat`。不要在没有验证的情况下自行升 major；以仓库 `package.json`/lockfile 为准。
+
+## 2. 创建资源
+
+在仓库根目录执行：
+
+```bash
+npx wrangler d1 create lumia-blog-db
+npx wrangler kv namespace create LUMIA_RATE_LIMIT
+npx wrangler r2 bucket create lumia-blog-media
+```
+
+手动自托管时，记录创建输出：
+
+- D1 → `database_id`，替换 `wrangler.jsonc` 中的 `00000000-0000-0000-0000-000000000000`；
+- KV → `id`（32 位），替换 `wrangler.jsonc` 中的 `00000000000000000000000000000000`。
+
+R2 绑定使用 `bucket_name`，不需要额外 ID。若账号已有同名资源，改用 `wrangler d1 list` / `wrangler kv namespace list` / `wrangler r2 bucket list` 获取实际值。
+
+> 仓库维护者的现有生产部署在 `wrangler.production.jsonc` 中：使用独立的 D1/KV/R2 资源，通过 `routes[].custom_domain` 把 `lumiaki.yogofor.top` 绑定到 `lumia-blog`，并设置 `ENVIRONMENT=production`、`SITE_URL=https://lumiaki.yogofor.top`。若要在其他环境部署，必须换用独立的 D1/KV/R2 与站点域名，避免共享数据；`ENVIRONMENT=production` 同时确保 RSS/sitemap 不指向 localhost，且不会启用仅开发期可用的不安全 Provider 配置。
+
+建议用 Wrangler 配置非敏感变量，用 Dashboard 或 `wrangler secret put` 配置密钥：
+
+```jsonc
+"vars": {
+  "ENVIRONMENT": "production",
+  "SITE_NAME": "Lumia Blog",
+  "SITE_URL": "https://blog.example.com"
+}
+```
+
+## 3. 数据库迁移
+
+迁移文件位于 `migrations/`，当前：
+
+- `0001_initial_schema.sql`：全部业务表与索引
+- `0002_default_site_settings.sql`：默认站点设置
+- `0003_approval_used_at.sql`：审批消费字段
+- `0004_message_attachments.sql`：会话消息附件字段
+
+本地（Wrangler 的 `.wrangler/state`）：
+
+```bash
+npm run db:migrate:local
+```
+
+维护者生产（读取 `wrangler.production.jsonc`）：
+
+```bash
+npm run db:migrate:remote
+```
+
+自托管模板的远程迁移：
+
+```bash
+node scripts/run-local.mjs wrangler d1 migrations apply DB --remote
+```
+
+迁移通过 `wrangler d1 migrations apply DB --remote` 执行（使用绑定名 `DB`，以兼容一键部署时自动替换的数据库名/ID）；应先在 staging/预览环境运行并备份生产 D1 导出。迁移按文件名顺序应用，不要修改已应用的迁移；新增 schema 变化写新编号文件。脚本经 `scripts/run-local.mjs` 仅在本地设置 TEMP/TMP。
+
+可选演示内容（不会自动加载，应用启动也不依赖它）：
+
+```bash
+npm run seed:generate   # 重新生成 seed/demo.sql
+npm run db:seed:local   # 本地 D1 导入
+```
+
+生产导入 seed 需要显式 `wrangler d1 execute ... --remote --file=./seed/demo.sql`；通常不推荐把测试/演示数据导入生产。
+
+## 4. Secrets 与 Provider
+
+至少配置：
+
+```bash
+npx wrangler secret put ADMIN_BOOTSTRAP_TOKEN   # 足够长的随机值；只用于首位管理员初始化，成功后可移除/轮换
+```
+
+按需配置模型 Provider 的密钥（变量名必须与 Provider 的 `secretName` 一致）：
+
+```bash
+npx wrangler secret put OPENAI_API_KEY
+npx wrangler secret put DEEPSEEK_API_KEY
+npx wrangler secret put MOONSHOT_API_KEY
+npx wrangler secret put DASHSCOPE_API_KEY
+npx wrangler secret put ZHIPU_API_KEY
+```
+
+自定义 OpenAI-compatible Provider 可使用任意合法 Secret 名（如 `CUSTOM_OPENAI_API_KEY`）。密钥不会出现在 `/api/ai/models`、`/api/ai/providers` 或 D1；`model_providers` 只保存 `secret_name`。`hasApiKey` 仅表示 Worker env 是否存在非空值。
+
+### 可选：Gitalk 评论区
+
+不配置时文章页不会出现评论区。推荐在后台 **Settings → Gitalk** 配置并启停（保存在 D1 `site_settings.gitalk`，环境变量作为兜底）。配置步骤、GitHub OAuth App/回调 URL 要求、专用 OAuth App 的安全注意与排障见 [Gitalk 评论区接入](gitalk-comments.md)。若偏好部署级配置，生产至少需要：
+
+```bash
+npx wrangler secret put GITALK_CLIENT_ID
+npx wrangler secret put GITALK_CLIENT_SECRET
+```
+
+并在 Worker vars 中设置 `GITALK_REPO`、`GITALK_OWNER`（以及可选 `GITALK_ADMIN`/`GITALK_LABELS`/`GITALK_LANGUAGE`/`GITALK_PROXY`）。同源 OAuth 交换路由 `/api/comments/gitalk/token` 会使用 Worker 中的 Client ID/Secret；Gitalk 组件本身也会在浏览器持有 OAuth App 凭据，这是该组件的设计，务必使用专用 OAuth App。未配置 Gitalk 时该路由返回 503。
+
+其他可选环境变量：
+
+| 变量 | 说明 |
+| --- | --- |
+| `ADMIN_EMAIL` | 本地/示例文档中记录的默认管理员邮箱提示；bootstrap API 的邮箱由请求体决定 |
+| `SITE_NAME`, `SITE_URL`, `ENVIRONMENT` | 站点元数据/环境（vars） |
+| `ALLOW_INSECURE_PROVIDER_URLS` | **仅本地开发**；设为 `true` 才允许 `http://127.0.0.1` 等内网 Provider。生产不要设置 |
+
+本地 `.dev.vars` 可复制 `.env.example`：它只用于 `astro dev`/Wrangler 本地环境，不要提交。
+
+## 5. 构建与部署
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run deploy          # 对 dist/server/wrangler.json 执行远程迁移 + wrangler deploy
+```
+
+维护者生产部署（通用构建 + `wrangler.production.jsonc` 的迁移与部署）：
+
+```bash
+npm run deploy:prod
+```
+
+>`npm run deploy` 不再自动构建；本地手动部署前需先执行 `npm run build`（或 `npm run check`）。Cloudflare Workers Builds 会先运行 Build command 再运行 Deploy command。`npm run deploy:prod` 则包含构建步骤，一步完成。
+
+构建产物在 `dist/`（ignored）。Astro 构建时会根据 `wranglerConfigPath` 生成 `dist/server/wrangler.json`：默认使用通用的 `wrangler.jsonc`；`npm run deploy:prod` 会设置 `LUMIA_WRANGLER_CONFIG=wrangler.production.jsonc` 再构建，因此 `dist/server/wrangler.json` 包含维护者的独立资源与 `routes`。部署脚本（`scripts/deploy.mjs`）随后使用这个生成配置执行 D1 迁移与 `wrangler deploy`。维护者的 `wrangler.production.jsonc` 通过 `routes` 的 `custom_domain: true` 在部署时绑定 `lumiaki.yogofor.top`（域名区必须与 Worker 在同一账号）。如需更换环境/域名：
+
+- 修改 `routes` 与 `SITE_URL`，或在 Cloudflare Dashboard 的 Workers Routes/Custom Domains 绑定新域名；
+- 确保 `SITE_URL` 是用户实际访问的 HTTPS 源，避免 RSS/sitemap 混用；
+- `compatibility_date`/`nodejs_compat` 保持与当前代码验证一致。
+
+部署后冒烟：
+
+1. `GET /`、`GET /api/blog/posts`、`GET /login` 正常。
+2. 用 `ADMIN_BOOTSTRAP_TOKEN` 调 `POST /api/auth/bootstrap` 创建首位管理员，再 `POST /api/auth/login`。
+3. 配置 Provider Secret + 启用模型；`GET /api/ai/models` 显示可用；做一次安全的只读聊天（不要先做写入）。
+4. 初始化完成后轮换/移除 `ADMIN_BOOTSTRAP_TOKEN`（bootstrap API 会因用户已存在返回 409，但移除可缩小攻击面）。
+5. 若需要生产管理员，使用 admin 账号并保存 CSRF token；当前没有用户 CRUD UI。
+
+## 6. 本地开发/E2E
+
+```bash
+npm run dev                     # http://localhost:4321，Workerd via Cloudflare Vite
+node scripts/test-upstream.mjs  # 仅测试替身，OpenAI-compatible at 127.0.0.1:4010/v1
+node scripts/e2e-local.mjs      # 真实 Worker API + D1 + pi Agent 的本地 E2E
+```
+
+`.dev.vars` 示例：
+
+```dotenv
+ADMIN_BOOTSTRAP_TOKEN=replace-with-a-long-random-token
+ALLOW_INSECURE_PROVIDER_URLS=true
+CUSTOM_OPENAI_API_KEY=local-test-key
+```
+
+说明：
+
+- `scripts/e2e-local.mjs` 从 `.dev.vars` 读取 bootstrap token，需先启动 dev server 与测试上游；测试上游是 `scripts/test-upstream.mjs` 的确定性测试替身，输出带“本地测试上游”字样，**不是真实模型**。
+- E2E 首次会 bootstrap 管理员（`e2e-admin@lumia.test` / `LumiaLocal!2026`，仅本地）并注册 Provider `local-test` → `http://127.0.0.1:4010/v1`，模型 `lumia-test-model`。重复运行会因 bootstrap 409 自动改登录。
+- 本地状态位于 `.wrangler/`（ignored）。要重置：停止 dev，删除 `.wrangler/`，重新 `npm run db:migrate:local`（可选 `npm run db:seed:local`）。
+- `.tmp/`、`dist/`、`.astro/`、`.npm-*`、`.references/` 均被 ignore。
+
+Windows 受限环境：如果 Workerd 报临时目录 `CreateDirectory` 拒绝访问，请通过 npm scripts 运行（`scripts/run-local.mjs` 把 TEMP/TMP 指向 `.tmp/`），不要为了绕过而修改 Worker 生产代码。`linkedom/worker` 的 DOMParser 适配是 Worker 运行所必需的，不要删除。
+
+## 7. 运维与排障
+
+| 现象 | 排查 |
+| --- | --- |
+| 启动后 `/api/auth/bootstrap` 返回 401“未配置 ADMIN_BOOTSTRAP_TOKEN” | 本地 dev server 未在设置 `.dev.vars` 后重启，或生产未 `secret put`。重启 dev / 重新部署 |
+| bootstrap 409 | 已有用户，直接 login |
+| 文章页没有评论区 | 检查四项必填 `GITALK_*`、`.dev.vars` 修改后重启 dev、生产重新部署；详见 [Gitalk 接入文档](gitalk-comments.md) |
+| `/api/ai/models` 模型不可用 | 检查 Secret 名称与 Provider `secretName` 一致、Provider/模型 enabled、有 streaming 能力；本地测试需 `ALLOW_INSECURE_PROVIDER_URLS=true` 且 4010 上游已启动 |
+| 创建文章报 `Invalid LiteXML: DOMParser is not defined` | 使用了不包含 `document-adapter.ts` linkedom 适配的旧构建；确认 `linkedom` 已安装并重新 `npm run build` |
+| AI 请求 401/429/5xx | 看 `X-Request-Id` 与服务端日志；检查上限（chat 30/min、login 20/5min）、上游密钥/配额；`retryable` 字段 |
+| SSE 中途断开 | 查看 `/api/ai/abort` 或 run 状态；服务端在 15s 无事件时发 keep-alive；Worker 不能无限运行，很长的运行可能受平台请求时间限制 |
+| D1 `no such column: rowid` 或迁移缺失 | 确认应用了 0001–0004；不要手工改已应用迁移；在本地重建 `.wrangler` 验证 |
+| 审批后仍无法执行 | 审批必须未过期、未使用、同用户、同 conversation、同工具名、同参数哈希；批准后需在聊天中继续并带同一个 `approvalId` |
+| R2 上传失败 | 检查 MIME（PNG/JPEG/WebP/GIF/AVIF/PDF，无 SVG）、≤10MB、R2 binding `MEDIA`、multipart 字段名 `file` |
+
+Cloudflare 观测：`observability.enabled=true`。错误日志包含 requestId；需要长期分析时可接 Logpush/Workers Logs，但不要把 Prompt/密钥写入日志。D1 备份可用 `wrangler d1 export`（按 Cloudflare 当前命令帮助执行）。
+
+## 8. 安全部署检查清单
+
+- [ ] 替换 D1/KV 零占位 ID；确认 R2 bucket 名称；
+- [ ] 生产 `SITE_URL` 为 HTTPS 正式域名；`ENVIRONMENT=production`；
+- [ ] 不设置 `ALLOW_INSECURE_PROVIDER_URLS`；
+- [ ] `ADMIN_BOOTSTRAP_TOKEN` 随机且仅临时使用，初始化后轮换/删除；
+- [ ] 所有模型密钥为 Worker Secrets，不在仓库/构建/前端出现；
+- [ ] 远端应用 0001–0004 迁移；
+- [ ] `/admin`、`/preview`、`/api/posts`、`/api/ai/*` 未登录返回 401/重定向，公开站只读已发布内容；
+- [ ] 验证 `PUT /api/posts/:id` 不改已发布内容、发布需 admin；
+- [ ] 首次管理员创建后检查 `audit_logs`、`agent_runs`、`approvals` 入库。
+
+## 9. 未接入/后续
+
+- **Cloudflare Queues 未接入**：当前长任务（Agent 循环、生成器）同步在请求生命周期内执行。若加入队列，需要自定义 Worker entrypoint/queue handler，并将生成/索引/清理任务改为 enqueue + consumer；API 层不直接依赖队列，当前代码没有可启用的 producer/consumer 配置。
+- 未提供多环境 `wrangler env` 配置（staging/prod 分离），部署前请为不同环境使用独立 D1/KV/R2 与 Secrets。
+- 未配置自定义域/访问策略（Cloudflare Access）；管理后台目前依赖应用自身登录。若暴露在公网，建议额外加 Access 或 IP 限制作为纵深防御。
+- 没有自动备份/恢复脚本；依赖 Cloudflare D1/R2 的备份能力并制定恢复演练。

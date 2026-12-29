@@ -1,0 +1,44 @@
+---
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import AdminPageHeader from '@/components/admin/AdminPageHeader.astro';
+import TaxonomyManager from '@/components/admin/TaxonomyManager';
+import { AdminIcon } from '@/components/admin/AdminIcon';
+import { getEnv } from '@/server/env';
+import { TaxonomyRepository } from '@/server/db/taxonomy-repository';
+import { TaxonomyService } from '@/server/services/taxonomy-service';
+
+const auth = Astro.locals.auth!;
+const env = getEnv();
+const service = new TaxonomyService(new TaxonomyRepository(env.DB));
+const tags = await service.listTags();
+const canEdit = auth.user.role !== 'viewer';
+const canDelete = auth.user.role === 'admin';
+const autoOpen = Astro.url.searchParams.get('new') === '1';
+const items = tags.map((tag) => ({
+  id: tag.id,
+  name: tag.name,
+  slug: tag.slug,
+  description: null,
+  postCount: tag.postCount,
+}));
+---
+
+<AdminLayout description="管理 Lumia Blog 的文章标签" title="Tags">
+  <AdminPageHeader description="为文章添加轻量主题标记。删除标签不会删除文章，只会移除关联。" eyebrow="Workspace" title="Tags">
+    {canEdit && (
+      <a class="admin-btn admin-btn--primary" href="/admin/tags?new=1">
+        <AdminIcon name="plus" size={15} />
+        New tag
+      </a>
+    )}
+  </AdminPageHeader>
+  <TaxonomyManager
+    autoOpen={autoOpen}
+    canDelete={canDelete}
+    canEdit={canEdit}
+    client:load
+    csrfToken={auth.csrfToken}
+    initialItems={items}
+    kind="tags"
+  />
+</AdminLayout>

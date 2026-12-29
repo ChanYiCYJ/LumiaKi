@@ -1,0 +1,48 @@
+---
+import ArticleItem from './ArticleItem.astro';
+import EmptyState from './EmptyState.astro';
+import StaggerContainer from '@/components/motion/StaggerContainer.astro';
+import type { PostSummary } from '@/lib/content/types';
+
+interface Props {
+  posts: PostSummary[];
+  variant?: 'default' | 'compact';
+  showSummary?: boolean;
+  headingLevel?: 'h2' | 'h3';
+  emptyTitle?: string;
+  emptyDescription?: string;
+}
+
+const {
+  posts,
+  variant = 'default',
+  showSummary = true,
+  headingLevel = 'h2',
+  emptyTitle = '这里还没有文章',
+  emptyDescription = '等第一篇文章发布后，它会出现在这里。',
+} = Astro.props;
+const listClass = ['article-list', variant === 'compact' ? 'article-list--compact' : ''].filter(Boolean).join(' ');
+---
+
+{
+  posts.length > 0 ? (
+    <StaggerContainer
+      as="div"
+      class={listClass}
+      group="article-list"
+      stagger={55}
+    >
+      {posts.map((post, index) => (
+        <ArticleItem
+          headingLevel={headingLevel}
+          index={index}
+          post={post}
+          showSummary={showSummary}
+          variant={variant}
+        />
+      ))}
+    </StaggerContainer>
+  ) : (
+    <EmptyState description={emptyDescription} title={emptyTitle} />
+  )
+}

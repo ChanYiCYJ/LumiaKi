@@ -1,0 +1,591 @@
+/* ==========================================================================
+   Lumia motion layer
+   --------------------------------------------------------------------------
+   Loaded after global.css / admin.css. Values mirror src/config/motion.ts via
+   --motion-* custom properties injected by MotionHead.astro.
+
+   The design stays unchanged: this file only adds timing, transforms and
+   elevation/feedback states. All page-level motion is orchestrated by
+   src/scripts/site-motion.ts.
+   ========================================================================== */
+
+/* ── Page transitions ───────────────────────────────────────────────────── */
+
+/* Reserve the scrollbar gutter so long and short pages never jump horizontally. */
+html.motion-js {
+  scrollbar-gutter: stable;
+}
+
+/* ClientRouter handles history + scroll restoration. The visible transition is
+   a short body fade-out in the router loader, followed by content motion. */
+html.motion-js body {
+  transition: opacity var(--motion-duration-page-exit) var(--motion-ease-leave);
+}
+html.motion-js body.is-leaving {
+  opacity: 0;
+}
+
+/* Keep Astro's View Transition snapshot invisible: the choreography is custom
+   so that old content can leave before the new document arrives. */
+::view-transition-old(*),
+::view-transition-new(*),
+::view-transition-group(*) {
+  animation: none !important;
+}
+
+/* Only applied to new documents after a ClientRouter navigation. Initial loads
+   skip this opacity wrapper so above-the-fold content paints immediately. */
+.motion-page[data-motion-enter] {
+  animation: lumia-page-enter var(--motion-duration-page-enter) var(--motion-ease-standard) both;
+}
+
+@keyframes lumia-page-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ── Intro (immediate) and reveal (IntersectionObserver) ─────────────────── */
+
+[data-motion-intro] {
+  animation: lumia-intro-rise var(--motion-duration-intro) var(--motion-ease-standard) both;
+  animation-delay: calc(
+    var(--motion-delay, 0ms) + var(--motion-order, 0) * var(--motion-stagger, 60ms)
+  );
+}
+
+@keyframes lumia-intro-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, var(--motion-rise, var(--motion-distance-intro)), 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+html.motion-js [data-motion-reveal]:not([data-motion-revealed]) {
+  opacity: 0;
+  transform: translate3d(0, var(--motion-rise, var(--motion-distance-intro)), 0);
+  will-change: opacity, transform;
+}
+
+html.motion-js [data-motion-reveal]:not([data-motion-revealed]) > * {
+  pointer-events: none;
+}
+
+.motion-card {
+  --motion-rise: var(--motion-distance-card);
+}
+
+/* Hero title layers. The word and dot enter separately after the eyebrow. */
+.motion-title-text {
+  display: inline-block;
+  animation: lumia-title-rise var(--motion-duration-hero) var(--motion-ease-standard) both;
+  animation-delay: var(--motion-delay, 60ms);
+}
+
+@keyframes lumia-title-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* ── Header: scroll-aware blur, logo feedback, active route indicator ────── */
+
+.site-header {
+  transition:
+    background-color var(--motion-duration-micro) var(--motion-ease-soft),
+    border-color var(--motion-duration-micro) var(--motion-ease-soft),
+    box-shadow var(--motion-duration-micro) var(--motion-ease-soft),
+    -webkit-backdrop-filter 0.32s ease,
+    backdrop-filter 0.32s ease;
+}
+
+.site-header[data-scrolled] {
+  background: color-mix(in oklab, var(--rc-bg) 82%, transparent);
+  border-bottom-color: color-mix(in oklab, var(--rc-border) 70%, transparent);
+  box-shadow: 0 12px 34px -26px color-mix(in oklab, var(--rc-text) 34%, transparent);
+  -webkit-backdrop-filter: saturate(1.35) blur(20px);
+  backdrop-filter: saturate(1.35) blur(20px);
+}
+
+.header-inner {
+  animation: lumia-intro-rise var(--motion-duration-intro) var(--motion-ease-standard) both;
+  animation-delay: 40ms;
+}
+
+.site-brand .brand-mark {
+  transition: transform 0.32s var(--motion-ease-standard);
+}
+
+.site-brand:active .brand-mark {
+  transform: scale(0.9) rotate(-6deg);
+}
+
+.site-brand {
+  transition: color var(--motion-duration-micro) var(--motion-ease-soft);
+}
+
+.site-nav {
+  position: relative;
+}
+
+.site-nav-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  width: 0;
+  height: 32px;
+  border-radius: var(--radius-md);
+  background: var(--rc-fill-tertiary);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(var(--indicator-x, 0px), 0, 0);
+  transition:
+    opacity var(--motion-duration-micro) ease,
+    transform 0.3s var(--motion-ease-standard),
+    width 0.3s var(--motion-ease-standard);
+  will-change: transform, width;
+}
+
+.site-nav[data-indicator-ready] .site-nav-indicator {
+  opacity: 1;
+}
+
+.site-nav[data-indicator-ready] .site-nav-link[aria-current='page'] {
+  background: transparent;
+}
+
+.site-nav-list {
+  position: relative;
+  z-index: 1;
+}
+
+/* ── Mobile menu: enter and leave instead of toggling `display` ──────────── */
+
+.mobile-nav {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, -10px, 0);
+  transition:
+    opacity var(--motion-duration-micro) var(--motion-ease-leave),
+    transform 0.28s var(--motion-ease-standard),
+    visibility 0s linear 0.28s;
+}
+
+.mobile-nav.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 0.24s var(--motion-ease-standard) 40ms,
+    transform 0.32s var(--motion-ease-standard),
+    visibility 0s linear 0s;
+}
+
+.mobile-nav.is-open .site-nav-list > li {
+  animation: lumia-mobile-item-in 0.36s var(--motion-ease-standard) both;
+}
+.mobile-nav.is-open .site-nav-list > li:nth-child(1) { animation-delay: 70ms; }
+.mobile-nav.is-open .site-nav-list > li:nth-child(2) { animation-delay: 110ms; }
+.mobile-nav.is-open .site-nav-list > li:nth-child(3) { animation-delay: 150ms; }
+.mobile-nav.is-open .site-nav-list > li:nth-child(4) { animation-delay: 190ms; }
+.mobile-nav.is-open .site-nav-list > li:nth-child(5) { animation-delay: 230ms; }
+.mobile-nav.is-open .site-nav-list > li:nth-child(6) { animation-delay: 270ms; }
+
+@keyframes lumia-mobile-item-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+}
+
+/* ── Shared hover / press feedback ──────────────────────────────────────── */
+
+@media (hover: hover) and (pointer: fine) {
+  .article-item,
+  .featured-article {
+    transition:
+      transform 0.32s var(--motion-ease-standard),
+      box-shadow 0.32s var(--motion-ease-standard);
+  }
+
+  .article-item:hover,
+  .featured-article:hover {
+    transform: translate3d(0, -3px, 0);
+    box-shadow: 0 18px 40px -34px color-mix(in oklab, var(--rc-text) 34%, transparent);
+  }
+
+  .article-item-cover img,
+  .featured-cover img {
+    transition: transform 0.62s var(--motion-ease-standard);
+  }
+
+  .article-item:hover .article-item-cover img,
+  .featured-article:hover .featured-cover img {
+    transform: scale(1.035);
+  }
+
+  .article-title a,
+  .article-item-title a,
+  .featured-title a,
+  .section-link,
+  .archive-title,
+  .taxonomy-title a {
+    transition:
+      color var(--motion-duration-micro) var(--motion-ease-soft),
+      text-decoration-color var(--motion-duration-micro) var(--motion-ease-soft);
+  }
+
+  .article-item-title a:hover,
+  .article-title a:hover {
+    color: var(--rc-text-secondary);
+  }
+
+  .article-cover img {
+    transition: transform 0.62s var(--motion-ease-standard);
+  }
+
+  .article-header:hover .article-cover img {
+    transform: scale(1.02);
+  }
+
+  .article-body .rich-content img {
+    transition: transform 0.48s var(--motion-ease-standard);
+    transform-origin: center;
+  }
+
+  .article-body .rich-content img:hover {
+    transform: scale(1.012);
+  }
+
+  .article-body .rich-content pre {
+    transition:
+      box-shadow 0.3s var(--motion-ease-soft),
+      border-color 0.3s var(--motion-ease-soft);
+  }
+
+  .article-body .rich-content pre:hover {
+    box-shadow: 0 16px 34px -28px rgb(0 0 0 / 0.48);
+  }
+}
+
+/* Remaining buttons/links still receive a subtle press state. WAAPI press
+   feedback in site-motion.ts uses the individual `scale` property, so it never
+   replaces an element's existing transform (for example the lightbox arrows). */
+:where(
+    button:not([disabled]):not(.search-scrim):not(.lightbox-scrim):not(.lightbox-nav),
+    .admin-button,
+    .filter-submit,
+    .search-page-submit,
+    .pagination-page,
+    .pagination-step,
+    .site-brand
+  ):active {
+  scale: 0.97;
+}
+
+/* ── Inputs ──────────────────────────────────────────────────────────────── */
+
+.filter-control,
+.search-page-field input {
+  transition:
+    border-color var(--motion-duration-micro) var(--motion-ease-soft),
+    box-shadow var(--motion-duration-micro) var(--motion-ease-soft),
+    background-color var(--motion-duration-micro) var(--motion-ease-soft),
+    outline-color var(--motion-duration-micro) var(--motion-ease-soft);
+}
+
+.filter-control:focus-visible,
+.search-page-field input:focus-visible {
+  border-color: color-mix(in oklab, var(--rc-text) 30%, var(--rc-border));
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--rc-accent) 10%, transparent);
+}
+
+/* ── Reading experience ──────────────────────────────────────────────────── */
+
+.reading-progress-bar {
+  /* rAF updates the value; a short transition makes the paint smooth without
+     chasing the scroll position. */
+  transition: transform 0.14s linear;
+}
+
+.toc-link {
+  transition:
+    color 0.22s var(--motion-ease-soft),
+    border-color 0.22s var(--motion-ease-soft);
+}
+
+.back-to-top {
+  transition:
+    opacity 0.22s var(--motion-ease-soft),
+    transform 0.22s var(--motion-ease-standard),
+    visibility 0.22s ease,
+    background-color var(--motion-duration-micro) var(--motion-ease-soft),
+    color var(--motion-duration-micro) var(--motion-ease-soft);
+}
+
+/* ── Search panel / modal choreography ───────────────────────────────────── */
+
+.search-layer {
+  animation: lumia-fade-in 0.22s var(--motion-ease-standard) both;
+}
+
+.search-scrim {
+  animation: lumia-scrim-in 0.32s var(--motion-ease-soft) both;
+}
+
+.search-dialog {
+  animation: lumia-dialog-in 0.34s var(--motion-ease-standard) both;
+}
+
+.search-layer.is-closing {
+  pointer-events: none;
+  animation: lumia-fade-out 0.18s var(--motion-ease-leave) both;
+}
+
+.search-layer.is-closing .search-scrim {
+  animation: lumia-scrim-out 0.18s var(--motion-ease-leave) both;
+}
+
+.search-layer.is-closing .search-dialog {
+  animation: lumia-dialog-out 0.18s var(--motion-ease-leave) both;
+}
+
+@keyframes lumia-fade-in {
+  from { opacity: 0; }
+}
+@keyframes lumia-fade-out {
+  to { opacity: 0; }
+}
+@keyframes lumia-scrim-in {
+  from {
+    opacity: 0;
+    -webkit-backdrop-filter: blur(0px);
+    backdrop-filter: blur(0px);
+  }
+  to {
+    opacity: 1;
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+}
+@keyframes lumia-scrim-out {
+  to {
+    opacity: 0;
+    -webkit-backdrop-filter: blur(0px);
+    backdrop-filter: blur(0px);
+  }
+}
+@keyframes lumia-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes lumia-dialog-out {
+  to {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.992);
+  }
+}
+
+/* Loading skeleton used by the search dialog. Only one shimmer at a time. */
+.search-skeleton {
+  display: grid;
+  gap: 14px;
+  padding: 8px 2px;
+}
+
+.search-skeleton-row {
+  display: grid;
+  gap: 8px;
+  padding: 10px 4px;
+}
+
+.search-skeleton-bar {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--rc-fill-secondary) 0%,
+    color-mix(in oklab, var(--rc-fill-secondary) 45%, var(--rc-bg-elevated)) 50%,
+    var(--rc-fill-secondary) 100%
+  );
+  background-size: 200% 100%;
+  animation: lumia-skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+.search-skeleton-bar:nth-child(1) { width: 42%; }
+.search-skeleton-bar:nth-child(2) { width: 88%; }
+.search-skeleton-bar:nth-child(3) { width: 62%; }
+
+@keyframes lumia-skeleton-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+/* Image lightbox: same restraint as the search modal. */
+.lightbox-layer {
+  animation: lumia-fade-in 0.24s var(--motion-ease-standard) both;
+}
+
+.lightbox-scrim {
+  animation: lumia-lightbox-scrim-in 0.34s var(--motion-ease-soft) both;
+}
+
+.lightbox-figure {
+  animation: lumia-dialog-in 0.36s var(--motion-ease-standard) both;
+}
+
+@keyframes lumia-lightbox-scrim-in {
+  from {
+    opacity: 0;
+    -webkit-backdrop-filter: blur(0px);
+    backdrop-filter: blur(0px);
+  }
+  to {
+    opacity: 1;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+}
+
+/* ── Delayed tooltip utility ─────────────────────────────────────────────── */
+
+[data-tooltip] {
+  position: relative;
+}
+
+[data-tooltip]::after {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  z-index: 90;
+  padding: 6px 9px;
+  border: 1px solid var(--rc-border, rgb(0 0 0 / 0.1));
+  border-radius: 8px;
+  background: var(--rc-bg-elevated, #fff);
+  color: var(--rc-text-secondary, #52525b);
+  box-shadow: 0 12px 28px -16px rgb(0 0 0 / 0.28);
+  content: attr(data-tooltip);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, -3px, 0);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    visibility 0s linear 0.16s;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-tooltip]:hover::after {
+    opacity: 1;
+    visibility: visible;
+    transform: translate3d(0, 0, 0);
+    transition-delay: 0.36s, 0.36s, 0s;
+  }
+}
+
+[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(0, 0, 0);
+  transition-delay: 0.36s, 0.36s, 0s;
+}
+
+/* ── Responsive and reduced-motion fallbacks ────────────────────────────── */
+
+@media (max-width: 760px) {
+  .site-header[data-scrolled] {
+    -webkit-backdrop-filter: saturate(1.25) blur(16px);
+    backdrop-filter: saturate(1.25) blur(16px);
+  }
+}
+
+@media (hover: none) {
+  [data-tooltip]::after {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.motion-js body,
+  html.motion-js body.is-leaving {
+    transition: none !important;
+    opacity: 1;
+  }
+
+  .motion-page[data-motion-enter],
+  .header-inner,
+  [data-motion-intro],
+  .motion-title-text,
+  .mobile-nav.is-open .site-nav-list > li,
+  .search-layer,
+  .search-scrim,
+  .search-dialog,
+  .search-layer.is-closing,
+  .search-layer.is-closing .search-scrim,
+  .search-layer.is-closing .search-dialog,
+  .lightbox-layer,
+  .lightbox-scrim,
+  .lightbox-figure,
+  .search-skeleton-bar {
+    animation: none !important;
+  }
+
+  html.motion-js [data-motion-reveal]:not([data-motion-revealed]) {
+    opacity: 1 !important;
+    transform: none !important;
+    will-change: auto;
+  }
+
+  html.motion-js [data-motion-reveal] > * {
+    pointer-events: auto;
+  }
+
+  .mobile-nav,
+  .mobile-nav.is-open {
+    transition: none !important;
+  }
+
+  .search-layer.is-closing .search-dialog,
+  .search-dialog {
+    opacity: 1;
+    transform: none;
+  }
+
+  .toc-link,
+  .site-header,
+  .article-item,
+  .featured-article,
+  .article-item-cover img,
+  .featured-cover img,
+  .article-cover img,
+  .article-body .rich-content img {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,28 @@
+---
+interface TagLink {
+  id: string;
+  name: string;
+  slug: string;
+  postCount: number;
+}
+
+interface Props {
+  tags: TagLink[];
+}
+
+const { tags } = Astro.props;
+---
+
+<ul class="tag-list">
+  {
+    tags.map((tag) => (
+      <li>
+        <a class="tag-link" href={`/articles?tag=${tag.slug}`}>
+          <span class="tag-hash">#</span>
+          {tag.name}
+          <span class="tag-count">{tag.postCount}</span>
+        </a>
+      </li>
+    ))
+  }
+</ul>

@@ -1,0 +1,198 @@
+/* ==========================================================================
+   Gitalk comments — article-page addition.
+   Scoped to .comments-island / .article-comments so the base design system is
+   untouched. Gitalk ships its own stylesheet; these rules only bridge fonts
+   and neutral-theme tokens for light/dark reading modes.
+   ========================================================================== */
+
+.article-comments {
+  max-width: var(--prose-max);
+  margin-top: 52px;
+  padding-top: 26px;
+  border-top: 1px solid var(--rc-border-subtle);
+}
+
+.article-comments-head {
+  margin-bottom: 18px;
+}
+
+.comments-island {
+  min-height: 120px;
+  color: var(--rc-text-secondary);
+  font-family: var(--rc-font-family-sans);
+}
+
+.comments-island .gt-container {
+  color: var(--rc-text-secondary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.comments-island .gt-container .gt-meta {
+  border-color: var(--rc-border-subtle);
+  color: var(--rc-text-tertiary);
+}
+
+.comments-island .gt-container .gt-counts,
+.comments-island .gt-container .gt-link,
+.comments-island .gt-container .gt-link-counts {
+  color: var(--rc-text-tertiary);
+}
+
+.comments-island .gt-container .gt-link {
+  text-decoration-color: transparent;
+  transition: color var(--motion-duration-micro, 0.22s) ease;
+}
+
+.comments-island .gt-container .gt-link:hover {
+  color: var(--rc-text);
+}
+
+.comments-island .gt-container .gt-header-textarea,
+.comments-island .gt-container .gt-header-preview,
+.comments-island .gt-container .gt-comment-content {
+  border-color: var(--rc-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--rc-bg-secondary);
+  color: var(--rc-text-secondary);
+}
+
+.comments-island .gt-container .gt-header-textarea {
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.comments-island .gt-container .gt-header-textarea:focus {
+  border-color: color-mix(in oklab, var(--rc-text) 30%, var(--rc-border));
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--rc-accent) 10%, transparent);
+  outline: none;
+}
+
+.comments-island .gt-container .gt-btn {
+  border-color: var(--rc-text);
+  border-radius: var(--radius-md);
+  background-color: var(--rc-text);
+  color: var(--rc-bg);
+  font-family: inherit;
+  font-size: 12px;
+  transition:
+    opacity var(--motion-duration-micro, 0.22s) ease,
+    background-color var(--motion-duration-micro, 0.22s) ease;
+}
+
+.comments-island .gt-container .gt-btn:hover {
+  background-color: var(--rc-text-secondary);
+  border-color: var(--rc-text-secondary);
+}
+
+.comments-island .gt-container .gt-btn-preview {
+  border-color: var(--rc-border);
+  background-color: var(--rc-bg-elevated);
+  color: var(--rc-text-secondary);
+}
+
+.comments-island .gt-container .gt-btn-preview:hover {
+  border-color: var(--rc-border);
+  background-color: var(--rc-bg-secondary);
+  color: var(--rc-text);
+}
+
+.comments-island .gt-container .gt-comment-admin .gt-comment-content {
+  border-color: color-mix(in oklab, var(--rc-accent) 28%, var(--rc-border-subtle));
+  background: color-mix(in oklab, var(--rc-accent) 4%, var(--rc-bg-secondary));
+}
+
+.comments-island .gt-container .gt-comment-body,
+.comments-island .gt-container .gt-comment-body p {
+  color: var(--rc-text-secondary);
+}
+
+.comments-island .gt-container .gt-comment-body a {
+  color: var(--rc-text);
+}
+
+.comments-island .gt-container .gt-avatar img {
+  border-radius: 50%;
+}
+
+.comments-island .gt-container .markdown-body {
+  background: transparent;
+}
+
+/* Loading skeleton for the lazily loaded widget. */
+.comments-loading {
+  display: grid;
+  gap: 12px;
+  padding: 6px 0 18px;
+}
+
+.comments-skeleton-bar {
+  display: block;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--rc-fill-secondary) 0%,
+    color-mix(in oklab, var(--rc-fill-secondary) 45%, var(--rc-bg-elevated)) 50%,
+    var(--rc-fill-secondary) 100%
+  );
+  background-size: 200% 100%;
+  animation: comments-skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+.comments-skeleton-bar:nth-child(2) {
+  width: 86%;
+}
+
+.comments-skeleton-bar:nth-child(3) {
+  width: 54%;
+}
+
+@keyframes comments-skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.comments-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 18px 0;
+  color: var(--rc-text-tertiary);
+  font-size: 13px;
+}
+
+.comments-error p {
+  margin: 0;
+}
+
+.comments-retry {
+  padding: 5px 10px;
+  border: 1px solid var(--rc-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--rc-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-duration-micro, 0.22s) ease,
+    color var(--motion-duration-micro, 0.22s) ease;
+}
+
+.comments-retry:hover {
+  border-color: var(--rc-text-tertiary);
+  color: var(--rc-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .comments-skeleton-bar {
+    animation: none;
+  }
+}

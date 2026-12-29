@@ -1,0 +1,17 @@
+node_modules/
+.npm-cache/
+.npm-logs/
+.tmp/
+dist/
+.astro/
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.env.example
+.references/
+.dsh-acl-recovery/
+.tools/
+coverage/
+*.log
+.DS_Store

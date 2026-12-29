@@ -1,0 +1,18 @@
+---
+import { Icon, type IconName } from '@/components/ui/Icon';
+
+interface Props {
+  title: string;
+  description?: string;
+  icon?: IconName;
+}
+
+const { title, description, icon = 'file-text' } = Astro.props;
+---
+
+<div class="empty-state" data-motion-group="empty-state" data-motion-reveal>
+  <span class="empty-state-icon"><Icon name={icon} size={20} /></span>
+  <p class="empty-state-title">{title}</p>
+  {description && <p class="empty-state-description">{description}</p>}
+  <slot />
+</div>
