@@ -1,6 +1,6 @@
 {
   "name": "lumia-blog",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Lumia Blog — AI-Native Personal Blogging Platform",

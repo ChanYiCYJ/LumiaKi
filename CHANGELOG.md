@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-29
+
 ### Added
 
 - 首次公开发布 Lumia Blog：基于 Astro 7 SSR、React 19、TypeScript 与 Cloudflare Worker 的 AI-Native 个人博客平台，D1/KV/R2 均通过单 Worker 访问。
