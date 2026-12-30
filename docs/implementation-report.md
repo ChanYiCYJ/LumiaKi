@@ -245,7 +245,7 @@ Windows 受限环境请通过 npm scripts 运行 Workerd 命令，让 `scripts/r
 
 ## 10. 交互动效细节与性能优化（2026-12-30）
 
-- 首页卡片 Hover：`.article-item` / `.featured-article` 本体不再 `translate3d` 或过渡 `box-shadow`；改为 `isolation: isolate` 的 `::before` 静态阴影层，只动画伪元素的 opacity 与 -2px transform。桌面左右各外扩 14px / 18px（760px 以下收窄为 10px / 12px），上下分别留 4px / 8px；`:focus-within` 同样显示，避免只照顾鼠标。实测卡片与标题矩形在 Hover 前后完全一致、无水平溢出。
+- 首页卡片 Hover：`.article-item` 本体不再 `translate3d` 或过渡 `box-shadow`；改为 `isolation: isolate` 的 `::before` 静态阴影层，只动画伪元素的 opacity 与 -2px transform。桌面左右各外扩 14px（760px 以下收窄为 10px），上下留 4px；`:focus-within` 同样显示。精选卡片后续改为精选标题下划线（见第 12 节），不再显示整卡阴影层。
 - 滚动揭示：由 `IntersectionObserver` 翻转状态 + CSS opacity 过渡（0.52s）实现；移除文字块的 translate、`will-change` 和 Motion `animate`。滚动时不再为文字创建合成层，JS 只计算视口与错峰延迟。文章正文 hydration 后仍只给折叠线以下直接子块加 reveal 标记，保留显式可见内容与 hydration 安全。
 - 手机文章目录：保留服务端 `<details>` 语义；`interpolate-size: allow-keywords` + `::details-content` 的 `block-size` / `opacity` / `content-visibility`（`allow-discrete`）实现纯 CSS 展开收起；加号用两段 CSS 线旋转成减号。没有新增点击监听，旧浏览器回退为原生即时开关，减少动态效果时禁用过渡。
 - 依赖与清理：移除 `motion/mini` 导入和未再使用的 `motion` 依赖（package.json / package-lock 仅删除该依赖及其纯属它的传递依赖）；移除 `distance.card` token 与未使用的 `rise` 参数、`--motion-rise` 写入和 `.motion-card` 位移规则。

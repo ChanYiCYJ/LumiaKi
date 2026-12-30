@@ -45,7 +45,7 @@
 | 区域 | 实现 |
 | --- | --- |
 | 跨页导航 | ClientRouter 原生 View Transition：旧页快照常驻底层，新页快照按 `forward` / `back` 从 +10px / -10px 淡入，时长 320ms；未配置的其他 View Transition 动画全部关闭；主题圆形扩散与页面切换互斥。不支持原生 API 时 `fallback="swap"` 直接替换。 |
-| 首页 | Header、Logo、Hero eyebrow/标题词/句点/bio/meta 分层进入；Featured/Latest/Browse 区块与标题/卡片/分类标签组滚动淡入；卡片 Hover 的阴影和 -2px 上浮由独立伪元素完成，卡片与标题文字保持原位；封面缩放、标题颜色过渡 |
+| 首页 | Header、Logo、Hero eyebrow/标题词/句点/bio/meta 分层进入；Featured/Latest/Browse 区块与标题/卡片/分类标签组滚动淡入；精选卡片本身不再显示整卡阴影或位移，仅精选标题使用与文章列表标题共用的 1px 下划线（`--rc-border`、5px offset、次级文字色），封面保留轻缩放；文章列表行的阴影和 -2px 上浮仍由独立伪元素完成，文字保持原位 |
 | 文章详情 | 标题、meta、日期、标签、封面分层进入（cover 仅淡入不位移）；正文直接子块在 hydration 后对折叠线以下做逐块淡入；图片 Hover 轻缩放；代码块 Hover 阴影；目录平滑滚动与 `aria-current` 平滑高亮；手机目录用服务端 `<details>` 的原生展开状态与 CSS `::details-content` 高度插值平滑展开/收起（加号旋转为减号）；阅读进度条使用 rAF + 140ms 线性插值；上一篇/下一篇与 Related 标题/文章 cards 错峰 |
 | 列表/分类/标签/归档/搜索/关于 | PageIntro 分层 intro；搜索表单 intro；Block 与文章 cards 滚动 reveal；空状态、搜索结果项 reveal；Articles 时间轴年份/月份索引平滑跳转与 `aria-current` 高亮（触底高亮最后月份）；列表数据/排序/链接不变 |
 | 导航栏 | sticky header 在滚动超过 12px 时加 `data-scrolled`，背景透明度、阴影与 backdrop blur 平滑变化；导航区 JS 指示器在 Hover/Focus/当前路由之间滑动（无当前项时隐藏）；Logo 按压缩放 + 品牌标记微旋转反馈 |
@@ -67,7 +67,7 @@
 - 主题切换仍由 `html.theme-transitioning` 限定圆形 clip 动画；与带 `data-astro-transition` 的路由切换分开，互不覆盖。
 - `setupNavIndicator` 首次定位关闭 transition，避免从左侧滑入；之后使用 transform/width 过渡。
 - 滚动 reveal 只写入 `data-motion-revealed` 和可选的 `--motion-reveal-delay`，动画完全由 CSS 完成；不再写入 inline `opacity/transform`，也不再有动画完成后的样式清理。
-- 卡片 Hover 不给 `.article-item` / `.featured-article` 本体加 transform 或 box-shadow；阴影位于带 `isolation: isolate` 的 `::before` 上，只过渡伪元素的 opacity/transform。
+- 文章列表行 Hover 不给 `.article-item` 本体加 transform 或 box-shadow；阴影位于带 `isolation: isolate` 的 `::before` 上，只过渡伪元素的 opacity/transform。精选卡片移除了整卡阴影，仅保留精选标题下划线与封面轻缩放，确保大卡片不出现对不齐的浮层。
 - 手机目录不额外安装点击监听：浏览器直接切换 `<details open>`，CSS 负责高度、透明度和内容可见性过渡；减少动态效果时关闭过渡。
 - 文章内容的折叠线以下区块才加 reveal 标记；`.rich-content` 上保留 `data-motion-prepared` 防止重复，页面卸载时全部观测停止。
 - 快速连续点击时由 ClientRouter 中止过期准备并跳过上一个 View Transition，最终以最后一次导航为准；自定义脚本不持有导航状态，因此不需要清理退出 class 或计时器。

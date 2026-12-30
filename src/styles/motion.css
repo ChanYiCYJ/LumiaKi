@@ -319,8 +319,7 @@ html[data-theme-mode='system'] .theme-toggle .theme-icon-system {
 /* ── Shared hover / press feedback ──────────────────────────────────────── */
 
 @media (hover: hover) and (pointer: fine) {
-  .article-item,
-  .featured-article {
+  .article-item {
     position: relative;
     isolation: isolate;
   }
@@ -328,8 +327,7 @@ html[data-theme-mode='system'] .theme-toggle .theme-icon-system {
   /* The highlight owns its own layer. Only this pseudo-element moves and
      fades, so the text keeps its subpixel position and the shadow is painted
      once instead of being re-rendered on every hover frame. */
-  .article-item::before,
-  .featured-article::before {
+  .article-item::before {
     position: absolute;
     z-index: -1;
     border: 1px solid color-mix(in oklab, var(--rc-border) 72%, transparent);
@@ -351,15 +349,8 @@ html[data-theme-mode='system'] .theme-toggle .theme-icon-system {
     inset: 4px -14px;
   }
 
-  .featured-article::before {
-    inset: 8px -18px;
-    border-radius: 20px;
-  }
-
   .article-item:hover::before,
-  .article-item:focus-within::before,
-  .featured-article:hover::before,
-  .featured-article:focus-within::before {
+  .article-item:focus-within::before {
     opacity: 1;
     transform: translate3d(0, -2px, 0);
   }
@@ -421,10 +412,6 @@ html[data-theme-mode='system'] .theme-toggle .theme-icon-system {
 @media (max-width: 760px) and (hover: hover) and (pointer: fine) {
   .article-item::before {
     inset-inline: -10px;
-  }
-
-  .featured-article::before {
-    inset-inline: -12px;
   }
 }
 
@@ -934,9 +921,7 @@ html.motion-entering [data-page-transition] > .tags-page {
   .tag-graph-edge,
   .site-header,
   .article-item,
-  .featured-article,
   .article-item::before,
-  .featured-article::before,
   .article-item-cover img,
   .featured-cover img,
   .article-cover img,
@@ -955,8 +940,7 @@ html.motion-entering [data-page-transition] > .tags-page {
     transform: none !important;
   }
 
-  .article-item::before,
-  .featured-article::before {
+  .article-item::before {
     transform: none !important;
   }
 

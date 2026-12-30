@@ -1394,7 +1394,9 @@ html[data-theme='dark'] .profile-title-dot {
   text-wrap: pretty;
 }
 
-.article-item-title a:hover {
+.article-item-title a:hover,
+.featured-title a:hover {
+  color: var(--rc-text-secondary);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-decoration-color: var(--rc-border);
@@ -1507,10 +1509,6 @@ html[data-theme='dark'] .profile-title-dot {
   letter-spacing: -0.04em;
   color: var(--rc-text);
   text-wrap: balance;
-}
-
-.featured-title a:hover {
-  color: var(--rc-text-secondary);
 }
 
 .featured-summary {
