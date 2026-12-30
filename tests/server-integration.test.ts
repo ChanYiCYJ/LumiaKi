@@ -197,6 +197,44 @@ describe('ContentService + revision-backed posts', () => {
     expect(republished?.hasUnpublishedChanges).toBe(false);
     expect((await repo.getPublishedById(v1.id))?.title).toBe('未发布的标题');
   });
+
+  it('changes a post publication time without creating a content revision', async () => {
+    const db = new TestD1();
+    const repo = new PostRepository(asD1(db));
+    const service = new ContentService(repo);
+    const draft = await service.createPostDraft({
+      title: '时间测试',
+      document: document('时间测试正文'),
+      metadata: {},
+      actorId: '',
+    });
+    const preset = await service.updatePostPublishedAt(draft.id, '2026-08-05T05:39:42.000Z');
+    expect(preset?.publishedAt).toBe('2026-08-05T05:39:42.000Z');
+    expect(preset?.version).toBe(1);
+    expect((await service.listRevisions(draft.id)).map((revision) => revision.version)).toEqual([1]);
+
+    const published = await service.publishPostRow(draft.id);
+    expect(published?.publishedAt).toBe('2026-08-05T05:39:42.000Z');
+    const changed = await service.updatePostPublishedAt(draft.id, '2026-09-01T00:00:00.000Z');
+    expect(changed?.publishedAt).toBe('2026-09-01T00:00:00.000Z');
+    expect(changed?.version).toBe(1);
+
+    await expect(service.updatePostPublishedAt(draft.id, null)).rejects.toMatchObject({
+      code: 'POST_PUBLISHED_AT_REQUIRED',
+    });
+
+    const emptyDraft = await service.createPostDraft({
+      title: '清空时间测试',
+      document: document('清空时间测试正文'),
+      metadata: {},
+      actorId: '',
+    });
+    expect(
+      (await service.updatePostPublishedAt(emptyDraft.id, '2026-08-05T05:39:42.000Z'))
+        ?.publishedAt,
+    ).toBe('2026-08-05T05:39:42.000Z');
+    expect((await service.updatePostPublishedAt(emptyDraft.id, null))?.publishedAt).toBeNull();
+  });
 });
 
 describe('ProviderService + Model Gateway', () => {

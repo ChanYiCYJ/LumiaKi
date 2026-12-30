@@ -21,4 +21,13 @@ describe('Lumiaki Skill translation guidance', () => {
     expect(skill).toContain('Publishing either document still requires separate explicit confirmation');
     expect(skill).toContain('Only when the user explicitly asks');
   });
+
+  it('documents changing a publication time with permission and visibility warnings', () => {
+    expect(skill).toContain('publishedAt');
+    expect(skill).toContain('posts:publish');
+    expect(skill).toContain('published time');
+    expect(skill).toContain('future');
+    expect(skill).toContain('POST_PUBLISHED_AT_REQUIRED');
+    expect(skill).toContain('does not create a new content revision');
+  });
 });

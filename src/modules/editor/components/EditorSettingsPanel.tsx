@@ -32,6 +32,10 @@ interface EditorSettingsPanelProps {
   models?: EditorAvailableModel[];
   searchAvailability?: WebSearchAvailability;
   dirty?: boolean;
+  publishedAt?: string | null;
+  postStatus?: 'draft' | 'published';
+  canEditPublishedAt?: boolean;
+  onPublishedAtChange?: (publishedAt: string | null) => void;
 }
 
 interface TranslationJobView {
@@ -46,6 +50,16 @@ interface TranslationJobView {
 
 function modelKey(model: Pick<EditorAvailableModel, 'providerId' | 'modelId'>): string {
   return `${model.providerId}::${model.modelId}`;
+}
+
+function toDateTimeLocalValue(value: string | null | undefined): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 function isActiveJob(job: TranslationJobView | undefined): boolean {
@@ -66,6 +80,10 @@ export function EditorSettingsPanel({
   models = [],
   searchAvailability,
   dirty = false,
+  publishedAt = null,
+  postStatus = 'draft',
+  canEditPublishedAt = false,
+  onPublishedAtChange,
 }: EditorSettingsPanelProps) {
   const tags = splitArticleTags(metadata.tagsText);
   const coverUrl = metadata.coverImage.trim();
@@ -82,6 +100,12 @@ export function EditorSettingsPanel({
   const [translationJobs, setTranslationJobs] = useState<TranslationJobView[]>([]);
   const [allLocalePosts, setAllLocalePosts] = useState<LocalizedDocSummary[]>([]);
   const [attachBusyId, setAttachBusyId] = useState<string | null>(null);
+  const [publishedAtInput, setPublishedAtInput] = useState(() => toDateTimeLocalValue(publishedAt));
+  const [publishedAtBusy, setPublishedAtBusy] = useState(false);
+  const [publishedAtError, setPublishedAtError] = useState<string | null>(null);
+  const [publishedAtNotice, setPublishedAtNotice] = useState<string | null>(null);
+  const savedPublishedAtInput = toDateTimeLocalValue(publishedAt);
+  const publishedAtDirty = publishedAtInput !== savedPublishedAtInput;
   const availableModels = models.filter((model) => model.available);
   const selectedModel =
     availableModels.find((model) => modelKey(model) === selectedModelKey) ??
@@ -152,6 +176,50 @@ export function EditorSettingsPanel({
       cancelled = true;
     };
   }, [locale, panel, postId, translationGroupId]);
+
+  useEffect(() => {
+    setPublishedAtInput(toDateTimeLocalValue(publishedAt));
+  }, [publishedAt]);
+
+  async function savePublishedAt(): Promise<void> {
+    if (!postId || !csrfToken || !canEditPublishedAt || publishedAtBusy) return;
+    const raw = publishedAtInput.trim();
+    let nextPublishedAt: string | null = null;
+    if (raw) {
+      const parsed = new Date(raw);
+      if (Number.isNaN(parsed.getTime())) {
+        setPublishedAtError('请输入有效的发布时间。');
+        return;
+      }
+      nextPublishedAt = parsed.toISOString();
+    } else if (postStatus !== 'draft') {
+      setPublishedAtError('已发布文章必须保留发布时间。');
+      return;
+    }
+    setPublishedAtBusy(true);
+    setPublishedAtError(null);
+    setPublishedAtNotice(null);
+    try {
+      const result = await apiJson<{ post: { publishedAt?: string | null } }>(
+        `/api/posts/${encodeURIComponent(postId)}`,
+        {
+          method: 'PUT',
+          csrfToken,
+          body: JSON.stringify({ publishedAt: nextPublishedAt }),
+        },
+      );
+      const saved = result.post.publishedAt ?? null;
+      setPublishedAtInput(toDateTimeLocalValue(saved));
+      setPublishedAtNotice('发布时间已更新，不会生成新的内容版本。');
+      onPublishedAtChange?.(saved);
+    } catch (caught) {
+      setPublishedAtError(
+        caught instanceof ApiClientError ? caught.message : '保存发布时间失败，请稍后重试。',
+      );
+    } finally {
+      setPublishedAtBusy(false);
+    }
+  }
 
   async function waitForPostTranslationJob(jobId: string): Promise<TranslationJobView> {
     if (!postId) throw new Error('缺少文章标识，无法查询翻译任务。');
@@ -545,6 +613,77 @@ export function EditorSettingsPanel({
           value={metadata.excerpt}
         />
       </section>
+
+      {canEditPublishedAt && (
+        <section className="editor-settings-section" hidden={panel !== 'article'}>
+          <div className="editor-settings-section-head">
+            <h3 className="editor-settings-section-title">发布时间</h3>
+            <span className="editor-settings-meta">
+              {postStatus === 'published'
+                ? '已发布'
+                : publishedAt
+                  ? '草稿 · 已预设'
+                  : '草稿 · 发布时记录'}
+            </span>
+          </div>
+          <div className="editor-settings-fields">
+            <label className="editor-settings-field">
+              <span className="editor-settings-label">公开时间（本机时区）</span>
+              <input
+                aria-label="文章发布时间"
+                className="admin-input"
+                disabled={publishedAtBusy}
+                onChange={(event) => {
+                  setPublishedAtInput(event.target.value);
+                  setPublishedAtError(null);
+                  setPublishedAtNotice(null);
+                }}
+                step={1}
+                type="datetime-local"
+                value={publishedAtInput}
+              />
+            </label>
+            <div className="editor-publish-time-actions">
+              <button
+                className="admin-btn admin-btn--sm"
+                disabled={
+                  publishedAtBusy ||
+                  !publishedAtDirty ||
+                  (postStatus === 'published' && !publishedAtInput.trim())
+                }
+                onClick={() => void savePublishedAt()}
+                title="只更新文章发布时间，不生成新的内容版本"
+                type="button"
+              >
+                {publishedAtBusy ? '保存中…' : '保存时间'}
+              </button>
+              <span className="editor-settings-meta">
+                {postStatus === 'published'
+                  ? '立即影响公开排序与可见性'
+                  : '草稿可留空；首次发布时使用当前时间'}
+              </span>
+            </div>
+          </div>
+          <p className="editor-locale-hint">
+            按本机时区显示。未来时间会延后已发布文章的公开；过去的较早时间会调整归档与列表位置。修改时间不会生成新的内容版本。
+          </p>
+          {postStatus === 'published' && !publishedAtInput.trim() && (
+            <p className="editor-locale-error" role="alert">
+              已发布文章必须保留发布时间。
+            </p>
+          )}
+          {publishedAtError && (
+            <p className="editor-locale-error" role="alert">
+              {publishedAtError}
+            </p>
+          )}
+          {publishedAtNotice && (
+            <p className="editor-locale-hint" role="status">
+              {publishedAtNotice}
+            </p>
+          )}
+        </section>
+      )}
 
       <section className="editor-settings-section" hidden={panel !== 'article'}>
         <div className="editor-settings-section-head">

@@ -857,6 +857,23 @@ export class PostRepository {
     return this.getCurrentById(postId);
   }
 
+  /**
+   * Changes only the post-level publication time. This does not create a new
+   * content revision; public ordering/visibility reads published_at directly,
+   * and publish() preserves a preset date through COALESCE.
+   */
+  async setPublishedAt(
+    postId: string,
+    publishedAt: string | null,
+  ): Promise<PostRecord | null> {
+    const now = isoNow();
+    await this.db
+      .prepare('UPDATE posts SET published_at = ?, updated_at = ? WHERE id = ?')
+      .bind(publishedAt, now, postId)
+      .run();
+    return this.getCurrentById(postId);
+  }
+
   async listRevisions(postId: string): Promise<PostRevisionRecord[]> {
     const { results } = await this.db
       .prepare('SELECT * FROM post_revisions WHERE post_id = ? ORDER BY version DESC')

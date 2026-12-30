@@ -1,6 +1,6 @@
 ---
 name: lumiaki
-description: Operate a Lumiaki site through its scoped Agent HTTP API. Use when the user asks to write, edit, publish, delete or inspect blog posts; import Markdown; create standardized structured article pages from templates; upload or manage media; manage categories and tags; manage pages and homepage modules using book lists, friend links and card lists; update site settings; enable/register plugins; or inspect/configure model providers.
+description: Operate a Lumiaki site through its scoped Agent HTTP API. Use when the user asks to write, edit, publish, delete or inspect blog posts; change a post's published time; import Markdown; create standardized structured article pages from templates; upload or manage media; manage categories and tags; manage pages and homepage modules using book lists, friend links and card lists; update site settings; enable/register plugins; or inspect/configure model providers.
 ---
 
 # Lumiaki Agent Skill
@@ -66,7 +66,7 @@ Only call endpoints covered by the token's scopes. If an endpoint returns `403`,
 
 ## 2. Safety Rules (must follow)
 
-1. **Confirm before irreversible or public actions.** Before calling publish, delete, batch delete/publish, site settings updates, plugin enable/disable/registration, or provider changes, summarize the target and effect and obtain explicit user confirmation. Publishing makes content public; deletion is irreversible.
+1. **Confirm before irreversible or public actions.** Before calling publish, delete, batch delete/publish, changing a post's published time, site settings updates, plugin enable/disable/registration, or provider changes, summarize the target and effect and obtain explicit user confirmation. Publishing makes content public; changing the time of an already published post affects public ordering/visibility immediately; deletion is irreversible.
 2. **Least privilege.** Request/use only the scopes needed for the task. A "full control" token is only for trusted agents.
 3. **Draft first.** Create and update posts/pages as drafts, inspect the result, then publish only after confirmation. Agent content writes never publish implicitly.
 4. **Never handle raw provider keys.** The Agent API cannot accept or return API keys. `secretName` is the name of a Worker secret (for example `OPENAI_API_KEY`), not the key value. If a key is missing, ask the user to configure it themselves in the admin model panel (admin UI encrypts it server-side) or in Cloudflare Worker secrets / `.dev.vars`; never ask for keys in chat.
@@ -85,7 +85,7 @@ Scopes are fine-grained. A token may contain any subset. Some endpoints addition
 | --- | --- | --- |
 | `content:read` | Read posts, revisions, pages, revisions, taxonomy, media, overview | — |
 | `posts:write` | Create/update post drafts, Markdown import | not `viewer` |
-| `posts:publish` | Publish post / batch publish | `admin` |
+| `posts:publish` | Publish post / batch publish / change a post's published time | `admin` |
 | `posts:delete` | Delete post / batch delete | `admin` |
 | `pages:write` | Create/update page drafts, change page slug | not `viewer` |
 | `pages:publish` | Publish page | `admin` |
@@ -206,7 +206,9 @@ Example `GET /api/agent/overview` response:
 
 ### Update draft
 
-`PUT /api/agent/posts/:id` — scope `posts:write` (not viewer). Body: any subset of `title`, `slug`, `markdown`, `litexml`, `lexicalState`, `metadata`; at least one field required. Passing a body replaces the current draft body; omitting body fields keeps existing content. `slug` triggers unique-slug allocation. Response `200`: `{ "post": { ...post, taxonomy }, "warnings": [...] }`.
+`PUT /api/agent/posts/:id` — scope `posts:write` (not viewer). Body: any subset of `title`, `slug`, `markdown`, `litexml`, `lexicalState`, `metadata`, `publishedAt`; at least one field required. Passing a body replaces the current draft body; omitting body fields keeps existing content. `slug` triggers unique-slug allocation. Response `200`: `{ "post": { ...post, taxonomy }, "warnings": [...] }`.
+
+`publishedAt` is optional and accepts an ISO-8601 datetime **with an explicit offset** (for example `2026-08-05T13:39:42+08:00` or `2026-08-05T05:39:42.000Z`), normalized to UTC, or `null` for a draft. Changing a post's published time additionally requires the token's `posts:publish` scope and an admin account. It updates only the post-level publication time and `updatedAt`; it does not create a new content revision, does not publish a draft and does not modify the body. Changing `publishedAt` on an already published post affects public ordering/visibility immediately (a future time hides it from public lists/details until then; an earlier time moves it in the archive). `400 POST_PUBLISHED_AT_REQUIRED` is returned if trying to clear the time of an already published post; do not try to use this field to unpublish. Always confirm the intended local time and timezone with the user, and preserve any existing draft content — date-only edits are safe.
 
 ### Publish
 
@@ -610,6 +612,15 @@ New integrations should prefer `/api/agent/*`.
 2. `PUT /api/agent/posts/:id` with the new `markdown`/`title`/`metadata` → draft updated, public site unchanged.
 3. After confirmation: `POST /api/agent/posts/:id/publish`.
 
+### Change a post's published time (admin/publisher only, explicit confirmation)
+
+1. Confirm the user explicitly wants to change the displayed/ordering time of a specific post. Ask for the date, time and timezone if not provided; convert the requested local time to an ISO-8601 instant with an explicit offset (or UTC `Z`). Do not guess AM/PM or the timezone.
+2. `GET /api/agent/posts/:id` to read the current `publishedAt`, status and title; report the current value and the intended new value before changing it.
+3. Check the token has `posts:write` and `posts:publish` and belongs to an admin account. If a scope or role is missing, stop and tell the user what is needed; do not fall back to direct edits or deletion.
+4. `PUT /api/agent/posts/:id` with only `{ "publishedAt": "<ISO-8601 datetime with offset>" }` (optionally alongside content fields only if those are also explicitly requested). Do not send a body/content field just to change the time.
+5. Read the returned `post.publishedAt` and `GET /api/agent/posts/:id` to verify the new time. Note whether it is in the future (a published post will be hidden from public output until that time) or earlier than before (archive/list ordering changes immediately). The call does not create a new content revision and does not publish a draft; if a draft should be scheduled, set the time and publish separately only after confirmation.
+6. For drafts, `{ "publishedAt": null }` clears a preset time; clearing is rejected on already published posts (`400 POST_PUBLISHED_AT_REQUIRED`). Never unpublish or delete a post to change its time.
+
 ### Create a translation (only on explicit request)
 
 1. Confirm the user explicitly asked for an English/Japanese version of a specific post/page.
@@ -648,6 +659,7 @@ Use `POST /api/agent/posts` per article (or legacy `POST /api/import/obsidian` i
 - `401 UNAUTHORIZED`: token missing, malformed, revoked, or expired. Ask the user to create a new token on `/admin/skill`.
 - `403 FORBIDDEN`: missing scope, non-admin token for admin endpoints, or viewer-account token for writes.
 - `400 VALIDATION_ERROR`: unknown fields, wrong content, or invalid slug/MIME/LiteXML; inspect `details`.
+- `400 POST_PUBLISHED_AT_REQUIRED`: an already published post must keep a publication time. Do not clear it or delete the post to work around this; ask the user how to proceed. For a `publishedAt` validation failure, require an ISO-8601 datetime with an offset (`Z` or `+08:00`), not a date-only or timezone-less value.
 - `413 PAYLOAD_TOO_LARGE`: split Markdown or resize/recompress media.
 - `429 RATE_LIMITED`: honor `Retry-After`.
 - `409 MULTILINGUAL_DISABLED`: multilingual is turned off in admin Settings → 多语言. Do not retry or create foreign-language copies; tell the user it can be enabled there. Existing translations are preserved and return when re-enabled.

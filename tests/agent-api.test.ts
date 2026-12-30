@@ -26,6 +26,7 @@ import {
   agentPostUpdateSchema,
   sanitizeAgentSettingsPatch,
 } from '@/server/validation/agent';
+import { postUpdateSchema } from '@/server/validation/content';
 import {
   defaultPageSchema,
   pageCreateSchema,
@@ -347,6 +348,20 @@ describe('Agent validation and settings hardening', () => {
     expect(agentPostBatchSchema.safeParse({ action: 'publish', ids: [] }).success).toBe(false);
     expect(agentPostBatchSchema.safeParse({ action: 'drop', ids: ['a'] }).success).toBe(false);
     expect(agentPostBatchSchema.safeParse({ action: 'publish', ids: ['a'] }).success).toBe(true);
+  });
+
+  it('accepts offset ISO publication times and normalizes them to UTC', () => {
+    const parsed = agentPostUpdateSchema.parse({
+      publishedAt: '2026-08-05T13:39:42+08:00',
+    });
+    expect(parsed.publishedAt).toBe('2026-08-05T05:39:42.000Z');
+    expect(
+      postUpdateSchema.parse({ publishedAt: '2026-08-05T13:39:42+08:00' }).publishedAt,
+    ).toBe('2026-08-05T05:39:42.000Z');
+    expect(agentPostUpdateSchema.safeParse({ publishedAt: null }).success).toBe(true);
+    expect(postUpdateSchema.safeParse({ publishedAt: null }).success).toBe(true);
+    expect(agentPostUpdateSchema.safeParse({ publishedAt: '2026-08-05' }).success).toBe(false);
+    expect(postUpdateSchema.safeParse({ publishedAt: '2026-08-05T13:39' }).success).toBe(false);
   });
 
   it('validates page input and provides a valid default richText page schema', () => {

@@ -13,6 +13,16 @@ export const postMetadataInputSchema = z
   })
   .strict();
 
+/**
+ * Publication time input. Accepts an ISO-8601 datetime with an explicit offset
+ * (or null to clear a draft's unset time) and normalizes it to UTC so all
+ * ordering/comparison queries use one canonical format.
+ */
+export const postPublishedAtInputSchema = z.union([
+  z.iso.datetime({ offset: true }).transform((value) => new Date(value).toISOString()),
+  z.null(),
+]);
+
 export const postCreateSchema = z
   .object({
     title: z.string().trim().min(1).max(200),
@@ -37,6 +47,7 @@ export const postUpdateSchema = z
     lexicalState: z.unknown().optional(),
     litexml: z.string().trim().min(1).max(200_000).optional(),
     metadata: postMetadataInputSchema.optional(),
+    publishedAt: postPublishedAtInputSchema.optional(),
   })
   .strict()
   .refine(
@@ -45,6 +56,7 @@ export const postUpdateSchema = z
       value.slug !== undefined ||
       value.metadata !== undefined ||
       value.lexicalState !== undefined ||
-      value.litexml !== undefined,
+      value.litexml !== undefined ||
+      value.publishedAt !== undefined,
     { message: '至少提供一个要更新的字段' },
   );

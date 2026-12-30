@@ -6,6 +6,7 @@ import type {
   PostSummary,
 } from '@/ai/types/tool';
 import type { Locale } from '@/i18n/config';
+import { AppError } from '@/server/http/errors';
 
 export function postToDocument(post: PostRecord): PostDocumentRecord {
   return {
@@ -113,6 +114,22 @@ export class ContentService implements ContentServicePort {
   async updatePostSlug(id: string, slug: string): Promise<PostDocumentRecord | null> {
     const post = await this.posts.updateSlug(id, slug);
     return post ? postToDocument(post) : null;
+  }
+
+  async updatePostPublishedAt(
+    id: string,
+    publishedAt: string | null,
+  ): Promise<PostRecord | null> {
+    const existing = await this.posts.getCurrentById(id);
+    if (!existing) return null;
+    if (existing.status === 'published' && publishedAt === null) {
+      throw new AppError(
+        400,
+        'POST_PUBLISHED_AT_REQUIRED',
+        '已发布文章必须保留发布时间；如需隐藏内容，请走下架/草稿流程。',
+      );
+    }
+    return this.posts.setPublishedAt(id, publishedAt);
   }
 
   async publishPost(id: string): Promise<PostDocumentRecord | null> {

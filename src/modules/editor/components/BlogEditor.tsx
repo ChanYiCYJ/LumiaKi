@@ -268,6 +268,7 @@ export default function BlogEditor({
   const metadataRef = useRef(metadata);
 
   const [postStatus, setPostStatus] = useState(post.status);
+  const [publishedAt, setPublishedAt] = useState<string | null>(post.publishedAt ?? null);
   const postLocale = post.locale ?? DEFAULT_LOCALE;
   const editorLanguage = LOCALE_META[postLocale].htmlLang;
   const [savedVersion, setSavedVersion] = useState(post.version);
@@ -453,6 +454,7 @@ export default function BlogEditor({
               if (editRevisionRef.current === saveRevision) setDirty(false);
               setSavedVersion(saved.version);
               setPostStatus(saved.status);
+              if (saved.publishedAt !== undefined) setPublishedAt(saved.publishedAt ?? null);
               setHasUnpublishedChanges(Boolean(saved.hasUnpublishedChanges));
               setSaveError(null);
             }
@@ -489,6 +491,7 @@ export default function BlogEditor({
       if (mountedRef.current) {
         setSavedVersion(published.version);
         setPostStatus(published.status);
+        setPublishedAt(published.publishedAt ?? null);
         setHasUnpublishedChanges(false);
       }
     } catch (error) {
@@ -967,8 +970,12 @@ export default function BlogEditor({
                     metadata={metadata}
                     models={models}
                     onChange={updateMetadata}
+                    onPublishedAtChange={setPublishedAt}
                     panel={railTab === 'translation' ? 'translation' : 'article'}
                     postId={post.id}
+                    postStatus={postStatus}
+                    publishedAt={publishedAt}
+                    canEditPublishedAt={canPublish}
                     searchAvailability={searchAvailability}
                     translationGroupId={post.translationGroupId}
                     translations={post.translations ?? []}

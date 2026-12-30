@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ForbiddenError } from '../http/errors';
-import { postMetadataInputSchema } from './content';
+import { postMetadataInputSchema, postPublishedAtInputSchema } from './content';
 import { siteSettingsUpdateSchema } from './settings';
 
 const markdownSchema = z.string().min(1).max(1_000_000);
@@ -26,6 +26,7 @@ export const agentPostUpdateSchema = z
     litexml: litexmlSchema.optional(),
     lexicalState: z.unknown().optional(),
     metadata: postMetadataInputSchema.optional(),
+    publishedAt: postPublishedAtInputSchema.optional(),
   })
   .strict()
   .refine((value) => Object.values(value).some((item) => item !== undefined), {

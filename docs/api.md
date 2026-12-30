@@ -94,7 +94,7 @@ bootstrap 成功后**不会自动登录**；需调用 login。后续账号由管
 | `GET /api/posts` | 任意登录；viewer 只见已发布 | `q?`, `status?`, `limit?`（1–200，默认 100） | `{ posts }`；摘要包含 `locale` 与 `translationGroupId`（旧行回退当前语言/自身 id），供文章编辑器「其他语言文章」列表区分当前译文组与独立文档 |
 | `POST /api/posts` | editor/admin | `{ title, slug?, locale?, lexicalState? | litexml?, metadata? }`，schema `strict` | 201 `{ post }`；`locale` 缺省 `zh-CN`；创建文章 + 首个 draft revision；两者至少一个可空文档即可，内容可后补；多语言关闭时非默认 `locale` 返回 `409 MULTILINGUAL_DISABLED` |
 | `GET /api/posts/:id` | 登录；viewer 不可见非发布文章 | — | `{ post }` 最新草稿修订（含当前/已发布 revision 标识与 taxonomy） |
-| `PUT /api/posts/:id` | editor/admin | `{ title?, lexicalState? | litexml?, metadata? }`（至少一项），`strict` | 200 `{ post }`；总是保存新的 **draft** 修订，`current_revision_id` 更新，不自动发布；已发布文章保留 `published_revision_id` |
+| `PUT /api/posts/:id` | editor/admin；修改 `publishedAt` 需 admin | `{ title?, slug?, lexicalState? \| litexml?, metadata?, publishedAt? }`（至少一项），`strict` | 200 `{ post }`；提供正文/标题/metadata 时保存新的 **draft** 修订，仅 slug/发布时间时不会创建内容修订，不自动发布；已发布文章保留 `published_revision_id`。`publishedAt` 接受带时区偏移的 ISO-8601 时间（归一化为 UTC）或草稿可传 `null`；已发布文章不能清空（`400 POST_PUBLISHED_AT_REQUIRED`）。该字段只修改文章级发布时间与 `updatedAt`；未来时间会延迟公开展示，审计 `post.update_publish_time` |
 | `POST /api/posts/:id/publish` | admin | 无 | 200 `{ post }`；把最新修订设为 `published_revision_id`，要求标题和 LiteXML 非空；公开站立即读新发布修订。限流 30/分钟 |
 | `POST /api/posts/:id/convert-to-page` | admin + CSRF | 无 | 201 `{ page, studioPath }`；把文章**当前已保存修订**复制为新的 Studio 页面草稿：标题/摘要/安全封面写入 `hero`，正文 LiteXML 写入 `richText` 模块（`width: standard`），页 slug 从文章 slug 派生并自动去重；不修改原文章、不发布新页面；审计 `post.convert_to_page`，限流 20/分钟。Studio 文章浮层内使用 `studioPath` 的无刷新加载回调。 |
 | `GET /api/posts/:id/revisions` | 登录；viewer 不可见非发布文章 | — | `{ revisions }`（版本列表/元数据，仓库读取；不返回全文的裁剪语义由 repository 决定） |
@@ -103,7 +103,7 @@ bootstrap 成功后**不会自动登录**；需调用 login。后续账号由管
 | `POST /api/posts/:id/translate` | editor/admin（viewer 403）+ CSRF | `{ locale, providerId?, modelId?, optimize?, useSearch?, instructions?, searchQuery?, retranslate? }`，`strict` | 以该文章所属翻译组的**原文**为源，入队后台翻译任务并立即返回 `202 { job, created, retranslated }`。目标语言缺失时 `created: true`；已有目标语言且 `retranslate` 非 true 时 409；显式 `retranslate: true` 时刷新已有译文草稿并 `created: false`。客户端轮询 GET 任务，`completed` 后打开 `job.targetPostId`。目标语言为原文语言时 400（永不覆盖原文）；任务不自动发布；审计 `post.ai_translate`；限流 6/分钟。 |
 | `POST /api/posts/:id/translation-attach` | editor/admin（viewer 403）+ CSRF | `{ targetId }`，`strict` | 将一个**独立（单成员翻译组）且目标语言未被当前组占用**的其他语言文章并入当前文章的翻译组，返回 `{ post, attached, sourceId, translationGroupId }`；仅更新 `translation_group_id`，不改正文、slug 或发布状态。自身/同语言 400；目标已属于其他多成员组或语言已占用 409；审计 `post.translation_attach`；限流 30/分钟。 |
 
-写入使用 `title` 1–200 字符、LiteXML ≤200,000 字符；`lexicalState` 与 `litexml` 同时出现时由服务端文档输入规范化。所有写操作记录 `audit_logs`。译文可人工复制（`POST .../translations`），也可按需调用 AI Core 翻译（`POST .../translate`）生成目标语言草稿；AI 翻译不发布、不覆盖原文，公开站只展示已发布且未过期的译文。原文发布时（主发布接口、后台批量发布、Agent 发布接口）会自动为缺失目标语言创建首次翻译任务，并为已有 AI 译文但源修订已变化的语言创建刷新任务；人工维护的译文不会被自动任务改写。任务通过 `waitUntil` 在后台执行；批量发布先为全部文章入队，再以最多 2 个并发统一调度，失败只记录在任务表中，不影响发布和公开站回退。
+写入使用 `title` 1–200 字符、LiteXML ≤200,000 字符；`lexicalState` 与 `litexml` 同时出现时由服务端文档输入规范化。所有写操作记录 `audit_logs`。`publishedAt` 用于修正或预设文章的公开发布时间：草稿可设置/清空，首次发布沿用预设值（未设置则记录当前时间），已发布文章可改到过去（调整归档与列表位置）或未来（延迟公开展示）；它不生成内容 revision，也不改变发布状态。译文可人工复制（`POST .../translations`），也可按需调用 AI Core 翻译（`POST .../translate`）生成目标语言草稿；AI 翻译不发布、不覆盖原文，公开站只展示已发布且未过期的译文。原文发布时（主发布接口、后台批量发布、Agent 发布接口）会自动为缺失目标语言创建首次翻译任务，并为已有 AI 译文但源修订已变化的语言创建刷新任务；人工维护的译文不会被自动任务改写。任务通过 `waitUntil` 在后台执行；批量发布先为全部文章入队，再以最多 2 个并发统一调度，失败只记录在任务表中，不影响发布和公开站回退。
 
 ## 5. 页面（Schema 驱动）
 
@@ -560,7 +560,7 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
 | `GET /api/agent/posts/:id` | `content:read` | 返回 `{ post: { ...post, taxonomy } }`；viewer 读未发布返回 404 |
 | `GET /api/agent/posts/:id/revisions?limit=20` | `content:read` | 返回 `{ revisions }`，新的在前，`limit` 1–50 |
 | `POST /api/agent/posts` | `posts:write`（非 viewer） | 创建草稿 + 首个 draft revision。请求体 `strict`：`title` 必填；可选 `slug`、`locale`（`zh-CN` 默认，`en`/`ja` 需多语言开启）、`markdown`/`litexml`/`lexicalState`（三选一）、`metadata`；无正文时创建空文档。多语言关闭时非默认 `locale` 返回 `409 MULTILINGUAL_DISABLED`。返回 201 `{ post, warnings }` |
-| `PUT /api/agent/posts/:id` | `posts:write`（非 viewer） | 更新草稿；字段至少一个：`title`、`slug`、`markdown`/`litexml`/`lexicalState`（三选一）、`metadata`。传入正文会替换当前草稿正文；slug 冲突自动追加 `-2`、`-3`。返回 `{ post, warnings }` |
+| `PUT /api/agent/posts/:id` | `posts:write`（非 viewer）；`publishedAt` 另需 `posts:publish` + admin | 更新草稿/文章时间；字段至少一个：`title`、`slug`、`markdown`/`litexml`/`lexicalState`（三选一）、`metadata`、`publishedAt`。传入正文会替换当前草稿正文；slug 冲突自动追加 `-2`、`-3`。`publishedAt` 为带偏移的 ISO-8601 时间（归一化 UTC）或草稿传 `null`；仅修改发布时间时不创建内容 revision，未来时间会延迟公开展示，已发布文章不能清空（`400 POST_PUBLISHED_AT_REQUIRED`），审计 `post.update_publish_time`。返回 `{ post, warnings }` |
 | `POST /api/agent/posts/:id/publish` | `posts:publish` + admin | 发布当前修订（标题与 LiteXML 正文不能为空）；返回 `{ post: { ...post, taxonomy } }` |
 | `DELETE /api/agent/posts/:id` | `posts:delete` + admin | 删除文章及全部修订；返回 `{ deleted: true, id }` |
 | `POST /api/agent/posts/batch` | 按 action 校验 `posts:publish` 或 `posts:delete` + admin | 请求体 `strict`：`{ action: "publish" \| "delete", ids: string[] }`（1–50 个，去重）。publish 返回 `{ action: "publish", requested, succeeded: string[], failed: Array<{ id, message }> }`；delete 返回 `{ action: "delete", requested, deleted }` |
