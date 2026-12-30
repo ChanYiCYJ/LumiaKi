@@ -476,13 +476,13 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
 
 ## 16. Skill 与 Agent API（Bearer 令牌）
 
-外部 Agent 通过带作用域的 Bearer 令牌调用 `/api/agent/*` 管理站点全部后台能力（文章、页面、媒体、分类/标签、站点设置、插件、Provider、概览）。旧的 Obsidian 导入接口 `/api/import/obsidian*` 继续保留兼容。
+外部 Agent 通过带作用域的 Bearer 令牌调用 `/api/agent/*` 管理站点全部后台能力（文章、页面、媒体、分类/标签、站点设置、插件、Provider、概览）；文章/页面支持显式创建同组译文，以及把已存在的独立其他语言文档关联进当前翻译组（`translation-attach`）。旧的 Obsidian 导入接口 `/api/import/obsidian*` 继续保留兼容。
 
 ### 16.1 Skill 文件与后台入口
 
 - 后台导航「站点 → Skill」指向 `/admin/skill`；旧 `/admin/import` 在具备权限时重定向到 `/admin/skill`（否则重定向 `/admin`）。管理员或拥有 `agent:configure` 附加权限的账号可访问；页面包含 Skill 复制/下载与三步导入引导（导入 Skill → 配置令牌 → 首次运行引导）、令牌创建（所属账号选择、预设/细粒度作用域/有效期）与已有令牌管理。admin 可查看/管理全部账号令牌，并可为其他账号签发；非 admin 子账号只能查看/签发/撤销/删除本账号令牌。
 - 规范 Skill 源文件为 `src/skills/lumiaki/SKILL.md`；公开下载端点 `GET /skills/lumiaki` 以 `text/markdown; charset=utf-8` 返回同一文件（`Content-Disposition: attachment; filename="SKILL.md"`，`X-Content-Type-Options: nosniff`）。旧 `GET /skills/lumia-blog` 作为兼容下载别名继续返回同一文件。生产环境响应头为 `Cache-Control: public, max-age=300`；本地开发服务器使用 `Cache-Control: no-store`，并在源码变更时自动整页刷新后台 Skill 页面。`npm run skill:link` 可将 `.claude/skills/lumiaki` 链接到规范目录实现本机 Skill 更新。
-- Skill 文档含 `0. First Run — Onboarding & Import`：首次加载时验证环境变量与 `/api/agent/me`，读取 `/api/agent/pages/schema` 的 `templates`/`guidelines`，并让用户选择导入 Markdown、从模板创建规范文章页或维护现有站点；标准文章页规则（section 顺序、布局、LiteXML 与 callout/steps/faq 用法）与模板创建流程也写入 Skill。
+- Skill 文档含 `0. First Run — Onboarding & Import`：首次加载时验证环境变量与 `/api/agent/me`，读取 `/api/agent/pages/schema` 的 `templates`/`guidelines`，并让用户选择导入 Markdown、从模板创建规范文章页或维护现有站点；标准文章页规则（section 顺序、布局、LiteXML 与 callout/steps/faq 用法）、模板创建流程、显式译文复制与独立译文关联（含目标校验、冲突错误码和不得旁路）也写入 Skill。
 - Skill 只描述公开 HTTP 契约，不包含任何密钥或站点私有配置。
 
 ### 16.2 鉴权与安全边界
@@ -565,6 +565,7 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
 | `DELETE /api/agent/posts/:id` | `posts:delete` + admin | 删除文章及全部修订；返回 `{ deleted: true, id }` |
 | `POST /api/agent/posts/batch` | 按 action 校验 `posts:publish` 或 `posts:delete` + admin | 请求体 `strict`：`{ action: "publish" \| "delete", ids: string[] }`（1–50 个，去重）。publish 返回 `{ action: "publish", requested, succeeded: string[], failed: Array<{ id, message }> }`；delete 返回 `{ action: "delete", requested, deleted }` |
 | `POST /api/agent/posts/:id/translations` | `posts:write`（非 viewer） | 显式译文入口：请求体 `{ locale }`，复制文章当前已保存修订为同组**草稿**（slug 冲突追加 `-2`、`-3`；已存在则返回 `created: false`），不发布、不覆盖原文、不调用 AI；多语言关闭返回 `409 MULTILINGUAL_DISABLED`。返回 201/200 `{ post, created }`；限流 30/分钟 |
+| `POST /api/agent/posts/:id/translation-attach` | `posts:write`（非 viewer） | 显式关联入口：请求体 `{ targetId }`，把已存在的独立其他语言文章并入当前文章的翻译组；目标必须是单成员翻译组、语言不同且当前组未占用该语言；只调整组归属，不改内容/slug/发布状态。返回 200 `{ post, attached, sourceId, translationGroupId }`（目标文章为 `post`，`attached: false` 表示已关联）。错误：`400 TRANSLATION_ATTACH_SELF/SAME_LOCALE`、`409 TRANSLATION_ATTACH_TARGET_LINKED/LOCALE_OCCUPIED/CONFLICT`、`409 MULTILINGUAL_DISABLED`；限流 30/分钟 |
 
 `metadata` 字段沿用管理后台文章元数据：`excerpt`、`coverImage`、`coverAlt`、`featured`、`readingMinutes`、`category`（分类名/slug 字符串）、`tags`（标签名/slug 字符串数组）。Markdown 转换会自动剥离与标题一致的正文首个 H1，并返回 `warnings`（如缺失附件）。
 
@@ -581,6 +582,7 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
 | `POST /api/agent/pages/:id/publish` | `pages:publish` + admin | 发布页面草稿；返回 `{ page }` |
 | `DELETE /api/agent/pages/:id` | `pages:delete` + admin | 删除页面及其修订；返回 `{ deleted: true, id }` |
 | `POST /api/agent/pages/:id/translations` | `pages:write`（非 viewer） | 显式译文入口：请求体 `{ locale }`，复制页面当前已保存 Schema 为同组**草稿**（已存在则返回 `created: false`），不发布、不覆盖原文；多语言关闭返回 `409 MULTILINGUAL_DISABLED`。返回 201/200 `{ page, created }`；限流 30/分钟 |
+| `POST /api/agent/pages/:id/translation-attach` | `pages:write`（非 viewer） | 显式关联入口：请求体 `{ targetId }`，把已存在的独立其他语言页面并入当前页面的翻译组；约束与文章关联一致，只调整组归属，不改 schema/slug/发布状态。返回 200 `{ page, attached, sourceId, translationGroupId }`；错误码同上；限流 30/分钟 |
 
 首页模块保存在保留 slug 为 `home-modules` 的页面中，可通过同一组页面 Agent API 读取/修改草稿并发布；支持的首页区块为 `richText`、`callout`、`steps`、`faq`、`chart`、`featureGrid`、`bookList`、`friendLinks`、`cardList`、`mediaGallery`、`mediaShowcase`（`hero` / `cta` 仅用于独立页面），`visible: false` 的区块在公开首页跳过。`GET /api/agent/pages/schema` 的 section 目录同样覆盖首页模块字段。
 

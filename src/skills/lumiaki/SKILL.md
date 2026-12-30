@@ -75,7 +75,7 @@ Only call endpoints covered by the token's scopes. If an endpoint returns `403`,
 7. **Do not invent IDs, slugs, URLs, or media URLs.** Read them from API responses.
 8. **Limit payloads.** JSON bodies are capped at 2 MB; multipart uploads at 11 MB (file itself max 10 MB). Prefer Markdown over raw Lexical JSON.
 9. **Do not bypass approvals in Lumiaki's internal AI runtime.** This API is for external agents acting with the user's token; it only exposes draft writes and explicit publish/delete endpoints, not internal approval consumption.
-10. **Single language unless explicitly asked.** Creating/updating a post or page must not automatically create translations or foreign-language copies. Write the language the user requested (default `zh-CN`). Only when the user explicitly asks for an English/Japanese version **and** `multilingualEnabled` is true may you call the explicit `POST .../translations` endpoints below (one draft at a time, still draft-first). If multilingual is disabled, do not attempt translations; tell the user it can be enabled in admin Settings → 多语言.
+10. **Single language unless explicitly asked.** Creating/updating a post or page must not automatically create translations or foreign-language copies. Write the language the user requested (default `zh-CN`). Only when the user explicitly asks for an English/Japanese version **and** `multilingualEnabled` is true may you call the explicit `POST .../translations` endpoints below (one draft at a time, still draft-first). If the user asks to treat an already existing/imported independent article or page in another language as a translation, use the explicit `translation-attach` endpoints only after confirming the exact source and target IDs; never attach documents as a side effect. If multilingual is disabled, do not attempt translations or attachments; tell the user it can be enabled in admin Settings → 多语言.
 
 ## 3. Scopes and Presets
 
@@ -202,6 +202,7 @@ Example `GET /api/agent/overview` response:
 ### Explicit language versions (only when the user asks)
 
 - `POST /api/agent/posts/:id/translations` — scope `posts:write` (not viewer), body `{ "locale": "en" | "ja" | "zh-CN" }`. Creates a same-group **draft** copy of the post's current saved revision (slug conflicts get `-2`, `-3`), or returns the existing translation with `created: false`. It never publishes, never overwrites the original, and never runs AI translation. Response `201`/`200`: `{ "post": { ...post, taxonomy }, "created": boolean }`. Returns `409 MULTILINGUAL_DISABLED` while multilingual is off. Do not call this unless the user explicitly requested that language version; the copy starts in the source language, so translate/edit it with `PUT /api/agent/posts/:id` + new `title`/`markdown` and publish separately with confirmation.
+- `POST /api/agent/posts/:id/translation-attach` — scope `posts:write` (not viewer), body `{ "targetId": "<existing independent post id>" }`. Attaches an already existing post in another language to `:id`'s translation group. The target must be the only member of its own translation group (independent), have a different locale from `:id`, and that locale must not already exist in the current group. It only changes the group relationship; content, slug, taxonomy and publish state of both posts are untouched. Response `200`: `{ "post": { ...target post, taxonomy }, "attached": boolean, "sourceId": "...", "translationGroupId": "..." }` (`attached: false` means it was already linked). `400 TRANSLATION_ATTACH_SELF` / `TRANSLATION_ATTACH_SAME_LOCALE`; `409 TRANSLATION_ATTACH_TARGET_LINKED` / `TRANSLATION_ATTACH_LOCALE_OCCUPIED` / `TRANSLATION_ATTACH_CONFLICT`. Do not try to detach a multi-member group manually; report the conflict to the user.
 
 ### Update draft
 
@@ -457,6 +458,7 @@ Prefer starting from a template or the `example` returned by `GET /api/agent/pag
 
 - `PUT /api/agent/pages/:id` — scope `pages:write` (not viewer). Body: any of `title`, `slug`, `schema` (at least one). Passing `schema` replaces the draft schema. Returns `{ "page": {...} }`.
 - `POST /api/agent/pages/:id/translations` — scope `pages:write` (not viewer), body `{ "locale": "en" | "ja" | "zh-CN" }`. Creates a same-group **draft** copy of the page's current saved schema (or returns the existing one with `created: false`); never publishes and never overwrites the original. Response `201`/`200`: `{ "page": {...}, "created": boolean }`. Use it only when the user explicitly asked for that language version; edit the copy with `PUT /api/agent/pages/:id` and publish separately with confirmation. Returns `409 MULTILINGUAL_DISABLED` while multilingual is off.
+- `POST /api/agent/pages/:id/translation-attach` — scope `pages:write` (not viewer), body `{ "targetId": "<existing independent page id>" }`. Attaches an already existing page in another language to `:id`'s translation group under the same constraints as the post endpoint (independent single-member target group, different locale, locale not already occupied). Only the group relationship changes; schema, slug and publish state are untouched. Response `200`: `{ "page": {...target page}, "attached": boolean, "sourceId": "...", "translationGroupId": "..." }`; errors use the same `TRANSLATION_ATTACH_*` codes. Disabled multilingual returns `409 MULTILINGUAL_DISABLED`.
 - `POST /api/agent/pages/:id/publish` — scope `pages:publish`, role `admin`. No body. Returns `{ "page": {...} }`. Confirm first.
 - `DELETE /api/agent/pages/:id` — scope `pages:delete`, role `admin`. Returns `{ "deleted": true, "id": "..." }`.
 - `GET /api/agent/pages/:id` / page detail includes `id`, `title`, `slug`, `status`, `schema`, revision fields.
@@ -613,9 +615,22 @@ New integrations should prefer `/api/agent/*`.
 1. Confirm the user explicitly asked for an English/Japanese version of a specific post/page.
 2. `GET /api/agent/overview` and check `multilingualEnabled`; if `false`, stop and tell the user to enable Settings → 多语言 first.
 3. Determine the source id: for a post/page already in another language, use the original row (`translationGroupId` / group owner) as source; check `GET /api/agent/posts/:id` or `GET /api/agent/pages/:id` for `translationGroupId` and `locale`.
-4. `POST /api/agent/posts/:id/translations` (or `/api/agent/pages/:id/translations`) with `{ "locale": "en" | "ja" }` → a draft copy; `created: false` means it already existed.
-5. Translate the draft with `PUT` (`title` + `markdown` for posts, `schema` for pages), verify the response, and report it as a draft. Publish only after explicit confirmation.
-6. Never create translations as a side effect of ordinary article/page creation, and never translate automatically.
+4. If the target language already exists as a separately created/imported **independent** article/page and the user wants that document to become the translation, do not create another copy: use the attach workflow below. Otherwise:
+5. `POST /api/agent/posts/:id/translations` (or `/api/agent/pages/:id/translations`) with `{ "locale": "en" | "ja" }` → a draft copy; `created: false` means it already existed.
+6. Translate the draft with `PUT` (`title` + `markdown` for posts, `schema` for pages), verify the response, and report it as a draft. Publish only after explicit confirmation.
+7. Never create translations as a side effect of ordinary article/page creation, and never translate automatically.
+
+### Attach an existing independent translation (only on explicit request)
+
+Use this only when the user says an existing article/page in another language should become the translation of a specific source document. This is a metadata-only grouping operation, not an AI translation and not a copy.
+
+1. `GET /api/agent/overview` and confirm `multilingualEnabled: true`; otherwise stop with the Settings → 多语言 guidance.
+2. Read the source with `GET /api/agent/posts/:id` (or `/api/agent/pages/:id`). List candidates with `GET /api/agent/posts?limit=100` / `GET /api/agent/pages?limit=100`; if the user did not provide an exact id, match exact title/slug/locale and ask the user to confirm when more than one candidate matches. Never guess.
+3. Check the candidate's `translationGroupId` (an independent document is its own group), its `locale` (must differ from the source locale), and that the source's group has no member with that locale (the group list is derived from `translationGroupId`). If the candidate already belongs to a multi-member group, stop and report that it must be handled in admin; the API intentionally refuses to steal a member from another group.
+4. Attach the candidate as the target:
+   `POST /api/agent/posts/:sourceId/translation-attach` with `{ "targetId": "<candidate id>" }` (or `POST /api/agent/pages/:sourceId/translation-attach`).
+5. Verify `attached: true` (or `false` if already linked) and the returned `translationGroupId`; `GET` the target and source to confirm both now share the group. Report that only the group relationship changed — content, slug, metadata and publish state are untouched.
+6. `400 TRANSLATION_ATTACH_SELF` / `TRANSLATION_ATTACH_SAME_LOCALE` and `409 TRANSLATION_ATTACH_TARGET_LINKED` / `TRANSLATION_ATTACH_LOCALE_OCCUPIED` / `TRANSLATION_ATTACH_CONFLICT` are expected guardrails: explain the specific conflict and ask the user how to proceed; do not bypass them with direct edits or by deleting translations. Publishing either document still requires separate explicit confirmation.
 
 ### Import multiple drafts
 
@@ -636,5 +651,6 @@ Use `POST /api/agent/posts` per article (or legacy `POST /api/import/obsidian` i
 - `413 PAYLOAD_TOO_LARGE`: split Markdown or resize/recompress media.
 - `429 RATE_LIMITED`: honor `Retry-After`.
 - `409 MULTILINGUAL_DISABLED`: multilingual is turned off in admin Settings → 多语言. Do not retry or create foreign-language copies; tell the user it can be enabled there. Existing translations are preserved and return when re-enabled.
+- `409 TRANSLATION_ATTACH_TARGET_LINKED` / `TRANSLATION_ATTACH_LOCALE_OCCUPIED` / `TRANSLATION_ATTACH_CONFLICT`: the target belongs to another multi-member group or the current group already has that locale. Do not detach or delete existing translations to force the operation; report the conflict and confirm the intended document with the user. `400 TRANSLATION_ATTACH_SAME_LOCALE` / `TRANSLATION_ATTACH_SELF`: the target must be a different-language, different document.
 - `404` on a non-published post/page with a viewer token is expected; use an editor/admin token for draft access.
 - Provider `hasApiKey: false`: no usable key is configured for `secretName`. Tell the user to configure it themselves in the admin model panel (`/admin?panel=providers`) or as a Worker secret; `credentialSource`/`storedCredentialStatus` can indicate `environment`, `database`, or a locked/stale saved key. Never ask them to paste the key into the Agent API or chat.

@@ -584,7 +584,8 @@
 - **翻译任务调度**：手动文章/页面 AI 翻译改为 `202 { job }` + 后台 runner + 客户端轮询（最长 5 分钟，瞬时请求失败会继续重试）；页面任务复用 `translation_jobs`（`entity_type='page'`），`GET /api/pages/:id/translate` 暴露任务列表。`migrations/0016_translation_job_entity_unique.sql` 扩展进行中任务唯一索引；文章批量发布统一入队后由最多 2 个并发 runner 调度，消除逐篇并发启动模型调用。`src/worker.ts` 的自定义 Worker 入口保留 Astro fetch，并通过每分钟 Cron Trigger 继续认领排队任务、回收超过 8 分钟的中断 `running` 任务，覆盖 `waitUntil` 的 30 秒后台时限。Studio 与文章编辑器均保留独立草稿、不自动发布与失败提示。
 - **Agent 预算与工具调度**：Auto 提升至 24 回合 / 64 次工具调用 / 180k tokens，Deep 提升至 40 / 120 / 400k；收尾阈值分别提前至 22 / 58 与 38 / 112，保留最终回答轮。只读工具改为并行执行、写入与高风险工具保持顺序审批；Studio 页面作用域的 Pilot 请求使用 Deep 预算。文章浏览器 Pilot 使用的 Haklex 执行器单次固定 20 回合且未暴露配置；应用层在检测到上一轮以已完成的工具组结束时，用原有消息历史自动续跑最多两段（总计最多 60 回合），避免长任务在第 20 回合静默停止，续跑仍受 Diff Review 约束。详见 `docs/ai-core.md` 与 `docs/haklex-integration.md`。
 - **思考区样式**：文章 Pilot 的思考块默认折叠（流式也先只显示状态与步骤数），展开后正文 `max-height: min(30vh, 220px)` 内部滚动，保持文档流，不覆盖输入区或后续消息；摘要增加统一展开箭头。新增预算与页面/文章任务隔离测试。
-- **验证**：`npm run typecheck` 0 errors / 0 warnings（14 hints）；`npm run lint` 0 warnings / 0 errors；`npm test` 39 个测试文件、293 项全部通过；`npm run build` 成功。测试站用临时管理员与独立英文文章/页面验证了文章编辑器、Studio 的「关联」按钮及刷新后归属更新；确认思考块默认折叠、`220px` 限高与 `overflow-y:auto`，控制台 0 错误。生产站验证了 Cron 回收 4 个中断任务（`TRANSLATION_INTERRUPTED`）、`GET` 任务失败展示、Pilot 标签与思考区样式；临时文章上的真实 AI 翻译接口在约 2.4 秒返回 `202`，约 6 秒内任务完成并生成英文草稿，原文保持中文，随后清理了全部临时数据。
+- **Agent API 与 Skill**：新增 `/api/agent/{posts,pages}/:id/translation-attach`，与后台接口共用同一校验与审计；`src/skills/lumiaki/SKILL.md` 补充显式请求约束、适用条件、目标校验、冲突错误码与禁止拆除其他翻译组的说明，并新增 `tests/skill-doc.test.ts` 防回退。
+- **验证**：`npm run typecheck` 0 errors / 0 warnings（14 hints）；`npm run lint` 0 warnings / 0 errors；`npm test` 40 个测试文件、295 项全部通过；`npm run build` 成功。测试站用临时管理员与独立英文文章/页面验证了文章编辑器、Studio 的「关联」按钮及刷新后归属更新；确认思考块默认折叠、`220px` 限高与 `overflow-y:auto`，控制台 0 错误。生产站验证了 Cron 回收 4 个中断任务（`TRANSLATION_INTERRUPTED`）、`GET` 任务失败展示、Pilot 标签与思考区样式；临时文章上的真实 AI 翻译接口在约 2.4 秒返回 `202`，约 6 秒内任务完成并生成英文草稿，原文保持中文，随后清理了全部临时数据。
 
 ## 20. 账号与设置页面视觉一致性修正（2026-12-29）
 

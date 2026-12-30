@@ -1,0 +1,24 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const skill = readFileSync(
+  new URL('../src/skills/lumiaki/SKILL.md', import.meta.url),
+  'utf8',
+);
+
+describe('Lumiaki Skill translation guidance', () => {
+  it('documents how agents attach existing independent translations', () => {
+    expect(skill).toContain('POST /api/agent/posts/:id/translation-attach');
+    expect(skill).toContain('POST /api/agent/pages/:id/translation-attach');
+    expect(skill).toContain('TRANSLATION_ATTACH_TARGET_LINKED');
+    expect(skill).toContain('TRANSLATION_ATTACH_LOCALE_OCCUPIED');
+    expect(skill).toContain('independent');
+    expect(skill).toContain('Do not detach or delete existing translations');
+  });
+
+  it('keeps explicit-request and draft/publish boundaries next to attach steps', () => {
+    expect(skill).toContain('### Attach an existing independent translation');
+    expect(skill).toContain('Publishing either document still requires separate explicit confirmation');
+    expect(skill).toContain('Only when the user explicitly asks');
+  });
+});
