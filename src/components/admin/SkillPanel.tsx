@@ -52,6 +52,7 @@ interface SkillPanelProps {
   isAdmin: boolean;
   csrfToken: string;
   skillMarkdown: string;
+  skillVersion: string;
 }
 
 type TokenAction = 'revoke' | 'delete';
@@ -190,6 +191,7 @@ export default function SkillPanel({
   isAdmin,
   csrfToken,
   skillMarkdown,
+  skillVersion,
 }: SkillPanelProps) {
   const [tokens, setTokens] = useState(initialTokens);
   const [name, setName] = useState('');
@@ -415,7 +417,7 @@ export default function SkillPanel({
               Lumiaki Skill
             </h2>
             <p className="admin-section-description">
-              SKILL.md · {previewLines} 行 · {previewKb} KB
+              SKILL.md · {previewLines} 行 · {previewKb} KB · 版本 {skillVersion.slice(0, 12)}
             </p>
           </div>
           <div className="admin-skill-actions">
@@ -438,7 +440,7 @@ export default function SkillPanel({
             <span className="admin-skill-onboarding-step">01</span>
             <div>
               <strong>导入 Skill</strong>
-              <p>复制或下载 SKILL.md，交给外部 Agent。</p>
+              <p>复制或下载 SKILL.md 交给外部 Agent；Agent 可通过 /api/agent/skill 检查版本并热更新。</p>
             </div>
           </li>
           <li>

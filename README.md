@@ -49,7 +49,7 @@
 
 - `/admin/skill` 管理 Lumiaki Skill 文档与 API 令牌；admin 或具有 `agent:configure` 附加权限的账号可访问，admin 可选择令牌所属账号，子账号只能管理本账号令牌；页面提供「导入 Skill → 配置令牌 → 首次运行引导」三步引导，公开 `GET /skills/lumiaki` 下载 `SKILL.md`（旧 `/skills/lumia-blog` 保持兼容）。
 - 规范文章页：页面 Schema 支持 `callout` / `steps` / `faq` 等结构化文章区块与共享布局字段，内置 `article` / `guide` / `about` 页面模板；`SKILL.md` 含首次运行引导与规范文章页编写规则，外部 Agent 导入后可引导导入 Markdown 或按模板创建并补全草稿页面。
-- Skill 热更新：本地开发监听 `src/skills/lumiaki/SKILL.md` 变更并自动整页刷新 `/admin/skill`，开发环境下载端点返回 `Cache-Control: no-store`；`npm run skill:link` 将 `.claude/skills/lumiaki` 直接链接到该规范目录，本机 Claude / Agent 无需复制即可读取最新 Skill（旧 `lumia-write-article` 保留为指向规范文件的别名）。
+- Skill 热更新：本地开发监听 `src/skills/lumiaki/SKILL.md` 变更并自动整页刷新 `/admin/skill`；生产下载端点改为 `Cache-Control: no-cache, must-revalidate`，带内容哈希 `ETag` 与 `If-None-Match` → `304`，并通过 `GET /api/agent/skill`（及 `/api/agent/me` 的 `skill` 字段）暴露版本清单。Skill §0.1 要求外部 Agent 在每个新任务前检查版本、变化时自动重新下载；`npm run skill:link` 仍将 `.claude/skills/lumiaki` 直接链接到规范目录，本机 Agent 读取的源文件天然热更新。
 - Bearer 令牌（`lumi_<prefix>_<secret>`）只显示一次，支持预设/细粒度 scope、有效期、撤销；令牌作用域不超过所属账号角色上限，请求时按实时角色再校验。
 - `/api/agent/*` 开放文章、页面、媒体、分类标签、站点设置、插件、Provider 与概览能力；页面接口支持模板创建与规范/准则查询，文章/页面接口支持显式复制创建译文、将已存在的独立其他语言文档关联进当前翻译组（`POST .../translation-attach`），文章接口还支持管理员凭 `posts:publish` 修改发布时间。
 - 保留 `/api/import/obsidian` 与 `/admin/import`（重定向至 `/admin/skill`）兼容旧导入流程。

@@ -8,7 +8,7 @@ import { UserRepository } from '@/server/db/user-repository';
 import { AccountService } from '@/server/services/account-service';
 import { ApiTokenService } from '@/server/services/api-token-service';
 import { hasAccountPermission } from '@/config/account-permissions';
-import skillMarkdown from '@/skills/lumiaki/SKILL.md?raw';
+import { getSkillArtifact } from '@/lib/skill-artifact';
 
 const auth = Astro.locals.auth!;
 if (!hasAccountPermission(auth.user, 'agent:configure')) {
@@ -57,6 +57,7 @@ const initialTokens = tokens.map((token) => {
     ownerRole: owner?.role ?? null,
   };
 });
+const skillArtifact = await getSkillArtifact();
 ---
 
 <AdminLayout description="管理 Lumiaki Skill 文档与外部 Agent API 令牌" title="Skill">
@@ -68,6 +69,7 @@ const initialTokens = tokens.map((token) => {
     currentUser={currentUser}
     initialTokens={initialTokens}
     isAdmin={isAdmin}
-    skillMarkdown={skillMarkdown}
+    skillMarkdown={skillArtifact.markdown}
+    skillVersion={skillArtifact.version}
   />
 </AdminLayout>

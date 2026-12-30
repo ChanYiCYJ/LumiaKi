@@ -481,7 +481,8 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
 ### 16.1 Skill 文件与后台入口
 
 - 后台导航「站点 → Skill」指向 `/admin/skill`；旧 `/admin/import` 在具备权限时重定向到 `/admin/skill`（否则重定向 `/admin`）。管理员或拥有 `agent:configure` 附加权限的账号可访问；页面包含 Skill 复制/下载与三步导入引导（导入 Skill → 配置令牌 → 首次运行引导）、令牌创建（所属账号选择、预设/细粒度作用域/有效期）与已有令牌管理。admin 可查看/管理全部账号令牌，并可为其他账号签发；非 admin 子账号只能查看/签发/撤销/删除本账号令牌。
-- 规范 Skill 源文件为 `src/skills/lumiaki/SKILL.md`；公开下载端点 `GET /skills/lumiaki` 以 `text/markdown; charset=utf-8` 返回同一文件（`Content-Disposition: attachment; filename="SKILL.md"`，`X-Content-Type-Options: nosniff`）。旧 `GET /skills/lumia-blog` 作为兼容下载别名继续返回同一文件。生产环境响应头为 `Cache-Control: public, max-age=300`；本地开发服务器使用 `Cache-Control: no-store`，并在源码变更时自动整页刷新后台 Skill 页面。`npm run skill:link` 可将 `.claude/skills/lumiaki` 链接到规范目录实现本机 Skill 更新。
+- 规范 Skill 源文件为 `src/skills/lumiaki/SKILL.md`；公开下载端点 `GET /skills/lumiaki` 以 `text/markdown; charset=utf-8` 返回同一文件（`Content-Disposition: attachment; filename="SKILL.md"`，`X-Content-Type-Options: nosniff`）。旧 `GET /skills/lumia-blog` 作为兼容下载别名继续返回同一文件。生产环境响应头为 `Cache-Control: no-cache, must-revalidate`，带内容 SHA-256 生成的 `ETag`（`"sha256-…"`；经 Cloudflare 压缩的 200 响应可能呈现为 `W/"sha256-…"` 弱校验器，条件请求同样支持）与 `X-Lumiaki-Skill-Version`；支持 `If-None-Match` 返回 `304`，因此 Agent 每次检查只产生一次条件请求，Skill 更新无需改 Agent 配置。本地开发服务器使用 `Cache-Control: no-store`，并在源码变更时自动整页刷新后台 Skill 页面。`npm run skill:link` 可将 `.claude/skills/lumiaki` 链接到规范目录实现本机 Skill 更新。
+- Agent 热更新接口 `GET /api/agent/skill`（任意有效令牌）返回 `{ skill: { name, version, etag, size, downloadUrl, legacyDownloadUrl, manifestUrl } }`；同一 `skill` 对象也包含在 `GET /api/agent/me` 响应中。版本为 Skill 内容的 SHA-256，Agent 在加载时记录版本、每个新任务前（长任务至少每 5 分钟）检查版本，变化时按 `downloadUrl` 重新下载并替换指令；仅允许同源下载地址。Skill 文档的 §0.1 定义了该流程。
 - Skill 文档含 `0. First Run — Onboarding & Import`：首次加载时验证环境变量与 `/api/agent/me`，读取 `/api/agent/pages/schema` 的 `templates`/`guidelines`，并让用户选择导入 Markdown、从模板创建规范文章页或维护现有站点；标准文章页规则（section 顺序、布局、LiteXML 与 callout/steps/faq 用法）、模板创建流程、显式译文复制与独立译文关联（含目标校验、冲突错误码和不得旁路）也写入 Skill。
 - Skill 只描述公开 HTTP 契约，不包含任何密钥或站点私有配置。
 
@@ -549,7 +550,8 @@ Gitalk 的配置与启停通过既有管理设置 API `GET/PUT /api/admin/settin
 
 | 方法与路径 | 权限 | 说明 |
 | --- | --- | --- |
-| `GET /api/agent/me` | 任意有效令牌 | 返回 `{ user, token, baseUrl, scopes }`（已授予作用域的 label/description）；限流 120/分钟 |
+| `GET /api/agent/me` | 任意有效令牌 | 返回 `{ user, token, baseUrl, scopes, skill }`（已授予作用域的 label/description，以及 Skill 热更新清单 `{ name, version, etag, size, downloadUrl, legacyDownloadUrl, manifestUrl }`）；限流 120/分钟 |
+| `GET /api/agent/skill` | 任意有效令牌 | 仅返回 `{ skill }` 热更新清单；`version`/`etag` 来自当前部署的 `SKILL.md` 内容哈希，用于判断是否需要重新下载 `/skills/lumiaki`；限流 120/分钟 |
 | `GET /api/agent/overview?days=30` | `content:read` | 返回 `{ overview, multilingualEnabled }` 内容统计（文章/分类标签/媒体概览）与多语言开关状态；`days` 1–365 |
 
 **文章**

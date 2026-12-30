@@ -2,10 +2,12 @@ import type { APIRoute } from 'astro';
 import { jsonResponse } from '@/server/http/api';
 import { withAgentApi } from '@/server/http/agent-api';
 import { API_TOKEN_SCOPE_DEFS } from '@/config/api-token-scopes';
+import { getSkillArtifact, skillManifest } from '@/lib/skill-artifact';
 
 export const GET: APIRoute = withAgentApi(
   { scope: null, rateLimit: { scope: 'agent:me', limit: 120, windowSeconds: 60 } },
   async ({ context, actor }) => {
+    const skill = skillManifest(await getSkillArtifact(), new URL(context.request.url).origin);
     const granted = API_TOKEN_SCOPE_DEFS.filter((definition) =>
       actor.scopes.includes(definition.scope),
     ).map((definition) => ({
@@ -29,6 +31,7 @@ export const GET: APIRoute = withAgentApi(
         },
         baseUrl: `${new URL(context.request.url).origin}/api/agent`,
         scopes: granted,
+        skill,
       },
       context,
     );

@@ -37,6 +37,11 @@ import { siteSettingsUpdateSchema } from '@/server/validation/settings';
 import { HaklexDocumentCodec } from '@/modules/editor/adapters/document-adapter';
 import { GET as getSkillEndpoint } from '@/pages/skills/lumiaki';
 import { GET as getLegacySkillEndpoint } from '@/pages/skills/lumia-blog';
+import {
+  getSkillArtifact,
+  ifNoneMatchMatches,
+  skillManifest,
+} from '@/lib/skill-artifact';
 
 const codec = new HaklexDocumentCodec();
 const PASSWORD_ITERATIONS = 1;
@@ -506,12 +511,20 @@ describe('Agent validation and settings hardening', () => {
 });
 
 describe('Public Skill download endpoint', () => {
+  function skillRequest(headers?: HeadersInit) {
+    return {
+      request: new Request('https://example.com/skills/lumiaki', { headers }),
+    } as never;
+  }
+
   it('serves the canonical SKILL.md with download headers', async () => {
-    const response = await getSkillEndpoint({} as never);
+    const response = await getSkillEndpoint(skillRequest());
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/markdown');
     expect(response.headers.get('content-disposition')).toContain('SKILL.md');
-    expect(response.headers.get('cache-control')).toContain('max-age=300');
+    expect(response.headers.get('cache-control')).toBe('no-cache, must-revalidate');
+    expect(response.headers.get('etag')).toMatch(/^"sha256-[a-f0-9]{64}"$/);
+    expect(response.headers.get('x-lumiaki-skill-version')).toMatch(/^[a-f0-9]{64}$/);
     const body = await response.text();
     expect(body).toContain('name: lumiaki');
     expect(body).toContain('LUMIAKI_BASE_URL');
@@ -536,11 +549,41 @@ describe('Public Skill download endpoint', () => {
 
   it('keeps the legacy /skills/lumia-blog alias serving the same document', async () => {
     const [canonical, legacy] = await Promise.all([
-      getSkillEndpoint({} as never),
-      getLegacySkillEndpoint({} as never),
+      getSkillEndpoint(skillRequest()),
+      getLegacySkillEndpoint(skillRequest()),
     ]);
     expect(legacy.status).toBe(200);
     expect(legacy.headers.get('content-disposition')).toContain('SKILL.md');
     expect(await legacy.text()).toBe(await canonical.text());
+  });
+
+  it('revalidates with ETag and returns 304 when the Skill is unchanged', async () => {
+    const first = await getSkillEndpoint(skillRequest());
+    const etag = first.headers.get('etag');
+    expect(etag).toBeTruthy();
+    const revalidated = await getSkillEndpoint(skillRequest({ 'if-none-match': etag! }));
+    expect(revalidated.status).toBe(304);
+    expect(await revalidated.text()).toBe('');
+    expect(revalidated.headers.get('etag')).toBe(etag);
+    const changed = await getSkillEndpoint(skillRequest({ 'if-none-match': '"sha256-old"' }));
+    expect(changed.status).toBe(200);
+  });
+
+  it('exposes a stable hot-update manifest calculated from the Skill content', async () => {
+    const artifact = await getSkillArtifact();
+    expect(artifact.version).toMatch(/^[a-f0-9]{64}$/);
+    expect(artifact.etag).toBe(`"sha256-${artifact.version}"`);
+    const manifest = skillManifest(artifact, 'https://blog.example.com/');
+    expect(manifest).toMatchObject({
+      name: 'lumiaki',
+      version: artifact.version,
+      etag: artifact.etag,
+      downloadUrl: 'https://blog.example.com/skills/lumiaki',
+      legacyDownloadUrl: 'https://blog.example.com/skills/lumia-blog',
+      manifestUrl: 'https://blog.example.com/api/agent/skill',
+    });
+    expect(ifNoneMatchMatches(artifact.etag, artifact.etag)).toBe(true);
+    expect(ifNoneMatchMatches(`W/${artifact.etag}`, artifact.etag)).toBe(true);
+    expect(ifNoneMatchMatches('"sha256-other"', artifact.etag)).toBe(false);
   });
 });

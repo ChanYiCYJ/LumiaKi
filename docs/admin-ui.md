@@ -450,12 +450,12 @@
 - 主侧栏「站点」分组中的原「导入」项改名为 **Skill**，指向 `/admin/skill`，对管理员与具有 `agent:configure` 附加权限的账号可见（见第 18 节；`/admin/import` 前缀在侧栏匹配规则中保留高亮）。
 - 旧 `/admin/import` 在权限校验（`agent:configure`）后重定向到 `/admin/skill`，无权限时重定向 `/admin`；外部旧链接与书签继续可用。
 - 公开下载端点 `GET /skills/lumiaki` 与页面共用 `src/skills/lumiaki/SKILL.md` 单一源文件，后台复制与下载内容始终一致。
-- Skill 热更新（2026-12-29）：本地开发 Vite 插件监听 `src/skills/**/SKILL.md` 变更并发送整页刷新，打开的 `/admin/skill` 自动读取新行数/大小；开发环境下载端点使用 `Cache-Control: no-store`（生产保持 `public, max-age=300`）。`npm run skill:link` 幂等创建 `.claude/skills/lumiaki -> src/skills/lumiaki`（Windows junction / POSIX symlink），本机 Claude 直接读取规范源；旧 `.claude/skills/lumia-write-article` 改为指向规范源的精简热别名。
+- Skill 热更新（2026-12-29，2026-12-30 扩展）：本地开发 Vite 插件监听 `src/skills/**/SKILL.md` 变更并发送整页刷新，打开的 `/admin/skill` 自动读取新行数/大小；下载端点在开发环境使用 `Cache-Control: no-store`，生产改为 `Cache-Control: no-cache, must-revalidate` 并提供内容哈希 `ETag`、`X-Lumiaki-Skill-Version` 与 `If-None-Match` → `304`。新增 `GET /api/agent/skill`（并写入 `/api/agent/me` 的 `skill` 字段）作为版本清单；后台 Skill 页面显示当前版本前 12 位，引导文案说明 Agent 可通过该接口热更新。外部 Agent 按 Skill §0.1 在每次新任务前（长任务至少每 5 分钟）检查版本，变化时自动重新下载并替换指令，且只允许同源下载；`npm run skill:link` 仍幂等创建 `.claude/skills/lumiaki -> src/skills/lumiaki`，本机 Agent 读取规范源天然热更新。
 
 ### 15.2 Skill 页面布局
 
 - 页面使用 `.admin-skill-panel`（最大宽度 1080px），延续扁平 hairline 分区；顶部统一显示错误/成功反馈，仅保留必要标题与操作，无说明性长文案。
-- **Skill 文档区**：仅保留标题行：左侧为 `Lumiaki Skill` 与描述 `复制或下载 SKILL.md 交给外部 Agent · {行数} 行 · {大小} KB`，右侧为 `复制 Skill`（成功后 2 秒内显示已复制状态）与 `下载 SKILL.md`（`download` 链接到 `/skills/lumiaki`）；不再展示 SKILL.md 全文预览卡片与展开/收起按钮；窄屏标题与按钮自动换行。标题行下方新增紧凑三步引导 `.admin-skill-onboarding`（01 导入 Skill → 02 配置 `LUMIAKI_BASE_URL` / `LUMIAKI_API_TOKEN` 令牌 → 03 Agent 首次运行先验证连接再引导导入 Markdown 或按模板创建规范文章页）；桌面三列、`<=860px` 单列堆叠，仅使用现有 hairline 边框与 `--admin-*` 令牌。
+- **Skill 文档区**：仅保留标题行：左侧为 `Lumiaki Skill` 与描述 `SKILL.md · {行数} 行 · {大小} KB · 版本 {前 12 位内容哈希}`，右侧为 `复制 Skill`（成功后 2 秒内显示已复制状态）与 `下载 SKILL.md`（`download` 链接到 `/skills/lumiaki`）；不再展示 SKILL.md 全文预览卡片与展开/收起按钮；窄屏标题与按钮自动换行。标题行下方新增紧凑三步引导 `.admin-skill-onboarding`（01 导入 Skill，Agent 可通过 `/api/agent/skill` 检查版本并热更新 → 02 配置 `LUMIAKI_BASE_URL` / `LUMIAKI_API_TOKEN` 令牌 → 03 Agent 首次运行先验证连接再引导导入 Markdown 或按模板创建规范文章页）；桌面三列、`<=860px` 单列堆叠，仅使用现有 hairline 边框与 `--admin-*` 令牌。
 - **创建令牌区**：默认折叠，标题行显示 `创建 API 令牌`、说明 `按需授予作用域，明文仅显示一次。` 与右侧 `新建令牌` 按钮（`aria-expanded` / `aria-controls="skill-token-create-form"`）；展开后按钮变为 `收起`，表单包含名称输入（≤80）与有效期下拉（30 / 90 天推荐 / 180 / 365 / 永不过期，默认 90）、预设按钮 `内容创作`、`Obsidian 导入`、`完全控制` 及「清空」（与当前作用域完全匹配时高亮）、按「内容与媒体」「站点与 AI」分组的作用域（`>=860px` 两列，每项紧凑展示中文标签、`高权限` 标记与 scope code，详细说明保留在 `title`）、选中高权限作用域时的一行警告，以及底部 `N 项 · 有效期 · 明文仅显示一次` 与创建按钮。签发成功后表单自动收起，明文 reveal 仍在标题下方展示（令牌名称提示、明文、`复制令牌` 与 `关闭`）。
 - **已有令牌区**：最简化紧凑列表，仅保留标题行（`已有令牌` + 右侧 `可用 N / 总数`，无令牌时为 `暂无令牌`，不再展示说明段落）。列表为纵向 hairline 单行条目 `.admin-token-list` / `.admin-token-item`，每行 padding `7px 2px`：左侧同一行展示名称、状态 Badge（可用/已过期/已撤销）、`lumi_<prefix>_…` 前缀，以及未撤销且含高风险作用域时的 `含 N 项高权限`；创建时间、最近使用时间、到期/撤销时间与完整作用域列表收进该行的 `title` 提示，不再常驻展示 meta 行与作用域 chips。可用令牌始终排在已撤销/已过期令牌之前。右侧操作按钮更紧凑（`26px` 高）：未撤销令牌为两段式撤销（第一次点击变为实心危险「确认撤销」，再次点击才调用 `DELETE /api/admin/api-tokens/:id`，撤销当前正在展示明文的令牌会清空明文区域）；已撤销令牌不再显示禁用的撤销按钮，而是两段式「删除」（第一次点击变为实心危险「确认删除」，再次点击调用 `DELETE /api/admin/api-tokens/:id?permanent=1` 永久删除记录，删除后不可恢复）。空态保留引导描述 `展开上方「新建令牌」即可为外部 Agent 签发访问凭证。`
 - 响应式：`<=639px` 创建区标题按钮全宽；令牌条目仍保持紧凑横向行布局（名称、状态与前缀在左侧自然换行，操作按钮固定在右侧），chips 已移除；旧 `.admin-import-*` 与预览样式已移除并由精简后的 `.admin-skill-*` / `.admin-token-*` 替代。
@@ -585,7 +585,7 @@
 - **Agent 预算与工具调度**：Auto 提升至 24 回合 / 64 次工具调用 / 180k tokens，Deep 提升至 40 / 120 / 400k；收尾阈值分别提前至 22 / 58 与 38 / 112，保留最终回答轮。只读工具改为并行执行、写入与高风险工具保持顺序审批；Studio 页面作用域的 Pilot 请求使用 Deep 预算。文章浏览器 Pilot 使用的 Haklex 执行器单次固定 20 回合且未暴露配置；应用层在检测到上一轮以已完成的工具组结束时，用原有消息历史自动续跑最多两段（总计最多 60 回合），避免长任务在第 20 回合静默停止，续跑仍受 Diff Review 约束。详见 `docs/ai-core.md` 与 `docs/haklex-integration.md`。
 - **思考区样式**：文章 Pilot 的思考块默认折叠（流式也先只显示状态与步骤数），展开后正文 `max-height: min(30vh, 220px)` 内部滚动，保持文档流，不覆盖输入区或后续消息；摘要增加统一展开箭头。新增预算与页面/文章任务隔离测试。
 - **Agent API 与 Skill**：新增 `/api/agent/{posts,pages}/:id/translation-attach`，与后台接口共用同一校验与审计；`src/skills/lumiaki/SKILL.md` 补充显式请求约束、适用条件、目标校验、冲突错误码与禁止拆除其他翻译组的说明，并新增 `tests/skill-doc.test.ts` 防回退。
-- **验证**：`npm run typecheck` 0 errors / 0 warnings（14 hints）；`npm run lint` 0 warnings / 0 errors；`npm test` 40 个测试文件、298 项全部通过；`npm run build` 成功。测试站用临时管理员与独立英文文章/页面验证了文章编辑器、Studio 的「关联」按钮及刷新后归属更新；确认思考块默认折叠、`220px` 限高与 `overflow-y:auto`，控制台 0 错误。生产站验证了 Cron 回收 4 个中断任务（`TRANSLATION_INTERRUPTED`）、`GET` 任务失败展示、Pilot 标签与思考区样式；临时文章上的真实 AI 翻译接口在约 2.4 秒返回 `202`，约 6 秒内任务完成并生成英文草稿，原文保持中文，随后清理了全部临时数据。
+- **验证**：`npm run typecheck` 0 errors / 0 warnings（14 hints）；`npm run lint` 0 warnings / 0 errors；`npm test` 40 个测试文件、301 项全部通过；`npm run build` 成功。测试站用临时管理员与独立英文文章/页面验证了文章编辑器、Studio 的「关联」按钮及刷新后归属更新；确认思考块默认折叠、`220px` 限高与 `overflow-y:auto`，控制台 0 错误。生产站验证了 Cron 回收 4 个中断任务（`TRANSLATION_INTERRUPTED`）、`GET` 任务失败展示、Pilot 标签与思考区样式；临时文章上的真实 AI 翻译接口在约 2.4 秒返回 `202`，约 6 秒内任务完成并生成英文草稿，原文保持中文，随后清理了全部临时数据。
 
 ### 19.8 文章发布时间编辑（2026-12-30）
 
@@ -594,6 +594,12 @@
 - 权限：后台 `PUT /api/posts/:id` 的 `publishedAt` 仅 admin 可传；Agent `PUT /api/agent/posts/:id` 额外要求 `posts:publish` scope 与 admin 账号。ISO-8601 输入必须携带 `Z` 或时区偏移，服务端统一归一化为 UTC；草稿 `null` 可清空，已发布文章清空返回 `400 POST_PUBLISHED_AT_REQUIRED`。审计动作 `post.update_publish_time` 记录变更前后时间。
 - Skill 增加「Change a post's published time」流程，明确确认目标时间/时区、权限、未来时间隐藏和过去时间重排的影响、不生成新 revision，以及禁止用清空时间/删除文章绕过限制。
 - 验证：`tests/server-integration.test.ts` 覆盖预设/修改/清空草稿时间且不新增 revision、发布沿用预设时间、已发布清空被拒；`tests/agent-api.test.ts` 覆盖带偏移 ISO 归一化 UTC 与无效格式拒绝；`tests/skill-doc.test.ts` 覆盖 Skill 的时间修改教程。测试站真实 Agent 令牌验证：缺 `posts:publish` 返回 403，带权限返回 200 且 `2026-06-15T17:30:00+08:00` 归一化为 `2026-06-15T09:30:00.000Z`，无效格式 400，已发布清空返回 `400 POST_PUBLISHED_AT_REQUIRED`。后台浏览器验证：发布时间输入、保存提示、时区转换（本机 10:15:30 → UTC 02:15:30）与版本号不变，控制台 0 错误。
+
+### 19.9 Skill 连接 Agent 的热更新契约（2026-12-30）
+
+- 新增共享 `src/lib/skill-artifact.ts`，对打包后的 `SKILL.md` 计算 SHA-256 内容版本（`version`、`etag`、字节大小）；`/skills/lumiaki` 与兼容别名 `/skills/lumia-blog` 返回 `Cache-Control: no-cache, must-revalidate`、`ETag`、`X-Lumiaki-Skill-Version`，支持 `If-None-Match` → `304`。Cloudflare 压缩的 200 响应可能把 ETag 呈现为弱校验器（`W/"sha256-…"`），条件请求兼容强弱两种形式。
+- 新增 `GET /api/agent/skill`（任意有效令牌）返回 `{ skill: { name, version, etag, size, downloadUrl, legacyDownloadUrl, manifestUrl } }`；`GET /api/agent/me` 同时返回同一 `skill` 清单。Skill §0.1 要求：加载时记录版本，每个新任务前及长任务至少每 5 分钟检查，版本变化时立即按同源 `downloadUrl` 重新下载并在下一次 API 操作前替换指令；无版本记录时先获取清单和最新版本。`/admin/skill` 显示当前版本前 12 位和 `/api/agent/skill` 热更新引导；本地 `.claude/skills/lumiaki` 链接读取规范源天然热更新。
+- 验证：`tests/agent-api.test.ts` 覆盖下载头、ETag/304、稳定性与清单 URL；`tests/skill-doc.test.ts` 覆盖 §0.1 的关键约束。测试站真实验证：`/skills/lumiaki` 返回 200/no-cache/弱 ETag、`If-None-Match` 304、旧别名同 ETag、无令牌清单 401；真实 Bearer 令牌调用 `/api/agent/skill` 与 `/api/agent/me` 返回相同版本并匹配下载头；临时管理员访问 `/admin/skill` 可见当前版本与热更新引导。完整检查为 40 个测试文件、301 项测试通过，临时数据已清理。
 
 ## 20. 账号与设置页面视觉一致性修正（2026-12-29）
 

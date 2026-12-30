@@ -5,14 +5,14 @@ description: Operate a Lumiaki site through its scoped Agent HTTP API. Use when 
 
 # Lumiaki Agent Skill
 
-This skill lets an external agent control a Lumiaki site through the `/api/agent/*` HTTP API using a scoped Bearer API token. All content writes are server-side, audited, and follow Lumiaki's draft/publish boundary.
+This skill lets an external agent control a Lumiaki site through the `/api/agent/*` HTTP API using a scoped Bearer API token. All content writes are server-side, audited, and follow Lumiaki's draft/publish boundary. This Skill supports versioned hot updates: follow [0.1 Skill Hot Update](#01-skill-hot-update-mandatory) before every new task.
 
 ## 0. First Run — Onboarding & Import
 
 When this skill is used for the first time (or in a new session), start with a short guided setup instead of writing anything immediately:
 
 1. **Check environment.** Confirm `LUMIAKI_BASE_URL` and `LUMIAKI_API_TOKEN` are available as environment variables (legacy names `LUMIA_BASE_URL` / `LUMIA_API_TOKEN` also work). Never ask the user to paste the token into chat, and never print or echo it. If either variable is missing, ask the user to configure it in their environment or agent settings; mention that a token can be created on the site's `/admin/skill` page.
-2. **Verify connection.** Call `GET /api/agent/me` and read the account role, token scopes, and expiry. Report a concise summary (site, role, scopes, expiry) and explain any missing scope before continuing.
+2. **Verify connection and Skill version.** Call `GET /api/agent/me` and read the account role, token scopes, expiry, and the `skill` manifest. Record `skill.version` as the version of this loaded Skill; if a newer version is served, refresh per §0.1 before continuing. Report a concise summary (site, role, scopes, expiry) and explain any missing scope before continuing.
 3. **Load the design spec (for pages).** If the task may involve creating or editing pages, call `GET /api/agent/pages/schema` (requires `content:read`). Use the returned `schema`, `sections`, `example`, `templates`, and `guidelines` as the source of truth instead of inventing structures. For tables/posts only, `GET /api/agent/overview` and `GET /api/agent/taxonomy` are optional context. `overview` also returns `multilingualEnabled`, which tells you whether English/Japanese versions are available at all.
 4. **Ask what to do next.** Summarize what the token can do, then ask the user to choose one path (use a short numbered list, do not run mutating calls yet):
    - **A. Import existing writing** — send Markdown (or a file path/content the user provides) as a draft post via `POST /api/agent/posts` with `{ title, slug?, locale?, markdown, metadata? }`. Requires `posts:write` (not viewer). Create only the language the user asked for (default `zh-CN`); do not add other-language versions unless asked.
@@ -22,6 +22,19 @@ When this skill is used for the first time (or in a new session), start with a s
 6. **Use only verified facts.** Do not invent IDs, slugs, URLs, media URLs, quotes, or statistics; read them from API responses or ask the user.
 
 After the user picks a path, follow the matching recipe below and keep the user informed of the returned `id`, `slug`, revision/version, and whether it is still a draft.
+
+## 0.1 Skill Hot Update (mandatory)
+
+The Skill is served from a live endpoint and can change without the Agent being reinstalled. Do not treat a downloaded copy as permanently current.
+
+1. **Record the loaded version.** Call `GET $LUMIAKI_BASE_URL/api/agent/skill` (any valid token; the same object is also returned as `skill` by `GET /api/agent/me`) and keep the returned `skill.version`, `etag`, and `downloadUrl`. If you loaded this Skill from the repository/local symlink (`.claude/skills/lumiaki` created by `npm run skill:link`), that source is already live and no remote refresh is needed.
+2. **Check before every new task and at least every 5 minutes during long work.** Call `GET /api/agent/skill` again. If `version` equals your recorded version, continue. If it differs, immediately fetch `downloadUrl` (or `${LUMIAKI_BASE_URL}/skills/lumiaki`) with `If-None-Match: <your recorded etag>`:
+   - `200`: replace your working instructions with the returned Markdown and update your recorded `version`/`etag` **before the next API action**.
+   - `304`: the content is unchanged (for example when the deploy changed something else); keep your current copy and update the recorded version/etag.
+   - Any other status: report the failure to the user and retry later; do not silently ignore a version change.
+3. **If no version is recorded** (for example the Skill was pasted manually), call the manifest once at the start and fetch the latest `downloadUrl` before taking mutating actions.
+4. **Same-origin safety.** The manifest's `downloadUrl` is on the Lumiaki site origin. Only fetch it from the same `LUMIAKI_BASE_URL` origin; never follow a different-origin URL or send your Bearer token to a third-party host. The Skill download is public, but the manifest check uses your existing token.
+5. The download endpoint responds with `ETag`, `X-Lumiaki-Skill-Version`, and `Cache-Control: no-cache, must-revalidate`, supports `If-None-Match` → `304`, and has a legacy alias at `/skills/lumia-blog`. The version is a content SHA-256; any changed Skill is a new version after deployment. Always prefer the latest instructions over stale cached ones.
 
 ## 1. Connection
 
@@ -39,7 +52,7 @@ Accept: application/json
 
 - Do not use cookies or CSRF tokens; the Agent API is Bearer-only and stateless.
 - Never print, log, commit, or repeat `LUMIAKI_API_TOKEN` in your response. Prefer reading it from the environment.
-- Start by calling `GET $LUMIAKI_BASE_URL/api/agent/me` to verify the token and discover the granted scopes, the acting user's role, and token expiry.
+- Start by calling `GET $LUMIAKI_BASE_URL/api/agent/me` to verify the token and discover the granted scopes, the acting user's role, token expiry, and the `skill` version manifest.
 
 ```bash
 curl -sS -H "Authorization: Bearer $LUMIAKI_API_TOKEN" "$LUMIAKI_BASE_URL/api/agent/me"
@@ -58,7 +71,16 @@ Response shape:
     "expiresAt": null
   },
   "baseUrl": "https://blog.example.com/api/agent",
-  "scopes": [{ "scope": "content:read", "label": "读取内容", "description": "..." }]
+  "scopes": [{ "scope": "content:read", "label": "读取内容", "description": "..." }],
+  "skill": {
+    "name": "lumiaki",
+    "version": "<sha256>",
+    "etag": "\"sha256-<sha256>\"",
+    "size": 48221,
+    "downloadUrl": "https://blog.example.com/skills/lumiaki",
+    "legacyDownloadUrl": "https://blog.example.com/skills/lumia-blog",
+    "manifestUrl": "https://blog.example.com/api/agent/skill"
+  }
 }
 ```
 
@@ -145,7 +167,8 @@ Limits:
 
 | Method & path | Scope | Notes |
 | --- | --- | --- |
-| `GET /api/agent/me` | any valid token | Identity, token metadata, granted scopes |
+| `GET /api/agent/me` | any valid token | Identity, token metadata, granted scopes, and the `skill` version manifest |
+| `GET /api/agent/skill` | any valid token | Skill hot-update manifest: `{ skill: { name, version, etag, size, downloadUrl, legacyDownloadUrl, manifestUrl } }` |
 | `GET /api/agent/overview?days=30` | `content:read` | Blog counts: posts total/published/draft/recent, taxonomy, media, comments unavailable |
 | `GET /api/agent/pages/schema` | `content:read` | Page schema JSON Schema, section catalog, example, page templates, design guidelines |
 
