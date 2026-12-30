@@ -67,6 +67,26 @@ export interface PostTranslationSummary {
   hasUnpublishedChanges: boolean;
 }
 
+export type AttachPostTranslationFailure =
+  | 'source_not_found'
+  | 'target_not_found'
+  | 'self'
+  | 'same_locale'
+  | 'target_linked'
+  | 'locale_occupied'
+  | 'conflict';
+
+export type AttachPostTranslationResult =
+  | {
+      ok: true;
+      source: PostRecord;
+      target: PostRecord;
+      groupId: string;
+      previousGroupId: string;
+      attached: boolean;
+    }
+  | { ok: false; reason: AttachPostTranslationFailure };
+
 export interface AdminPostListResult {
   items: AdminPostSummary[];
   total: number;
@@ -397,6 +417,85 @@ export class PostRepository {
     const record = await this.getCurrentById(id);
     if (!record) return null;
     return { record, created: true };
+  }
+
+  /**
+   * Attaches an independent single-member post group to the source's group so
+   * both rows become translations of each other. Content, slugs, revisions and
+   * publication state stay untouched; only translation_group_id changes.
+   */
+  async attachTranslation(
+    sourceId: string,
+    targetId: string,
+  ): Promise<AttachPostTranslationResult> {
+    const source = await this.getCurrentById(sourceId);
+    if (!source) return { ok: false, reason: 'source_not_found' };
+    if (sourceId === targetId) return { ok: false, reason: 'self' };
+    const target = await this.getCurrentById(targetId);
+    if (!target) return { ok: false, reason: 'target_not_found' };
+    if (target.locale === source.locale) return { ok: false, reason: 'same_locale' };
+
+    const groupId = source.translationGroupId ?? source.id;
+    const previousGroupId = target.translationGroupId ?? target.id;
+    const existing = await this.getCurrentByGroupAndLocale(groupId, target.locale);
+    if (existing) {
+      return existing.id === target.id
+        ? { ok: true, source, target: existing, groupId, previousGroupId, attached: false }
+        : { ok: false, reason: 'locale_occupied' };
+    }
+
+    const groupSize = await this.db
+      .prepare(
+        `SELECT COUNT(*) AS total FROM posts
+         WHERE COALESCE(translation_group_id, id) = ?`,
+      )
+      .bind(previousGroupId)
+      .first<{ total: number }>();
+    if (Number(groupSize?.total ?? 0) !== 1) {
+      return { ok: false, reason: 'target_linked' };
+    }
+
+    const statements = [
+      this.db
+        .prepare(
+          `UPDATE posts SET translation_group_id = ?
+           WHERE id = ? AND translation_group_id IS NULL`,
+        )
+        .bind(groupId, source.id),
+      this.db
+        .prepare(
+          `UPDATE posts SET translation_group_id = ?
+           WHERE id = ? AND (translation_group_id IS NULL OR translation_group_id = ?)`,
+        )
+        .bind(groupId, target.id, previousGroupId),
+    ];
+    try {
+      await this.db.batch(statements);
+    } catch (error) {
+      const raced = await this.getCurrentByGroupAndLocale(groupId, target.locale);
+      if (raced && raced.id !== target.id) return { ok: false, reason: 'locale_occupied' };
+      console.error('[posts] attach translation failed', error);
+      return { ok: false, reason: 'conflict' };
+    }
+    const [freshSource, freshTarget] = await Promise.all([
+      this.getCurrentById(source.id),
+      this.getCurrentById(target.id),
+    ]);
+    if (
+      !freshSource ||
+      !freshTarget ||
+      (freshTarget.translationGroupId ?? freshTarget.id) !== groupId
+    ) {
+      return { ok: false, reason: 'conflict' };
+    }
+    return {
+      ok: true,
+      source: freshSource,
+      target: freshTarget,
+      groupId,
+      previousGroupId,
+      attached: true,
+    };
   }
 
   async listPublished(limit = 50): Promise<PostSummary[]> {

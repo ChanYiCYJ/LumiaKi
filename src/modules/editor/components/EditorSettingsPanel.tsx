@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import MediaField from '@/components/media/MediaField';
 import { ApiClientError, apiJson } from '@/lib/sse-client';
-import { selectOtherLanguageDocs, type LocalizedDocSummary } from '@/lib/multilingual-docs';
-import { LOCALE_META, LOCALES, type Locale } from '@/i18n/config';
+import {
+  countTranslationGroups,
+  selectOtherLanguageDocs,
+  translationGroupKey,
+  type LocalizedDocSummary,
+} from '@/lib/multilingual-docs';
+import { DEFAULT_LOCALE, LOCALE_META, LOCALES, type Locale } from '@/i18n/config';
 import type { WebSearchAvailability } from '@/ai/types/search';
 import { splitArticleTags } from '../ai/article-ai-context';
 import type {
@@ -32,6 +37,7 @@ interface EditorSettingsPanelProps {
 interface TranslationJobView {
   id: string;
   targetLocale: Locale;
+  targetPostId?: string | null;
   status: 'queued' | 'running' | 'completed' | 'failed';
   trigger: 'manual' | 'source_published' | 'retry';
   errorMessage?: string | null;
@@ -74,7 +80,8 @@ export function EditorSettingsPanel({
   const [useSearch, setUseSearch] = useState(false);
   const [instructions, setInstructions] = useState('');
   const [translationJobs, setTranslationJobs] = useState<TranslationJobView[]>([]);
-  const [otherLocalePosts, setOtherLocalePosts] = useState<LocalizedDocSummary[]>([]);
+  const [allLocalePosts, setAllLocalePosts] = useState<LocalizedDocSummary[]>([]);
+  const [attachBusyId, setAttachBusyId] = useState<string | null>(null);
   const availableModels = models.filter((model) => model.available);
   const selectedModel =
     availableModels.find((model) => modelKey(model) === selectedModelKey) ??
@@ -93,6 +100,15 @@ export function EditorSettingsPanel({
     (job): job is TranslationJobView =>
       Boolean(job) && (isActiveJob(job) || job?.status === 'failed'),
   );
+  const otherLocalePosts = postId
+    ? selectOtherLanguageDocs(allLocalePosts, {
+        currentId: postId,
+        currentLocale: locale,
+        currentGroupId: translationGroupId ?? postId,
+      })
+    : [];
+  const translationGroupSizes = countTranslationGroups(allLocalePosts);
+  const occupiedLocales = new Set(translations.map((entry) => entry.locale));
 
   useEffect(() => {
     if (!postId) return;
@@ -126,15 +142,9 @@ export function EditorSettingsPanel({
       try {
         const result = await apiJson<{ posts: LocalizedDocSummary[] }>('/api/posts?limit=200');
         if (cancelled) return;
-        setOtherLocalePosts(
-          selectOtherLanguageDocs(result.posts ?? [], {
-            currentId: postId,
-            currentLocale: locale,
-            currentGroupId: translationGroupId ?? postId,
-          }),
-        );
+        setAllLocalePosts(result.posts ?? []);
       } catch {
-        if (!cancelled) setOtherLocalePosts([]);
+        if (!cancelled) setAllLocalePosts([]);
       }
     };
     void load();
@@ -142,6 +152,54 @@ export function EditorSettingsPanel({
       cancelled = true;
     };
   }, [locale, panel, postId, translationGroupId]);
+
+  async function waitForPostTranslationJob(jobId: string): Promise<TranslationJobView> {
+    if (!postId) throw new Error('缺少文章标识，无法查询翻译任务。');
+    const deadline = Date.now() + 5 * 60_000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1200));
+      let result: { jobs: TranslationJobView[] };
+      try {
+        result = await apiJson<{ jobs: TranslationJobView[] }>(
+          `/api/posts/${encodeURIComponent(postId)}/translate`,
+        );
+      } catch (caught) {
+        if (Date.now() < deadline) continue;
+        throw caught;
+      }
+      const jobs = result.jobs ?? [];
+      setTranslationJobs(jobs);
+      const job = jobs.find((entry) => entry.id === jobId);
+      if (!job) throw new Error('翻译任务未找到，请稍后在语言版本区重试。');
+      if (job.status === 'completed') return job;
+      if (job.status === 'failed') throw new Error(job.errorMessage || 'AI 翻译失败。');
+    }
+    throw new Error('翻译仍在后台进行，请稍后返回此页查看任务状态。');
+  }
+
+  async function attachTranslation(entry: LocalizedDocSummary): Promise<void> {
+    if (!postId || !csrfToken || attachBusyId) return;
+    if (dirty) {
+      setTranslateError('请先保存草稿，再关联译文。');
+      return;
+    }
+    setAttachBusyId(entry.id);
+    setTranslateError(null);
+    try {
+      await apiJson(`/api/posts/${encodeURIComponent(postId)}/translation-attach`, {
+        method: 'POST',
+        csrfToken,
+        body: JSON.stringify({ targetId: entry.id }),
+      });
+      window.location.reload();
+    } catch (caught) {
+      setTranslateError(
+        caught instanceof ApiClientError ? caught.message : '关联译文失败，请稍后重试。',
+      );
+    } finally {
+      setAttachBusyId(null);
+    }
+  }
 
   async function createTranslation(target: Locale): Promise<void> {
     if (!postId || !csrfToken || translateBusy || dirty) return;
@@ -159,22 +217,26 @@ export function EditorSettingsPanel({
     }
   }
 
-  async function createAiTranslation(target: Locale): Promise<void> {
+  async function requestAiTranslation(
+    target: Locale,
+    mode: 'ai' | 'retranslate',
+  ): Promise<void> {
     if (!postId || !csrfToken || translateBusy || dirty) return;
     if (!selectedModel) {
       setTranslateError('当前没有可用 AI 模型，请先在 AI 设置中配置 Provider 与密钥。');
       return;
     }
-    setTranslateBusy({ locale: target, mode: 'ai' });
+    setTranslateBusy({ locale: target, mode });
     setTranslateError(null);
     try {
-      const result = await apiJson<{ post: { id: string }; created: boolean }>(
+      const result = await apiJson<{ job: TranslationJobView }>(
         `/api/posts/${encodeURIComponent(postId)}/translate`,
         {
           method: 'POST',
           csrfToken,
           body: JSON.stringify({
             locale: target,
+            ...(mode === 'retranslate' ? { retranslate: true } : {}),
             providerId: selectedModel.providerId,
             modelId: selectedModel.modelId,
             optimize,
@@ -183,47 +245,28 @@ export function EditorSettingsPanel({
           }),
         },
       );
-      window.location.assign(`/admin/posts/${encodeURIComponent(result.post.id)}/edit`);
-    } catch (caught) {
-      setTranslateError(
-        caught instanceof ApiClientError ? caught.message : 'AI 翻译失败，请稍后重试。',
+      setTranslationJobs((jobs) => [
+        result.job,
+        ...jobs.filter((job) => job.id !== result.job.id),
+      ]);
+      const finished = await waitForPostTranslationJob(result.job.id);
+      if (!finished.targetPostId) throw new Error('翻译完成但未找到译文草稿。');
+      window.location.assign(
+        `/admin/posts/${encodeURIComponent(finished.targetPostId)}/edit`,
       );
+    } catch (caught) {
+      setTranslateError(caught instanceof Error ? caught.message : 'AI 翻译失败，请稍后重试。');
+    } finally {
       setTranslateBusy(null);
     }
   }
 
+  async function createAiTranslation(target: Locale): Promise<void> {
+    await requestAiTranslation(target, 'ai');
+  }
+
   async function retranslateTranslation(target: Locale): Promise<void> {
-    if (!postId || !csrfToken || translateBusy || dirty) return;
-    if (!selectedModel) {
-      setTranslateError('当前没有可用 AI 模型，请先在 AI 设置中配置 Provider 与密钥。');
-      return;
-    }
-    setTranslateBusy({ locale: target, mode: 'retranslate' });
-    setTranslateError(null);
-    try {
-      const result = await apiJson<{ post: { id: string }; created: boolean }>(
-        `/api/posts/${encodeURIComponent(postId)}/translate`,
-        {
-          method: 'POST',
-          csrfToken,
-          body: JSON.stringify({
-            locale: target,
-            retranslate: true,
-            providerId: selectedModel.providerId,
-            modelId: selectedModel.modelId,
-            optimize,
-            useSearch: searchAvailable && useSearch,
-            ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
-          }),
-        },
-      );
-      window.location.assign(`/admin/posts/${encodeURIComponent(result.post.id)}/edit`);
-    } catch (caught) {
-      setTranslateError(
-        caught instanceof ApiClientError ? caught.message : '重新翻译失败，请稍后重试。',
-      );
-      setTranslateBusy(null);
-    }
+    await requestAiTranslation(target, 'retranslate');
   }
 
   return (
@@ -361,30 +404,57 @@ export function EditorSettingsPanel({
                 <span className="editor-settings-label">其他语言文章</span>
                 <span className="editor-settings-meta">{otherLocalePosts.length}</span>
               </div>
-              <p className="editor-locale-hint">未关联当前翻译组，可直接打开。</p>
+              <p className="editor-locale-hint">
+                可直接打开；独立文章可关联为当前翻译组的译文，关联只调整翻译组归属，不修改内容或发布状态。
+              </p>
               <ul className="editor-locale-list">
-                {otherLocalePosts.map((entry) => (
-                  <li key={entry.id}>
-                    <a
-                      className="editor-locale-link"
-                      href={`/admin/posts/${encodeURIComponent(entry.id)}/edit`}
-                      onClick={(event) => {
-                        if (!dirty) return;
-                        event.preventDefault();
-                        setTranslateError('请先保存草稿，再切换到其他语言文章。');
-                      }}
-                      title={entry.title}
-                    >
-                      <span className="editor-locale-code">
-                        {LOCALE_META[entry.locale ?? 'zh-CN'].shortLabel}
-                      </span>
-                      <span className="editor-locale-title">{entry.title || '未命名文章'}</span>
-                      <span className="editor-locale-state">
-                        {entry.status === 'published' ? '已发布' : '草稿'}
-                      </span>
-                    </a>
-                  </li>
-                ))}
+                {otherLocalePosts.map((entry) => {
+                  const entryLocale = entry.locale ?? DEFAULT_LOCALE;
+                  const groupSize = translationGroupSizes.get(translationGroupKey(entry)) ?? 1;
+                  const independent = groupSize === 1;
+                  const localeOccupied = occupiedLocales.has(entryLocale);
+                  const attachable = independent && !localeOccupied;
+                  const attaching = attachBusyId === entry.id;
+                  return (
+                    <li className="editor-locale-row" key={entry.id}>
+                      <a
+                        className="editor-locale-link"
+                        href={`/admin/posts/${encodeURIComponent(entry.id)}/edit`}
+                        onClick={(event) => {
+                          if (!dirty) return;
+                          event.preventDefault();
+                          setTranslateError('请先保存草稿，再切换到其他语言文章。');
+                        }}
+                        title={entry.title}
+                      >
+                        <span className="editor-locale-code">
+                          {LOCALE_META[entryLocale].shortLabel}
+                        </span>
+                        <span className="editor-locale-title">{entry.title || '未命名文章'}</span>
+                        <span className="editor-locale-state">
+                          {entry.status === 'published' ? '已发布' : '草稿'}
+                        </span>
+                      </a>
+                      <button
+                        className="admin-btn admin-btn--sm editor-locale-retranslate"
+                        disabled={!attachable || dirty || attachBusyId !== null}
+                        onClick={() => void attachTranslation(entry)}
+                        title={
+                          dirty
+                            ? '请先保存草稿，再关联译文。'
+                            : localeOccupied
+                              ? `当前翻译组已存在${LOCALE_META[entryLocale].label}版本。`
+                              : !independent
+                                ? '该文章已属于其他翻译组，不能直接关联。'
+                                : '关联为当前翻译组的译文；不会修改内容或发布状态。'
+                        }
+                        type="button"
+                      >
+                        {attaching ? '关联中…' : '关联'}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}

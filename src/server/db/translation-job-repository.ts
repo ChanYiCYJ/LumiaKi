@@ -4,15 +4,18 @@ import type { Locale } from '@/i18n/config';
 
 export type TranslationJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 export type TranslationJobTrigger = 'manual' | 'source_published' | 'retry';
+export type TranslationEntityType = 'post' | 'page';
 
 export interface TranslationJobRecord {
   id: string;
-  entityType: 'post';
+  entityType: TranslationEntityType;
+  /** Source post id, or source page id when entityType is "page". */
   sourcePostId: string;
   translationGroupId: string;
   sourceLocale: string;
   sourceRevisionId: string;
   targetLocale: Locale;
+  /** Target post id, or target page id when entityType is "page". */
   targetPostId: string | null;
   targetRevisionId: string | null;
   status: TranslationJobStatus;
@@ -70,7 +73,7 @@ const JOB_COLUMNS = `id, entity_type, source_post_id, translation_group_id, sour
 function mapJob(row: TranslationJobRow): TranslationJobRecord {
   return {
     id: row.id,
-    entityType: 'post',
+    entityType: row.entity_type === 'page' ? 'page' : 'post',
     sourcePostId: row.source_post_id,
     translationGroupId: row.translation_group_id,
     sourceLocale: row.source_locale,
@@ -98,6 +101,7 @@ function mapJob(row: TranslationJobRow): TranslationJobRecord {
 }
 
 export interface CreateTranslationJobInput {
+  entityType?: TranslationEntityType;
   sourcePostId: string;
   translationGroupId: string;
   sourceLocale: Locale;
@@ -122,6 +126,7 @@ export class TranslationJobRepository {
   constructor(private readonly db: Db) {}
 
   async findActive(
+    entityType: TranslationEntityType,
     translationGroupId: string,
     targetLocale: Locale,
     sourceRevisionId: string,
@@ -129,11 +134,11 @@ export class TranslationJobRepository {
     const row = await this.db
       .prepare(
         `SELECT ${JOB_COLUMNS} FROM translation_jobs
-         WHERE translation_group_id = ? AND target_locale = ? AND source_revision_id = ?
+         WHERE entity_type = ? AND translation_group_id = ? AND target_locale = ? AND source_revision_id = ?
            AND status IN ('queued', 'running')
          ORDER BY created_at DESC LIMIT 1`,
       )
-      .bind(translationGroupId, targetLocale, sourceRevisionId)
+      .bind(entityType, translationGroupId, targetLocale, sourceRevisionId)
       .first<TranslationJobRow>();
     return row ? mapJob(row) : null;
   }
@@ -149,35 +154,72 @@ export class TranslationJobRepository {
   async listForGroup(
     translationGroupId: string,
     limit = 30,
+    entityType: TranslationEntityType = 'post',
   ): Promise<TranslationJobRecord[]> {
     const { results } = await this.db
       .prepare(
         `SELECT ${JOB_COLUMNS} FROM translation_jobs
-         WHERE translation_group_id = ?
+         WHERE entity_type = ? AND translation_group_id = ?
          ORDER BY created_at DESC LIMIT ?`,
       )
-      .bind(translationGroupId, Math.min(Math.max(limit, 1), 100))
+      .bind(entityType, translationGroupId, Math.min(Math.max(limit, 1), 100))
       .all<TranslationJobRow>();
     return (results ?? []).map(mapJob);
   }
 
   async listLatestForTarget(
     targetPostId: string,
+    entityType: TranslationEntityType = 'post',
   ): Promise<TranslationJobRecord | null> {
     const row = await this.db
       .prepare(
         `SELECT ${JOB_COLUMNS} FROM translation_jobs
-         WHERE target_post_id = ? ORDER BY created_at DESC LIMIT 1`,
+         WHERE entity_type = ? AND target_post_id = ? ORDER BY created_at DESC LIMIT 1`,
       )
-      .bind(targetPostId)
+      .bind(entityType, targetPostId)
       .first<TranslationJobRow>();
     return row ? mapJob(row) : null;
+  }
+
+  /** Queued jobs across posts and pages; manual requests are handled first. */
+  async listQueued(limit = 4): Promise<TranslationJobRecord[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT ${JOB_COLUMNS} FROM translation_jobs
+         WHERE status = 'queued'
+         ORDER BY CASE WHEN trigger = 'manual' THEN 0 ELSE 1 END, created_at
+         LIMIT ?`,
+      )
+      .bind(Math.min(Math.max(limit, 1), 20))
+      .all<TranslationJobRow>();
+    return (results ?? []).map(mapJob);
+  }
+
+  /**
+   * A Worker can be canceled mid-run (for example after waitUntil's grace
+   * window). Mark old running rows failed so the queue and editor can recover.
+   */
+  async failStaleRunning(before: string): Promise<number> {
+    const now = isoNow();
+    const result = await this.db
+      .prepare(
+        `UPDATE translation_jobs
+         SET status = 'failed', error_code = 'TRANSLATION_INTERRUPTED',
+             error_message = '翻译任务执行被中断，请重新发起翻译。',
+             finished_at = ?, updated_at = ?
+         WHERE status = 'running' AND updated_at < ?`,
+      )
+      .bind(now, now, before)
+      .run();
+    return changesOf(result);
   }
 
   async create(
     input: CreateTranslationJobInput,
   ): Promise<{ job: TranslationJobRecord; created: boolean }> {
+    const entityType = input.entityType ?? 'post';
     const active = await this.findActive(
+      entityType,
       input.translationGroupId,
       input.targetLocale,
       input.sourceRevisionId,
@@ -192,10 +234,11 @@ export class TranslationJobRepository {
             (id, entity_type, source_post_id, translation_group_id, source_locale,
              source_revision_id, target_locale, status, trigger, provider_id, model_id,
              optimize, use_search, instructions, search_query, actor_id, created_at, updated_at)
-           VALUES (?, 'post', ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           id,
+          entityType,
           input.sourcePostId,
           input.translationGroupId,
           input.sourceLocale,
@@ -215,6 +258,7 @@ export class TranslationJobRepository {
         .run();
     } catch (error) {
       const raced = await this.findActive(
+        entityType,
         input.translationGroupId,
         input.targetLocale,
         input.sourceRevisionId,

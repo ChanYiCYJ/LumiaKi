@@ -91,13 +91,13 @@ data: {"type":"agent_start","runId":"…","sequence":1,"timestamp":…,"payload"
 
 | 参数 | Fast | Auto | Deep |
 | --- | --- | --- | --- |
-| `maxTurns` | 5 | 10 | 16 |
-| `maxToolCalls` | 8 | 20 | 40 |
-| `maxToolCallsPerTurn` | 5 | 8 | 12 |
-| `maxTotalTokens` | 30,000 | 90,000 | 220,000 |
-| `finalizeAtTurn` | 3 | 8 | 13 |
-| `finalizeAtToolCalls` | 4 | 16 | 32 |
-| `maxContextChars` | 60,000 | 120,000 | 240,000 |
+| `maxTurns` | 8 | 24 | 40 |
+| `maxToolCalls` | 16 | 64 | 120 |
+| `maxToolCallsPerTurn` | 6 | 12 | 20 |
+| `maxTotalTokens` | 60,000 | 180,000 | 400,000 |
+| `finalizeAtTurn` | 7 | 22 | 38 |
+| `finalizeAtToolCalls` | 14 | 58 | 112 |
+| `maxContextChars` | 80,000 | 160,000 | 240,000 |
 
 `BudgetTracker` 行为：
 
@@ -107,6 +107,10 @@ data: {"type":"agent_start","runId":"…","sequence":1,"timestamp":…,"payload"
 - `snapshot()` 用于观测与测试。
 
 系统 Prompt 的 Workflow section 明确提示“收尾阶段不要再调用工具”；Runtime 的 `beforeToolCall` 也禁止工具。
+
+工具调度：`ToolExecutor.toPiTools()` 为只读工具设置 `executionMode: 'parallel'`，写入/高风险工具保持 `'sequential'`；`AgentRuntime` 开启 `toolExecution: 'parallel'`，因此一次模型回合内的多个独立查询可以并行执行，而写入、审批与重放仍按顺序经过 `ToolGuard`/`beforeToolCall`。`AiChat` 对普通全局对话使用 `auto`，带 `scopePageId` 的 Studio Pilot 使用 `deep`。所有工具调用仍受上面的回合、工具次数与 Token 硬上限约束，收尾阈值始终早于硬上限，以保留最终无工具回答。
+
+文章编辑器内的浏览器 Agent 不属于上述服务端 Runtime；其 `@haklex/rich-agent-core` 执行器当前固定单次 20 回合。`BlogEditor.runAgent` 会在一次 `useAgentLoop.run()` 以工具组结束（说明达到回合上限而非正常给出答案）时，用已有的消息历史与文档快照自动续跑最多两段，即最多 60 回合；用户仍经过 Haklex Diff Review 接受修改，续跑不会绕过写库边界。
 
 ## 5. Provider / Model Gateway
 

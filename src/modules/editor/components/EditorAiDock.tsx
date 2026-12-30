@@ -140,7 +140,7 @@ function ThinkingBlock({
   }, [bubble.content, bubble.rawText, bubble.steps]);
 
   return (
-    <details className="ai-trace editor-ai-thinking" open={Boolean(bubble.isStreaming)}>
+    <details className="ai-trace editor-ai-thinking">
       <summary>
         {bubble.isStreaming ? (
           <LoaderCircle aria-hidden="true" className="ai-spin" size={12} />
@@ -148,7 +148,7 @@ function ThinkingBlock({
           <Check aria-hidden="true" size={12} />
         )}
         <span>{bubble.isStreaming ? '正在思考…' : '思考过程'}</span>
-        {!bubble.isStreaming && steps.length > 0 && (
+        {steps.length > 0 && (
           <span className="ai-trace-ok">{steps.length} 个步骤</span>
         )}
       </summary>

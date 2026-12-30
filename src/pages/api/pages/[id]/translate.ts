@@ -3,14 +3,34 @@ import { getEnv } from '@/server/env';
 import { withApi, jsonResponse, parseJsonBody, requireAuth } from '@/server/http/api';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@/server/http/errors';
 import { PageRepository } from '@/server/db/page-repository';
-import { AuditRepository } from '@/server/db/audit-repository';
-import { PageService, pageToRecord } from '@/server/services/page-service';
-import { buildAiStack } from '@/server/services/ai-stack';
-import { recordAudit } from '@/server/services/audit-helper';
-import { getDocumentCodec } from '@/modules/editor/adapters/document-adapter';
 import { aiTranslationRequestSchema } from '@/server/validation/translation';
 import { LOCALE_META } from '@/i18n/config';
 import { requireMultilingual } from '@/server/services/multilingual';
+import {
+  enqueuePageTranslationJob,
+  listPageTranslationJobs,
+  schedulePageTranslationJob,
+} from '@/server/services/translation-job-service';
+
+export const GET: APIRoute = withApi(
+  async (context, rawAuth) => {
+    requireAuth(rawAuth);
+    const id = context.params.id;
+    if (!id) throw new NotFoundError('页面不存在');
+    const env = getEnv();
+    const source = await new PageRepository(env.DB).getCurrentById(id);
+    if (!source) throw new NotFoundError('页面不存在');
+    const result = await listPageTranslationJobs(env, id);
+    return jsonResponse(
+      {
+        groupId: result.groupId,
+        jobs: result.jobs,
+      },
+      context,
+    );
+  },
+  { auth: 'required', csrf: false },
+);
 
 export const POST: APIRoute = withApi(
   async (context, rawAuth) => {
@@ -37,78 +57,28 @@ export const POST: APIRoute = withApi(
       );
     }
 
-    const stack = await buildAiStack({
-      env,
-      user: auth.user,
-      requestId: context.locals.requestId,
-      selection: {
-        ...(input.providerId ? { providerId: input.providerId } : {}),
-        ...(input.modelId ? { modelId: input.modelId } : {}),
-      },
-    });
-    const result = await stack.translationGenerator.translatePage({
-      sourceLocale: source.locale,
+    const job = await enqueuePageTranslationJob(env, {
+      sourcePageId: id,
       targetLocale: input.locale,
-      title: source.title,
-      schema: source.schema,
+      actorId: auth.user.id,
+      ...(input.providerId ? { providerId: input.providerId } : {}),
+      ...(input.modelId ? { modelId: input.modelId } : {}),
       optimize: input.optimize,
       useSearch: input.useSearch,
       ...(input.instructions ? { instructions: input.instructions } : {}),
       ...(input.searchQuery ? { searchQuery: input.searchQuery } : {}),
-      signal: context.request.signal,
     });
+    if (!job) throw new NotFoundError('原文页面不存在，无法翻译');
 
-    const service = new PageService(repo, getDocumentCodec());
-    const created = await service.createPageTranslation(source.id, input.locale, auth.user.id);
-    if (!created) throw new NotFoundError('页面不存在');
-    if (!created.created) {
-      throw new ConflictError(
-        `该页面已存在 ${LOCALE_META[input.locale].label} 版本，请先编辑现有译文。`,
-      );
+    // The model call runs after this response via schedulePageTranslationJob.
+    // The editor polls GET /api/pages/:id/translate and opens job.targetPostId.
+    const cf = (context.locals as { cfContext?: { waitUntil(promise: Promise<unknown>): void } })
+      .cfContext;
+    if (job.status === 'queued' || job.status === 'running') {
+      schedulePageTranslationJob(env, job.id, cf);
     }
-    await service.savePageDraft({
-      id: created.record.id,
-      title: result.title,
-      schema: result.schema,
-      actorId: auth.user.id,
-    });
-    const fresh = await repo.getCurrentById(created.record.id);
 
-    await recordAudit(new AuditRepository(env.DB), {
-      requestId: context.locals.requestId,
-      actorId: auth.user.id,
-      action: 'page.ai_translate',
-      resourceType: 'page',
-      resourceId: created.record.id,
-      metadata: {
-        sourcePageId: source.id,
-        locale: input.locale,
-        providerId: stack.resolved.provider.id,
-        modelId: stack.resolved.model.id,
-        optimize: input.optimize,
-        useSearch: input.useSearch,
-        search: result.search ?? null,
-        usage: result.usage,
-        warnings: result.warnings?.length ?? 0,
-        created: true,
-      },
-    });
-
-    return jsonResponse(
-      {
-        page: pageToRecord(fresh ?? created.record),
-        created: true,
-        translation: {
-          providerId: stack.resolved.provider.id,
-          modelId: stack.resolved.model.id,
-          usage: result.usage,
-          warnings: result.warnings ?? [],
-          search: result.search ?? null,
-        },
-      },
-      context,
-      { status: 201 },
-    );
+    return jsonResponse({ job, created: true }, context, { status: 202 });
   },
   {
     auth: 'required',

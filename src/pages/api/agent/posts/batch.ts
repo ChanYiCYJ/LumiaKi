@@ -7,7 +7,10 @@ import { PostRepository } from '@/server/db/post-repository';
 import { ContentService } from '@/server/services/content-service';
 import { recordAudit } from '@/server/services/audit-helper';
 import { agentPostBatchSchema } from '@/server/validation/agent';
-import { scheduleAutoPostTranslations } from '@/server/services/translation-job-service';
+import {
+  enqueueAutoPostTranslations,
+  schedulePostTranslationJobs,
+} from '@/server/services/translation-job-service';
 
 export const POST: APIRoute = withAgentApi(
   { scope: null, rateLimit: { scope: 'agent:posts-batch', limit: 30, windowSeconds: 60 } },
@@ -38,6 +41,7 @@ export const POST: APIRoute = withAgentApi(
     const service = new ContentService(repo);
     const succeeded: string[] = [];
     const failed: Array<{ id: string; message: string }> = [];
+    const pendingTranslationJobs: string[] = [];
     for (const id of ids) {
       try {
         const existing = await service.getCurrentPost(id);
@@ -56,9 +60,14 @@ export const POST: APIRoute = withAgentApi(
         }
         succeeded.push(id);
         try {
-          await scheduleAutoPostTranslations(env, id, actor.user.id, cf);
+          const queued = await enqueueAutoPostTranslations(env, id, actor.user.id);
+          for (const job of queued) {
+            if (job.status === 'queued' || job.status === 'running') {
+              pendingTranslationJobs.push(job.id);
+            }
+          }
         } catch (error) {
-          console.error('[agent/posts/batch] translation scheduling failed', {
+          console.error('[agent/posts/batch] translation enqueue failed', {
             id,
             message: error instanceof Error ? error.message : String(error),
           });
@@ -75,6 +84,12 @@ export const POST: APIRoute = withAgentApi(
         failed.push({ id, message: error instanceof Error ? error.message : '发布失败' });
       }
     }
+    schedulePostTranslationJobs(
+      env,
+      pendingTranslationJobs,
+      cf,
+      `agent-batch:${pendingTranslationJobs.length}`,
+    );
     await recordAudit(audit, {
       requestId: context.locals.requestId,
       actorId: actor.user.id,

@@ -3,14 +3,12 @@ import { getEnv } from '@/server/env';
 import { withApi, jsonResponse, parseJsonBody, requireAuth } from '@/server/http/api';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@/server/http/errors';
 import { PostRepository } from '@/server/db/post-repository';
-import { TranslationJobRepository } from '@/server/db/translation-job-repository';
-import { ContentService, postToDocument } from '@/server/services/content-service';
 import { aiTranslationRequestSchema } from '@/server/validation/translation';
 import { LOCALE_META } from '@/i18n/config';
 import {
   enqueuePostTranslationJob,
   listTranslationJobs,
-  runPostTranslationJob,
+  schedulePostTranslationJobs,
 } from '@/server/services/translation-job-service';
 import { requireMultilingual } from '@/server/services/multilingual';
 
@@ -72,37 +70,23 @@ export const POST: APIRoute = withApi(
     });
     if (!job) throw new NotFoundError('原文不存在，无法翻译');
 
-    if (job.status === 'queued') {
-      // Manual requests are synchronous so the editor can open the fresh draft;
-      // the same runner is used by background automatic jobs.
-      await runPostTranslationJob(env, job.id);
+    // Manual translations use the same durable job runner as automatic jobs.
+    // Return immediately so long model calls never block the editor request;
+    // the client polls GET /api/posts/:id/translate for the target id.
+    const cf = (context.locals as { cfContext?: { waitUntil(promise: Promise<unknown>): void } })
+      .cfContext;
+    if (job.status === 'queued' || job.status === 'running') {
+      schedulePostTranslationJobs(env, [job.id], cf, `manual:${id}`);
     }
-    const finished = await new TranslationJobRepository(env.DB).getById(job.id);
-    if (!finished || finished.status !== 'completed' || !finished.targetPostId) {
-      throw new ConflictError(
-        finished?.status === 'running'
-          ? '翻译任务正在进行中，请稍后刷新查看。'
-          : finished?.errorMessage || '翻译任务未完成，请稍后重试。',
-      );
-    }
-
-    const fresh = await repo.getCurrentById(finished.targetPostId);
-    if (!fresh) throw new NotFoundError('译文草稿不存在');
-    const service = new ContentService(repo);
-    const taxonomy = await service.getTaxonomy(fresh.id);
 
     return jsonResponse(
       {
-        post: {
-          ...postToDocument(fresh),
-          taxonomy,
-        },
+        job,
         created: !existing,
         retranslated: Boolean(existing),
-        job: finished,
       },
       context,
-      { status: existing ? 200 : 201 },
+      { status: 202 },
     );
   },
   {

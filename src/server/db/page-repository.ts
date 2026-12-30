@@ -88,6 +88,26 @@ export interface PageTranslationSummary {
   hasUnpublishedChanges: boolean;
 }
 
+export type AttachPageTranslationFailure =
+  | 'source_not_found'
+  | 'target_not_found'
+  | 'self'
+  | 'same_locale'
+  | 'target_linked'
+  | 'locale_occupied'
+  | 'conflict';
+
+export type AttachPageTranslationResult =
+  | {
+      ok: true;
+      source: PageRecordDb;
+      target: PageRecordDb;
+      groupId: string;
+      previousGroupId: string;
+      attached: boolean;
+    }
+  | { ok: false; reason: AttachPageTranslationFailure };
+
 export class PageRepository {
   constructor(private readonly db: Db) {}
 
@@ -219,6 +239,84 @@ export class PageRepository {
     const record = await this.getCurrentById(id);
     if (!record) return null;
     return { record, created: true };
+  }
+
+  /**
+   * Attaches an independent single-member page group to the current group.
+   * Only the group relationship changes; revisions and publish state remain.
+   */
+  async attachTranslation(
+    sourceId: string,
+    targetId: string,
+  ): Promise<AttachPageTranslationResult> {
+    const source = await this.getCurrentById(sourceId);
+    if (!source) return { ok: false, reason: 'source_not_found' };
+    if (sourceId === targetId) return { ok: false, reason: 'self' };
+    const target = await this.getCurrentById(targetId);
+    if (!target) return { ok: false, reason: 'target_not_found' };
+    if (target.locale === source.locale) return { ok: false, reason: 'same_locale' };
+
+    const groupId = source.translationGroupId ?? source.id;
+    const previousGroupId = target.translationGroupId ?? target.id;
+    const existing = await this.getCurrentByGroupAndLocale(groupId, target.locale);
+    if (existing) {
+      return existing.id === target.id
+        ? { ok: true, source, target: existing, groupId, previousGroupId, attached: false }
+        : { ok: false, reason: 'locale_occupied' };
+    }
+
+    const groupSize = await this.db
+      .prepare(
+        `SELECT COUNT(*) AS total FROM pages
+         WHERE COALESCE(translation_group_id, id) = ?`,
+      )
+      .bind(previousGroupId)
+      .first<{ total: number }>();
+    if (Number(groupSize?.total ?? 0) !== 1) {
+      return { ok: false, reason: 'target_linked' };
+    }
+
+    const statements = [
+      this.db
+        .prepare(
+          `UPDATE pages SET translation_group_id = ?
+           WHERE id = ? AND translation_group_id IS NULL`,
+        )
+        .bind(groupId, source.id),
+      this.db
+        .prepare(
+          `UPDATE pages SET translation_group_id = ?
+           WHERE id = ? AND (translation_group_id IS NULL OR translation_group_id = ?)`,
+        )
+        .bind(groupId, target.id, previousGroupId),
+    ];
+    try {
+      await this.db.batch(statements);
+    } catch (error) {
+      const raced = await this.getCurrentByGroupAndLocale(groupId, target.locale);
+      if (raced && raced.id !== target.id) return { ok: false, reason: 'locale_occupied' };
+      console.error('[pages] attach translation failed', error);
+      return { ok: false, reason: 'conflict' };
+    }
+    const [freshSource, freshTarget] = await Promise.all([
+      this.getCurrentById(source.id),
+      this.getCurrentById(target.id),
+    ]);
+    if (
+      !freshSource ||
+      !freshTarget ||
+      (freshTarget.translationGroupId ?? freshTarget.id) !== groupId
+    ) {
+      return { ok: false, reason: 'conflict' };
+    }
+    return {
+      ok: true,
+      source: freshSource,
+      target: freshTarget,
+      groupId,
+      previousGroupId,
+      attached: true,
+    };
   }
 
   async getPublishedTranslationsForGroup(

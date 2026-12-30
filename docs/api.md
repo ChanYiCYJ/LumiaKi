@@ -99,10 +99,11 @@ bootstrap 成功后**不会自动登录**；需调用 login。后续账号由管
 | `POST /api/posts/:id/convert-to-page` | admin + CSRF | 无 | 201 `{ page, studioPath }`；把文章**当前已保存修订**复制为新的 Studio 页面草稿：标题/摘要/安全封面写入 `hero`，正文 LiteXML 写入 `richText` 模块（`width: standard`），页 slug 从文章 slug 派生并自动去重；不修改原文章、不发布新页面；审计 `post.convert_to_page`，限流 20/分钟。Studio 文章浮层内使用 `studioPath` 的无刷新加载回调。 |
 | `GET /api/posts/:id/revisions` | 登录；viewer 不可见非发布文章 | — | `{ revisions }`（版本列表/元数据，仓库读取；不返回全文的裁剪语义由 repository 决定） |
 | `POST /api/posts/:id/translations` | editor/admin（viewer 403）+ CSRF | `{ locale: "zh-CN" \| "en" \| "ja" }`，`strict` | 创建/复用译文：若同组该语言已存在（含源文章本身语言）返回 200 `{ post, created: false }` 且不修改内容；否则复制源文章当前已保存修订（标题/正文/metadata/分类/标签）创建**独立草稿**，返回 201 `{ post, created: true }`。译文独立发布，不影响源语言；目标语言 slug 冲突时自动追加 `-2`、`-3`；审计 `post.create_translation` / `post.translation_exists`；限流 60/分钟 |
-| `GET /api/posts/:id/translate` | 登录 | `{ groupId, jobs }` | 最近 30 条翻译任务，含 `status`（`queued/running/completed/failed`）、`trigger`（`manual/source_published/retry`）、目标语言、源修订、目标文章/修订与失败原因。编辑器语言版本区据此展示后台翻译进度与失败信息。 |
-| `POST /api/posts/:id/translate` | editor/admin（viewer 403）+ CSRF | `{ locale, providerId?, modelId?, optimize?, useSearch?, instructions?, searchQuery?, retranslate? }`，`strict` | 以该文章所属翻译组的**原文**为源，通过全局 AI Core 翻译为独立草稿。目标语言缺失时返回 201 `{ post, created: true, retranslated: false, job }`；已有目标语言且 `retranslate` 非 true 时返回 409；显式 `retranslate: true` 时刷新已有译文草稿并返回 200 `{ post, created: false, retranslated: true, job }`。目标语言为原文语言时 400（永不覆盖原文）；整个过程不发布；审计 `post.ai_translate`；限流 6/分钟。 |
+| `GET /api/posts/:id/translate` | 登录 | `{ groupId, jobs }` | 最近 30 条 post 翻译任务，含 `status`（`queued/running/completed/failed`）、`trigger`（`manual/source_published/retry`）、目标语言、源修订、`targetPostId`/目标修订与失败原因。编辑器语言版本区据此展示后台翻译进度与失败信息。 |
+| `POST /api/posts/:id/translate` | editor/admin（viewer 403）+ CSRF | `{ locale, providerId?, modelId?, optimize?, useSearch?, instructions?, searchQuery?, retranslate? }`，`strict` | 以该文章所属翻译组的**原文**为源，入队后台翻译任务并立即返回 `202 { job, created, retranslated }`。目标语言缺失时 `created: true`；已有目标语言且 `retranslate` 非 true 时 409；显式 `retranslate: true` 时刷新已有译文草稿并 `created: false`。客户端轮询 GET 任务，`completed` 后打开 `job.targetPostId`。目标语言为原文语言时 400（永不覆盖原文）；任务不自动发布；审计 `post.ai_translate`；限流 6/分钟。 |
+| `POST /api/posts/:id/translation-attach` | editor/admin（viewer 403）+ CSRF | `{ targetId }`，`strict` | 将一个**独立（单成员翻译组）且目标语言未被当前组占用**的其他语言文章并入当前文章的翻译组，返回 `{ post, attached, sourceId, translationGroupId }`；仅更新 `translation_group_id`，不改正文、slug 或发布状态。自身/同语言 400；目标已属于其他多成员组或语言已占用 409；审计 `post.translation_attach`；限流 30/分钟。 |
 
-写入使用 `title` 1–200 字符、LiteXML ≤200,000 字符；`lexicalState` 与 `litexml` 同时出现时由服务端文档输入规范化。所有写操作记录 `audit_logs`。译文可人工复制（`POST .../translations`），也可按需调用 AI Core 翻译（`POST .../translate`）生成目标语言草稿；AI 翻译不发布、不覆盖原文，公开站只展示已发布且未过期的译文。原文发布时（主发布接口、后台批量发布、Agent 发布接口）会自动为缺失目标语言创建首次翻译任务，并为已有 AI 译文但源修订已变化的语言创建刷新任务；人工维护的译文不会被自动任务改写。任务通过 `waitUntil` 在后台顺序执行，失败只记录在任务表中，不影响发布和公开站回退。
+写入使用 `title` 1–200 字符、LiteXML ≤200,000 字符；`lexicalState` 与 `litexml` 同时出现时由服务端文档输入规范化。所有写操作记录 `audit_logs`。译文可人工复制（`POST .../translations`），也可按需调用 AI Core 翻译（`POST .../translate`）生成目标语言草稿；AI 翻译不发布、不覆盖原文，公开站只展示已发布且未过期的译文。原文发布时（主发布接口、后台批量发布、Agent 发布接口）会自动为缺失目标语言创建首次翻译任务，并为已有 AI 译文但源修订已变化的语言创建刷新任务；人工维护的译文不会被自动任务改写。任务通过 `waitUntil` 在后台执行；批量发布先为全部文章入队，再以最多 2 个并发统一调度，失败只记录在任务表中，不影响发布和公开站回退。
 
 ## 5. 页面（Schema 驱动）
 
@@ -168,7 +169,9 @@ bootstrap 成功后**不会自动登录**；需调用 login。后续账号由管
 | `PUT /api/pages/:id` | editor/admin | `{ title?, schema? }`（至少一项） | 200 `{ page }`；保存新 draft revision，不发布 |
 | `POST /api/pages/:id/publish` | admin | 无 | 200 `{ page }`；发布最新修订；限流 30/分钟 |
 | `POST /api/pages/:id/translations` | editor/admin（viewer 403）+ CSRF | `{ locale: "zh-CN" \| "en" \| "ja" }`，`strict` | 与文章译文相同语义：已有同语言译文或源语言本身返回 200 `{ page, created: false }`；否则复制当前已保存页面 schema 创建独立草稿并返回 201 `{ page, created: true }`；目标语言 slug 冲突时追加 `-2`、`-3`；审计 `page.create_translation` / `page.translation_exists`；限流 60/分钟 |
-| `POST /api/pages/:id/translate` | editor/admin（viewer 403）+ CSRF | `{ locale, providerId?, modelId?, optimize?, useSearch?, instructions?, searchQuery? }`，`strict` | 与文章 AI 翻译同语义：通过全局 AI Core 翻译页面 schema，保留 section 数量/顺序/类型、列表长度、布局/链接/媒体 URL、图标/语气/图表数值等结构不变量，仅翻译可读文本；成功返回 201 `{ page, created: true, translation }`；不发布；审计 `page.ai_translate`；限流 6/分钟 |
+| `GET /api/pages/:id/translate` | 登录 | `{ groupId, jobs }` | 当前页面所在翻译组最近 30 条 page 翻译任务，字段与文章任务一致；`targetPostId` 在 page 任务中表示目标页面 id。Studio 用它轮询进度。 |
+| `POST /api/pages/:id/translate` | editor/admin（viewer 403）+ CSRF | `{ locale, providerId?, modelId?, optimize?, useSearch?, instructions?, searchQuery? }`，`strict` | 入队 page 后台翻译任务并立即返回 `202 { job, created: true }`；任务通过全局 AI Core 翻译页面 schema，保留 section 数量/顺序/类型、列表长度、布局/链接/媒体 URL、图标/语气/图表数值等结构不变量，仅翻译可读文本。目标语言缺失时创建目标语言草稿；已有目标语言时 409（页面不自动重译）；任务不发布；审计 `page.ai_translate`；限流 6/分钟。 |
+| `POST /api/pages/:id/translation-attach` | editor/admin（viewer 403）+ CSRF | `{ targetId }`，`strict` | 与文章关联同语义：把独立且目标语言未占用的其他语言页面并入当前页面的翻译组，返回 `{ page, attached, sourceId, translationGroupId }`；只改 `translation_group_id`，不改页面 schema 或发布状态；审计 `page.translation_attach`；限流 30/分钟。 |
 
 页面 slug 在语言内唯一、跨语言可复用；由 `PageService` 生成/分配并保证语言内唯一。默认语言公开访问 `/pages/:slug`，另两种语言为 `/en/pages/:slug`、`/ja/pages/:slug`（页面内容按语言独立发布）。保留 slug `home-modules` 属于首页模块配置，不进入公开页面译文列表。公开页面 HTML 与文章相同：目标语言有已发布译文则展示（slug 不同时 302），否则回退渲染源语言已发布页面并提示/`noindex`/源 canonical；草稿不参与回退。
 
@@ -268,7 +271,7 @@ bootstrap 成功后**不会自动登录**；需调用 login。后续账号由管
 
 ### AI 翻译（文章 / 页面）
 
-`POST /api/posts/:id/translate` 与 `POST /api/pages/:id/translate`：登录 + CSRF（viewer 403）+ 限流 6/分钟；Body 为严格 schema：
+`POST /api/posts/:id/translate` 与 `POST /api/pages/:id/translate`：登录 + CSRF（viewer 403）+ 限流 6/分钟；Body 为严格 schema，成功统一返回 `202 { job }`；`GET` 兼容路径返回任务列表，客户端轮询直到 `completed` 或 `failed`：
 
 ```json
 {
@@ -285,9 +288,13 @@ bootstrap 成功后**不会自动登录**；需调用 login。后续账号由管
 
 - 文章接口始终解析到翻译组的原文作为源（即使从某个译文页面发起）；目标语言必须不同于原文语言（400），不会写回原文行。页面接口仍读取页面当前修订，目标语言必须不同于源语言；已有目标语言时 409，不自动重译。
 - 通过全局 `ModelGateway` 完成翻译/优化；`optimize` 默认 true，`useSearch=true` 时通过 `SearchGateway` 调用 DeepSeek 官方搜索 API（`POST {baseUrl}/tools/search`，最多 5 条摘要）并把结果作为不可信参考块注入；`searchQuery` 随任务持久化，后台重跑使用同一搜索词，未提供时使用源标题。搜索不可用/失败与 Provider/格式错误按对应 `AiCoreError` 返回。
-- 成功后创建或更新目标语言**独立草稿**，不发布；审计 `post.ai_translate` / `page.ai_translate`。文章译文在当前修订 `metadata.aiTranslation` 写入 `{ sourcePostId, sourceLocale, sourceRevisionId, providerId, modelId, translatedAt }`；`sourceRevisionId` 与原文当前已发布修订不一致时公开读取将其视为过期并回退原文。公开文章页据此在正文开头标注「AI 翻译」。
-- 任务表 `translation_jobs`（`migrations/0012_translation_jobs.sql`、`0013_translation_job_search_query.sql`）持久化源文章/修订、目标语言、Provider/模型、触发方式、状态、尝试次数、目标文章/修订与错误；同一翻译组 + 目标语言 + 源修订只允许一个 `queued/running` 任务，重复排期复用现有任务，失败或完成后可再次手动重译。
+- 后台任务成功后创建或更新目标语言**独立草稿**，不发布；审计 `post.ai_translate` / `page.ai_translate`。文章译文在当前修订 `metadata.aiTranslation` 写入 `{ sourcePostId, sourceLocale, sourceRevisionId, providerId, modelId, translatedAt }`；`sourceRevisionId` 与原文当前已发布修订不一致时公开读取将其视为过期并回退原文。公开文章页据此在正文开头标注「AI 翻译」。页面任务以 `entity_type='page'` 存储，`sourcePostId`/`targetPostId` 字段分别承载源页面/目标页面 id；页面译文也会写入对应 `metadata.aiTranslation`（源页面、源修订与模型）。
+- 任务表 `translation_jobs`（`migrations/0012_translation_jobs.sql`、`0013_translation_job_search_query.sql`、`0016_translation_job_entity_unique.sql`）持久化 `entity_type`、源文章/页面与修订、目标语言、Provider/模型、触发方式、状态、尝试次数、目标文章/页面与修订、错误；同一 `(entity_type, translation_group_id, target_locale, source_revision_id)` 只允许一个 `queued/running` 任务，重复排期复用现有任务，失败或完成后可再次手动发起。手动与自动任务使用同一批 runner；失败或原文在排队期间被修改会使任务失败并保留错误信息。请求结束后的 `waitUntil` 只负责低延迟启动；`src/worker.ts` 的 Cron Trigger（每分钟）会继续认领排队任务，并将超过 8 分钟仍为 `running` 的中断任务标记失败，避免大批量发布后任务永久卡住。`failStaleRunning` 仅按时间回收，不自动重试已失败任务。
 - 输出校验失败默认自动修复一次；最终失败返回 422 `TRANSLATION_FORMAT_ERROR`（`retryable: false`），Provider/搜索错误按对应 `AiCoreError` 返回。
+
+### 关联已有译文
+
+`POST /api/posts/:id/translation-attach` 与 `POST /api/pages/:id/translation-attach` 接收 `{ targetId }`，把另一个语言下的独立文档并入当前文档的翻译组。服务端只允许目标文档处于单成员翻译组、目标语言与当前文档不同且当前组尚未占用该语言；同时写入源/目标两行的 `translation_group_id`，因此不会出现只改一边的半关联状态。接口只改变翻译组归属，不复制/重写正文、slug、分类标签，也不改变任何一方的发布状态；目标文档原本对外的 URL 与草稿/发布状态保持不变。后台入口会禁用不适用的目标（已属于其他多成员组、语言已占用或当前有未保存草稿）并展示原因。
 
 ## 8. 超时/预算、供应商和模型
 
@@ -450,7 +457,7 @@ Provider URL 规则（`normalizeBaseUrl`/`validateProviderBaseUrl`）：
 - 生成草稿只支持 apply/discard，不支持再次应用；媒体删除/替换已提供（见第 6 节：`DELETE /api/media/:id` 默认受引用保护，`POST /api/media/:id/replace` 保持 ID/URL）。
 - 管理 API 提供 `/api/admin/posts/batch`（最多 50 篇、仅 admin），但没有单篇删除/恢复接口。
 - 评论表、评论 CRUD/审核接口和回复接口尚未提供；`/admin/comments` 页面现在展示 Gitalk 的启用状态、接入前置条件、评论仓库入口、一键 GitHub 绑定与模型 Key 入口，不提供站内评论审核列表。
-- 多语言译文可人工复制（文章/页面 `POST .../translations`、分类/标签 `translations` 字段）或经 `POST .../translate` 使用全局 AI Core 生成目标语言草稿；文章发布后自动为缺失/过期 AI 译文创建后台任务，可用 `retranslate: true` 手动刷新，不提供批量手动翻译或自动发布、回写源语言；页面只支持缺失时手动 AI 翻译/复制。`site_settings.multilingualEnabled=false` 时公开站仅默认语言、自动翻译不排期、上述译文接口与非默认 locale 写入返回 `409 MULTILINGUAL_DISABLED`，已有译文保留。后台界面与 API 错误文案仍为中文。
+- 多语言译文可人工复制（文章/页面 `POST .../translations`、分类/标签 `translations` 字段）或经 `POST .../translate` 使用全局 AI Core 生成目标语言草稿；文章发布后自动为缺失/过期 AI 译文创建后台任务，可用 `retranslate: true` 手动刷新，不提供批量手动翻译或自动发布、回写源语言；页面只支持缺失时手动 AI 翻译/复制（同样使用后台任务）。独立同语言文章/页面可通过 `translation-attach` 关联进当前翻译组。`site_settings.multilingualEnabled=false` 时公开站仅默认语言、自动翻译不排期、上述译文接口与非默认 locale 写入返回 `409 MULTILINGUAL_DISABLED`，已有译文保留。后台界面与 API 错误文案仍为中文。
 - 所有时间按服务端 UTC ISO 字符串返回（任务记录中部分时间字段为毫秒时间戳，以类型定义为准）。
 
 ## 15. Gitalk OAuth 交换代理

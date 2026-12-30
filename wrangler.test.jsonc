@@ -3,10 +3,14 @@
   // 测试站点：https://lumiaki.yogofor.top，使用独立的 D1/KV/R2 资源。
   // 部署命令：npm run deploy:test。生产站点见 wrangler.production.jsonc。
   "name": "lumia-blog",
-  // Astro 6+ uses the adapter entrypoint instead of a generated dist/_worker.js.
-  "main": "@astrojs/cloudflare/entrypoints/server",
+  // Custom entry keeps Astro's fetch handler and adds the scheduled translation
+  // queue drain. Astro still builds the Worker through the Cloudflare adapter.
+  "main": "./src/worker.ts",
   "compatibility_date": "2026-08-04",
   "compatibility_flags": ["nodejs_compat"],
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "observability": {
     "enabled": true
   },

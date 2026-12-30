@@ -5,6 +5,7 @@ import { DEFAULT_LOCALE, LOCALES, type Locale } from '@/i18n/config';
 import { parseAiTranslation } from '@/lib/content/mapper';
 import type { PostRecord } from '@/server/db/post-repository';
 import { PostRepository } from '@/server/db/post-repository';
+import { PageRepository } from '@/server/db/page-repository';
 import { ProviderRepository } from '@/server/db/provider-repository';
 import {
   TranslationJobRepository,
@@ -15,6 +16,7 @@ import { AuditRepository } from '@/server/db/audit-repository';
 import { AppError } from '@/server/http/errors';
 import { recordAudit } from '@/server/services/audit-helper';
 import { ContentService } from '@/server/services/content-service';
+import { PageService } from '@/server/services/page-service';
 import { ProviderService } from '@/server/services/provider-service';
 import { isMultilingualEnabled, multilingualDisabledError } from '@/server/services/multilingual';
 
@@ -180,6 +182,9 @@ export async function runPostTranslationJob(
   if (!job) return null;
 
   try {
+    if (job.entityType !== 'post') {
+      throw new AppError(409, 'TRANSLATION_ENTITY_MISMATCH', '翻译任务类型与文章不匹配。');
+    }
     const posts = new PostRepository(env.DB);
     const original = await posts.getCurrentById(job.sourcePostId);
     if (!original) {
@@ -307,24 +312,282 @@ export async function runPostTranslationJob(
 }
 
 /**
- * Runs queued jobs for one publication concurrently (at most one job per
- * target locale). Individual failures stay recorded on the job and never
- * propagate to the publish request. Concurrency keeps the waitUntil window
- * short when both target languages are queued together.
+ * Runs queued jobs with a small bounded concurrency. A batch publish can
+ * enqueue dozens of jobs at once, so firing all model calls together would
+ * exhaust provider rate limits and make every request feel stalled. Individual
+ * failures stay recorded on their job and never propagate to the caller.
  */
 export async function runPostTranslationJobs(env: Env, jobIds: string[]): Promise<void> {
-  await Promise.allSettled(
-    jobIds.map(async (jobId) => {
-    try {
-      await runPostTranslationJob(env, jobId);
-    } catch (error) {
-      console.error('[translation-jobs] job failed', {
-        jobId,
-        message: error instanceof Error ? error.message : String(error),
-      });
+  const queue = [...new Set(jobIds)];
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(2, queue.length) }, async () => {
+    while (cursor < queue.length) {
+      const jobId = queue[cursor];
+      cursor += 1;
+      if (!jobId) continue;
+      try {
+        await runPostTranslationJob(env, jobId);
+      } catch (error) {
+        console.error('[translation-jobs] job failed', {
+          jobId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
-    }),
+  });
+  await Promise.allSettled(workers);
+}
+
+/**
+ * Starts post translation jobs in the background without awaiting model calls.
+ * Uses the request's waitUntil when available, otherwise runs detached.
+ */
+export function schedulePostTranslationJobs(
+  env: Env,
+  jobIds: string[],
+  cfContext?: WaitUntilContext,
+  label = 'manual',
+): void {
+  const pending = [...new Set(jobIds)].filter(Boolean);
+  if (pending.length === 0) return;
+  const runPromise = runPostTranslationJobs(env, pending).catch((error) => {
+    console.error('[translation-jobs] background run failed', {
+      label,
+      count: pending.length,
+      message: error instanceof Error ? error.message : String(error),
+    });
+  });
+  if (cfContext) cfContext.waitUntil(runPromise);
+  else void runPromise;
+}
+
+export interface EnqueuePageTranslationInput {
+  sourcePageId: string;
+  targetLocale: Locale;
+  actorId: string | null;
+  providerId?: string;
+  modelId?: string;
+  optimize?: boolean;
+  useSearch?: boolean;
+  instructions?: string;
+  searchQuery?: string;
+}
+
+/**
+ * Enqueues an AI translation for a page. Pages stay manual-only, but now use
+ * the same durable job table and background runner as posts.
+ */
+export async function enqueuePageTranslationJob(
+  env: Env,
+  input: EnqueuePageTranslationInput,
+): Promise<TranslationJobRecord | null> {
+  if (!(await isMultilingualEnabled(env))) throw multilingualDisabledError();
+  const pages = new PageRepository(env.DB);
+  const source = await pages.getCurrentById(input.sourcePageId);
+  if (!source || !source.currentRevisionId) return null;
+  if (source.locale === input.targetLocale) {
+    throw new AppError(
+      400,
+      'TRANSLATION_TARGET_IS_SOURCE',
+      '目标语言是原页面语言，不能覆盖原文；请选择其他语言。',
+    );
+  }
+  const groupId = source.translationGroupId ?? source.id;
+  const existing = await pages.getCurrentByGroupAndLocale(groupId, input.targetLocale);
+  if (existing) {
+    throw new AppError(
+      409,
+      'TRANSLATION_TARGET_EXISTS',
+      `该页面已存在 ${input.targetLocale} 版本，请先编辑现有译文。`,
+    );
+  }
+
+  const selection = await resolveSelection(
+    env,
+    input.providerId || input.modelId
+      ? {
+          ...(input.providerId ? { providerId: input.providerId } : {}),
+          ...(input.modelId ? { modelId: input.modelId } : {}),
+        }
+      : undefined,
   );
+  const created = await new TranslationJobRepository(env.DB).create({
+    entityType: 'page',
+    sourcePostId: source.id,
+    translationGroupId: groupId,
+    sourceLocale: source.locale,
+    sourceRevisionId: source.currentRevisionId,
+    targetLocale: input.targetLocale,
+    trigger: 'manual',
+    providerId: selection.providerId,
+    modelId: selection.modelId,
+    optimize: input.optimize !== false,
+    useSearch: input.useSearch === true,
+    instructions: input.instructions?.trim().slice(0, 2000) || null,
+    ...(input.searchQuery ? { searchQuery: input.searchQuery.trim().slice(0, 500) } : {}),
+    actorId: input.actorId,
+  });
+  return created.job;
+}
+
+/**
+ * Translates the page's recorded revision into a new draft translation in the
+ * same group. The original page is never overwritten and nothing is published.
+ */
+export async function runPageTranslationJob(
+  env: Env,
+  jobId: string,
+): Promise<TranslationJobRecord | null> {
+  const jobs = new TranslationJobRepository(env.DB);
+  if (!(await jobs.claim(jobId))) return jobs.getById(jobId);
+  const job = await jobs.getById(jobId);
+  if (!job) return null;
+
+  try {
+    if (job.entityType !== 'page') {
+      throw new AppError(409, 'TRANSLATION_ENTITY_MISMATCH', '翻译任务类型与页面不匹配。');
+    }
+    const pages = new PageRepository(env.DB);
+    const source = await pages.getCurrentById(job.sourcePostId);
+    if (!source || !source.currentRevisionId) {
+      throw new AppError(404, 'TRANSLATION_SOURCE_NOT_FOUND', '原文页面不存在，无法翻译。');
+    }
+    if (source.currentRevisionId !== job.sourceRevisionId) {
+      throw new AppError(
+        409,
+        'TRANSLATION_SOURCE_SUPERSEDED',
+        '原文页面内容已更新，本次翻译任务已过期，请保存后重新发起翻译。',
+      );
+    }
+    if (source.locale !== job.sourceLocale) {
+      throw new AppError(409, 'TRANSLATION_SOURCE_MISMATCH', '原文页语言与任务不一致，请重新发起翻译。');
+    }
+    if ((source.translationGroupId ?? source.id) !== job.translationGroupId) {
+      throw new AppError(
+        409,
+        'TRANSLATION_GROUP_CHANGED',
+        '原文页的翻译组已变更，本次翻译任务已过期，请重新发起翻译。',
+      );
+    }
+    const target = await pages.getCurrentByGroupAndLocale(
+      job.translationGroupId,
+      job.targetLocale,
+    );
+    if (target) {
+      throw new AppError(
+        409,
+        'TRANSLATION_TARGET_EXISTS',
+        '该页面已存在目标语言版本，请编辑现有译文。',
+      );
+    }
+
+    const providerService = new ProviderService(env, new ProviderRepository(env.DB));
+    const gateway = await providerService.createGateway();
+    const selection = job.providerId && job.modelId
+      ? { providerId: job.providerId, modelId: job.modelId }
+      : undefined;
+    const resolved = gateway.resolveModel(selection);
+    const searchGateway = await providerService.createSearchGateway();
+    const service = new PageService(pages, getDocumentCodec());
+    const generator = new TranslationGenerator({
+      gateway,
+      codec: getDocumentCodec(),
+      search: searchGateway,
+      selection,
+    });
+    const result = await generator.translatePage({
+      sourceLocale: source.locale,
+      targetLocale: job.targetLocale,
+      title: source.title,
+      schema: source.schema,
+      optimize: job.optimize,
+      useSearch: job.useSearch,
+      ...(job.instructions ? { instructions: job.instructions } : {}),
+      ...(job.searchQuery ? { searchQuery: job.searchQuery } : {}),
+    });
+
+    const created = await service.createPageTranslation(
+      source.id,
+      job.targetLocale,
+      job.actorId,
+    );
+    if (!created) {
+      throw new AppError(404, 'TRANSLATION_SOURCE_NOT_FOUND', '原文页面不存在，无法创建译文。');
+    }
+    if (!created.created) {
+      throw new AppError(
+        409,
+        'TRANSLATION_TARGET_EXISTS',
+        '该页面已存在目标语言版本，请编辑现有译文。',
+      );
+    }
+    await service.savePageDraft({
+      id: created.record.id,
+      title: result.title,
+      schema: result.schema,
+      actorId: job.actorId ?? source.authorId ?? 'system',
+    });
+    const fresh = await pages.getCurrentById(created.record.id);
+    if (!fresh) {
+      throw new AppError(500, 'TRANSLATION_WRITE_FAILED', '写入 AI 译文草稿失败。');
+    }
+    await jobs.complete(
+      job.id,
+      fresh.id,
+      fresh.revisionId,
+      resolved.provider.id,
+      resolved.model.id,
+    );
+
+    await recordAudit(new AuditRepository(env.DB), {
+      requestId: null,
+      actorId: job.actorId,
+      action: 'page.ai_translate',
+      resourceType: 'page',
+      resourceId: fresh.id,
+      metadata: {
+        jobId: job.id,
+        sourcePageId: source.id,
+        sourceRevisionId: job.sourceRevisionId,
+        locale: job.targetLocale,
+        providerId: resolved.provider.id,
+        modelId: resolved.model.id,
+        optimize: job.optimize,
+        useSearch: job.useSearch,
+        trigger: job.trigger,
+        created: true,
+        targetRevisionId: fresh.revisionId,
+        usage: result.usage,
+        warnings: result.warnings?.length ?? 0,
+        search: result.search ?? null,
+      },
+    });
+    return jobs.getById(job.id);
+  } catch (error) {
+    const code =
+      error instanceof AppError || error instanceof AiCoreError
+        ? error.code
+        : 'TRANSLATION_FAILED';
+    const message = error instanceof Error ? error.message : 'AI 翻译失败。';
+    await jobs.fail(job.id, code, message);
+    throw error;
+  }
+}
+
+/** Starts one page translation job in the background. */
+export function schedulePageTranslationJob(
+  env: Env,
+  jobId: string,
+  cfContext?: WaitUntilContext,
+): void {
+  const runPromise = runPageTranslationJob(env, jobId).catch((error) => {
+    console.error('[translation-jobs] page job failed', {
+      jobId,
+      message: error instanceof Error ? error.message : String(error),
+    });
+  });
+  if (cfContext) cfContext.waitUntil(runPromise);
+  else void runPromise;
 }
 
 /**
@@ -409,16 +672,7 @@ export async function scheduleAutoPostTranslations(
   const pending = queued
     .filter((job) => job.status === 'queued' || job.status === 'running')
     .map((job) => job.id);
-  if (pending.length > 0) {
-    const runPromise = runPostTranslationJobs(env, pending).catch((error) => {
-      console.error('[translation-jobs] automatic run failed', {
-        postId,
-        message: error instanceof Error ? error.message : String(error),
-      });
-    });
-    if (cfContext) cfContext.waitUntil(runPromise);
-    else void runPromise;
-  }
+  schedulePostTranslationJobs(env, pending, cfContext, `automatic:${postId}`);
   return queued;
 }
 
@@ -431,8 +685,54 @@ export async function listTranslationJobs(
   const post = await posts.getCurrentById(postId);
   if (!post) return { groupId: '', jobs: [] };
   const groupId = post.translationGroupId ?? post.id;
-  const jobs = await new TranslationJobRepository(env.DB).listForGroup(groupId);
+  const jobs = await new TranslationJobRepository(env.DB).listForGroup(groupId, 30, 'post');
   return { groupId, jobs };
+}
+
+/** Recent page translation jobs for the current page's group. */
+export async function listPageTranslationJobs(
+  env: Env,
+  pageId: string,
+): Promise<{ groupId: string; jobs: TranslationJobRecord[] }> {
+  const pages = new PageRepository(env.DB);
+  const page = await pages.getCurrentById(pageId);
+  if (!page) return { groupId: '', jobs: [] };
+  const groupId = page.translationGroupId ?? page.id;
+  const jobs = await new TranslationJobRepository(env.DB).listForGroup(groupId, 30, 'page');
+  return { groupId, jobs };
+}
+
+/**
+ * Cron-path consumer for the durable translation queue. waitUntil remains the
+ * low-latency start path, but it is limited to 30 seconds after each response;
+ * this drain catches jobs from large batches and recovers interrupted runs.
+ * Cron invocations are independent, and claim() keeps processing idempotent
+ * when two drains overlap.
+ */
+export async function drainQueuedTranslationJobs(env: Env, limit = 4): Promise<number> {
+  if (!(await isMultilingualEnabled(env))) return 0;
+  const jobs = new TranslationJobRepository(env.DB);
+  const staleBefore = new Date(Date.now() - 8 * 60_000).toISOString();
+  await jobs.failStaleRunning(staleBefore);
+  const queued = await jobs.listQueued(limit);
+  let processed = 0;
+  for (const job of queued) {
+    try {
+      if (job.entityType === 'page') {
+        await runPageTranslationJob(env, job.id);
+      } else {
+        await runPostTranslationJob(env, job.id);
+      }
+      processed += 1;
+    } catch (error) {
+      console.error('[translation-jobs] scheduled job failed', {
+        jobId: job.id,
+        entityType: job.entityType,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return processed;
 }
 
 export function translationTargetLocales(sourceLocale: Locale): Locale[] {

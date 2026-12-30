@@ -6,7 +6,10 @@ import { AuditRepository } from '@/server/db/audit-repository';
 import { PostRepository } from '@/server/db/post-repository';
 import { ContentService } from '@/server/services/content-service';
 import { recordAudit } from '@/server/services/audit-helper';
-import { scheduleAutoPostTranslations } from '@/server/services/translation-job-service';
+import {
+  enqueueAutoPostTranslations,
+  schedulePostTranslationJobs,
+} from '@/server/services/translation-job-service';
 
 const batchSchema = z
   .object({
@@ -41,6 +44,7 @@ export const POST: APIRoute = withApi(
     const service = new ContentService(repo);
     const succeeded: string[] = [];
     const failed: Array<{ id: string; message: string }> = [];
+    const pendingTranslationJobs: string[] = [];
     for (const id of ids) {
       try {
         const existing = await service.getCurrentPost(id);
@@ -59,9 +63,14 @@ export const POST: APIRoute = withApi(
         }
         succeeded.push(id);
         try {
-          await scheduleAutoPostTranslations(env, id, auth.user.id, cf);
+          const queued = await enqueueAutoPostTranslations(env, id, auth.user.id);
+          for (const job of queued) {
+            if (job.status === 'queued' || job.status === 'running') {
+              pendingTranslationJobs.push(job.id);
+            }
+          }
         } catch (error) {
-          console.error('[admin/posts/batch] translation scheduling failed', {
+          console.error('[admin/posts/batch] translation enqueue failed', {
             id,
             message: error instanceof Error ? error.message : String(error),
           });
@@ -78,6 +87,13 @@ export const POST: APIRoute = withApi(
         failed.push({ id, message: error instanceof Error ? error.message : '发布失败' });
       }
     }
+    // One bounded background queue for the whole batch: no burst of model calls.
+    schedulePostTranslationJobs(
+      env,
+      pendingTranslationJobs,
+      cf,
+      `admin-batch:${pendingTranslationJobs.length}`,
+    );
     await recordAudit(audit, {
       requestId: context.locals.requestId,
       actorId: auth.user.id,

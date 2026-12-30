@@ -27,6 +27,17 @@ describe('budget policy', () => {
     expect(getAgentBudget('fast')).toBe(AGENT_BUDGETS.fast);
   });
 
+  it('gives auto/deep substantially more loop headroom and reserves a final answer turn', () => {
+    expect(AGENT_BUDGETS.auto.maxTurns).toBeGreaterThanOrEqual(20);
+    expect(AGENT_BUDGETS.auto.maxToolCalls).toBeGreaterThanOrEqual(50);
+    expect(AGENT_BUDGETS.deep.maxTurns).toBeGreaterThan(AGENT_BUDGETS.auto.maxTurns);
+    for (const budget of Object.values(AGENT_BUDGETS)) {
+      expect(budget.finalizeAtTurn).toBeLessThan(budget.maxTurns);
+      expect(budget.finalizeAtToolCalls).toBeLessThan(budget.maxToolCalls);
+      expect(budget.maxToolCallsPerTurn).toBeLessThanOrEqual(budget.maxToolCalls);
+    }
+  });
+
   it('enters proactive finalization before the hard limit and blocks tools', () => {
     const tracker = new BudgetTracker('fast');
     for (let i = 0; i < tracker.budget.finalizeAtTurn; i += 1) {

@@ -4,10 +4,14 @@
   // 部署命令：npm run deploy:prod。测试站点见 wrangler.test.jsonc，
   // 一键部署与他人自托管请使用根目录 wrangler.jsonc。
   "name": "lumiaki-blog",
-  // Astro 6+ uses the adapter entrypoint instead of a generated dist/_worker.js.
-  "main": "@astrojs/cloudflare/entrypoints/server",
+  // Custom entry keeps Astro's fetch handler and adds the scheduled translation
+  // queue drain. Astro still builds the Worker through the Cloudflare adapter.
+  "main": "./src/worker.ts",
   "compatibility_date": "2026-08-04",
   "compatibility_flags": ["nodejs_compat"],
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "observability": {
     "enabled": true
   },

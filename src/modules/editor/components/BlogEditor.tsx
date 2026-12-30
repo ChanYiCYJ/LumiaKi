@@ -547,6 +547,20 @@ export default function BlogEditor({
       }
       try {
         await loop.run(message);
+        // Haklex's browser executor currently hard-caps a single run at 20
+        // model turns with no public option. A run that ends immediately after
+        // a completed tool group hit that cap (a finished answer always ends
+        // with an assistant bubble). Resume with the existing document and
+        // message history, up to two extra segments, so long article edits do
+        // not silently stop at turn 20. Writes still require Diff Review.
+        for (let segment = 0; segment < 2; segment += 1) {
+          const bubbles = store.getState().bubbles;
+          const last = bubbles[bubbles.length - 1];
+          if (last?.type !== 'tool_call_group') break;
+          await loop.run(
+            '请从上次中断处继续当前任务，利用已完成的工具结果推进；不要重复已经完成的步骤。信息足够时直接给出最终结论，或提交修改供审核。',
+          );
+        }
       } catch (error) {
         if ((error as Error)?.name !== 'AbortError') {
           store.getState().setStatus('idle');

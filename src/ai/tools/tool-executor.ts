@@ -150,7 +150,9 @@ export class ToolExecutor {
         label: definition.label,
         description: definition.description,
         parameters,
-        executionMode: 'sequential' as const,
+        // Read-only tools are independent and safe to run in parallel; writes
+        // and high-risk calls stay ordered for deterministic reviews/approvals.
+        executionMode: definition.risk === 'read' ? 'parallel' : 'sequential',
         execute: async (toolCallId, params, signal, onUpdate) => {
           const result = await this.execute(definition.name, params, {
             ...baseContext,

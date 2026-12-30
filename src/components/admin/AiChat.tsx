@@ -435,7 +435,7 @@ export default function AiChat({
             ...(activeConversationId ? { conversationId: activeConversationId } : {}),
             ...(options.approvalId ? { approvalId: options.approvalId } : {}),
             ...(scopePageId ? { scopePageId } : {}),
-            mode: 'auto',
+          mode: scopePageId ? 'deep' : 'auto',
             permission,
             providerId: selectedModel.providerId,
             modelId: selectedModel.modelId,

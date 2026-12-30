@@ -9,12 +9,15 @@ import {
   listTagCounts,
 } from '@/server/blog/repository';
 import { PostRepository } from '@/server/db/post-repository';
+import { PageRepository } from '@/server/db/page-repository';
 import { TranslationJobRepository } from '@/server/db/translation-job-repository';
 import { AiCoreError } from '@/ai/providers/provider-interface';
 import {
   enqueueAutoPostTranslations,
   enqueuePostTranslationJob,
+  enqueuePageTranslationJob,
 } from '@/server/services/translation-job-service';
+import { defaultPageSchema } from '@/server/validation/page';
 import { NOW, TestD1, insertCategory, insertPost, insertTag } from './helpers/sqlite-d1';
 
 function asD1(db: TestD1): D1Database {
@@ -198,6 +201,112 @@ describe('translation jobs', () => {
     const retry = await jobs.create(input);
     expect(retry.created).toBe(true);
     expect(retry.job.id).not.toBe(first.job.id);
+  });
+
+  it('keeps page jobs separate from post jobs in the same group', async () => {
+    const db = new TestD1();
+    addProvider(db);
+    const env = envFor(db);
+    const pages = new PageRepository(asD1(db));
+    const page = await pages.createDraft({
+      authorId: null,
+      title: '源页面',
+      slug: 'source-page',
+      locale: 'zh-CN',
+      schema: defaultPageSchema('源页面'),
+    });
+    const first = await enqueuePageTranslationJob(env, {
+      sourcePageId: page.id,
+      targetLocale: 'en',
+      actorId: null,
+    });
+    expect(first).toMatchObject({
+      entityType: 'page',
+      sourcePostId: page.id,
+      targetLocale: 'en',
+      status: 'queued',
+    });
+    const second = await enqueuePageTranslationJob(env, {
+      sourcePageId: page.id,
+      targetLocale: 'en',
+      actorId: null,
+    });
+    expect(second?.id).toBe(first?.id);
+
+    const jobs = new TranslationJobRepository(asD1(db));
+    const postJob = await jobs.create({
+      entityType: 'post',
+      sourcePostId: 'post-in-same-group',
+      translationGroupId: page.id,
+      sourceLocale: 'zh-CN',
+      sourceRevisionId: page.currentRevisionId ?? '',
+      targetLocale: 'en',
+      trigger: 'manual',
+      providerId: 'local-test',
+      modelId: 'lumia-test-model',
+      optimize: true,
+      useSearch: false,
+      instructions: null,
+      actorId: null,
+    });
+    expect(postJob.created).toBe(true);
+    expect((await jobs.listForGroup(page.id)).map((job) => job.id)).toEqual([postJob.job.id]);
+    expect((await jobs.listForGroup(page.id, 30, 'page')).map((job) => job.id)).toEqual([
+      first?.id,
+    ]);
+  });
+
+  it('drains manual jobs first and marks interrupted running jobs failed', async () => {
+    const db = new TestD1();
+    const jobs = new TranslationJobRepository(asD1(db));
+    const auto = await jobs.create({
+      sourcePostId: 'post-auto',
+      translationGroupId: 'group-auto',
+      sourceLocale: 'zh-CN',
+      sourceRevisionId: 'rev-auto',
+      targetLocale: 'en',
+      trigger: 'source_published',
+      providerId: 'local-test',
+      modelId: 'lumia-test-model',
+      optimize: true,
+      useSearch: false,
+      instructions: null,
+      actorId: null,
+    });
+    const manual = await jobs.create({
+      entityType: 'page',
+      sourcePostId: 'page-manual',
+      translationGroupId: 'group-manual',
+      sourceLocale: 'zh-CN',
+      sourceRevisionId: 'rev-manual',
+      targetLocale: 'ja',
+      trigger: 'manual',
+      providerId: 'local-test',
+      modelId: 'lumia-test-model',
+      optimize: true,
+      useSearch: false,
+      instructions: null,
+      actorId: null,
+    });
+    expect((await jobs.listQueued(10)).map((job) => job.id)).toEqual([
+      manual.job.id,
+      auto.job.id,
+    ]);
+
+    expect(await jobs.claim(auto.job.id)).toBe(true);
+    db.database
+      .prepare('UPDATE translation_jobs SET updated_at = ? WHERE id = ?')
+      .run('2026-01-01T00:00:00.000Z', auto.job.id);
+    expect(await jobs.failStaleRunning('2026-02-01T00:00:00.000Z')).toBe(1);
+    expect(await jobs.getById(auto.job.id)).toMatchObject({
+      status: 'failed',
+      errorCode: 'TRANSLATION_INTERRUPTED',
+    });
+    expect((await jobs.listQueued(10)).map((job) => job.id)).toEqual([manual.job.id]);
+    expect((await jobs.listForGroup('group-auto')).map((job) => job.status)).toEqual(['failed']);
+    expect((await jobs.listForGroup('group-manual', 30, 'page')).map((job) => job.status)).toEqual([
+      'queued',
+    ]);
   });
 
   it('refuses to enqueue automatic or manual work when no AI model/key is configured', async () => {

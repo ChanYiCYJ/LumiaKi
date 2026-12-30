@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { TestD1, insertPost } from './helpers/sqlite-d1';
 import { PostRepository } from '@/server/db/post-repository';
-import { selectOtherLanguageDocs } from '@/lib/multilingual-docs';
+import {
+  countTranslationGroups,
+  selectOtherLanguageDocs,
+  translationGroupKey,
+} from '@/lib/multilingual-docs';
 
 function asD1(db: TestD1): D1Database {
   return db as unknown as D1Database;
@@ -87,6 +91,23 @@ describe('selectOtherLanguageDocs', () => {
       { currentId: 'zh-current', currentLocale: 'zh-CN', currentGroupId: 'zh-current' },
     );
     expect(result.map((doc) => doc.id)).toEqual(['legacy-en']);
+  });
+
+  it('counts members per group so only independent docs are attachable', () => {
+    const counts = countTranslationGroups(docs);
+    expect(counts.get('group-a')).toBe(2);
+    expect(counts.get('en-custom')).toBe(1);
+    expect(counts.get('ja-custom')).toBe(1);
+    expect(translationGroupKey(docs[2]!)).toBe('en-custom');
+    expect(
+      translationGroupKey({
+        id: 'legacy',
+        title: 'Legacy',
+        status: 'draft',
+        updatedAt: '2026-12-30T00:00:00.000Z',
+        translationGroupId: null,
+      }),
+    ).toBe('legacy');
   });
 
   it('returns locale and translation group in post-list summaries', async () => {

@@ -17,3 +17,10 @@ export const aiTranslationRequestSchema = z
     searchQuery: z.string().trim().max(500).optional(),
   })
   .strict();
+
+/** Attach an already existing independent document to a translation group. */
+export const translationAttachSchema = z
+  .object({
+    targetId: z.string().trim().min(1).max(100),
+  })
+  .strict();

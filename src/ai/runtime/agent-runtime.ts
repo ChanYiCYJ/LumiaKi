@@ -246,7 +246,9 @@ export class AgentRuntime {
         },
         streamFn,
         sessionId: input.conversationId ?? input.runId,
-        toolExecution: 'sequential',
+        // The tool bridge marks read-only tools as parallel and writes as
+        // sequential, so independent data gathering no longer waits in line.
+        toolExecution: 'parallel',
         identity: { attribution: null },
         transformContext: async (messages) => fitPiTranscript(messages, contextChars).messages,
         prepareRequest: (request) => {

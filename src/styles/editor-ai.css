@@ -235,6 +235,8 @@
 
 .editor-ai-thinking,
 .editor-ai-tool-group {
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   padding: 8px 0;
   border: 0;
@@ -247,11 +249,31 @@
   color: var(--admin-muted);
 }
 
+.editor-ai-thinking summary::after {
+  width: 5px;
+  height: 5px;
+  margin-left: 2px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  content: '';
+  transform: rotate(-45deg) translateY(-1px);
+  transition: transform 0.15s ease;
+}
+
+.editor-ai-thinking[open] summary::after {
+  transform: rotate(45deg) translateY(-1px);
+}
+
 .editor-ai-thinking-body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  max-height: min(30vh, 220px);
   margin-top: 8px;
+  padding-right: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   color: var(--admin-ink-secondary);
   font-size: 11.5px;
   line-height: 1.65;

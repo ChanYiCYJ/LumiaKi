@@ -74,7 +74,7 @@ R2 绑定使用 `bucket_name`，不需要额外 ID。若账号已有同名资源
 - `0009_github_oauth.sql` / `0009_i18n.sql`：GitHub 登录绑定；多语言字段（`posts` / `pages` 的 `locale`、`translation_group_id` 与按语言唯一 slug，以及 `category_translations` / `tag_translations` 表）
 - `0010_brand_lumiaki.sql`：仅在默认站点名仍为旧品牌时将 `siteName` 更新为 `Lumiaki`
 - `0011_media_library.sql`：扩展 `media` 元数据（原始文件名、描述、标签、分类、缩略图、校验和、宽高、更新时间）并回填既有行；既有媒体 URL `/api/media/:id/content` 保持不变，媒体对象仍存于 R2 `MEDIA`，无需迁移 R2 key。若从旧版本升级，先执行本迁移再启用媒体中心/替换/引用保护功能。服务端会对上传内容做扩展名/MIME + 内容签名校验（伪装文件拒绝）、SVG 净化与大小限制（图片 10MB、SVG 5MB、视频 50MB、音频 30MB、文档 10MB、缩略图 2MB），并在删除仍被引用的素材时返回 409 `MEDIA_IN_USE`（需显式 `force=true`），避免误删造成前台断链。
-- `0012_translation_jobs.sql` / `0013_translation_job_search_query.sql`：AI 翻译任务表、同组译文唯一约束、进行中任务唯一索引与可选搜索词
+- `0012_translation_jobs.sql` / `0013_translation_job_search_query.sql` / `0016_translation_job_entity_unique.sql`：AI 翻译任务表、同组译文唯一约束、可选搜索词，以及按 `entity_type + 翻译组 + 目标语言 + 源修订` 唯一索引（文章与页面共用一个任务表）
 - `0014_conversation_page_scope.sql`：Studio Pilot 会话的页面作用域字段与索引
 - `0015_provider_credentials.sql`：后台加密保存 Provider 密钥的密文表（主密钥仅来自 Worker Secret）
 
@@ -287,7 +287,7 @@ Cloudflare 观测：`observability.enabled=true`。错误日志包含 requestId�
 
 ## 9. 未接入/后续
 
-- **Cloudflare Queues 未接入**：当前长任务（Agent 循环、生成器）同步在请求生命周期内执行。若加入队列，需要自定义 Worker entrypoint/queue handler，并将生成/索引/清理任务改为 enqueue + consumer；API 层不直接依赖队列，当前代码没有可启用的 producer/consumer 配置。
+- **Cloudflare Queues 未接入**：当前长任务（Agent 循环、生成器）同步在请求生命周期内执行；AI 翻译通过 `translation_jobs` + `waitUntil` 即时启动并由客户端轮询，另有 `src/worker.ts` 自定义 Worker 入口配合每分钟 Cron Trigger 继续处理队列与回收中断任务（Wrangler 配置的 `triggers.crons`）。任务表保留失败原因，但没有事件驱动队列消费者或按源修订自动重试；API 层不直接依赖 Queues，当前没有 producer/consumer 配置。
 - 未提供多环境 `wrangler env` 配置（staging/prod 分离），部署前请为不同环境使用独立 D1/KV/R2 与 Secrets。
 - 未配置自定义域/访问策略（Cloudflare Access）；管理后台目前依赖应用自身登录。若暴露在公网，建议额外加 Access 或 IP 限制作为纵深防御。
 - 没有自动备份/恢复脚本；依赖 Cloudflare D1/R2 的备份能力并制定恢复演练。

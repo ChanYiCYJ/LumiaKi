@@ -1307,6 +1307,23 @@
   opacity: 0.72;
 }
 
+.studio-other-page-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.studio-other-page-row .studio-translation-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.studio-translation-attach {
+  flex: none;
+  white-space: nowrap;
+}
+
 .studio-translation-title {
   flex: 1 1 auto;
   min-width: 0;

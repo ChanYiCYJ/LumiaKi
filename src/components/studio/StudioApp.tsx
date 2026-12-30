@@ -48,7 +48,11 @@ import { mediaIdFromUrl, type MediaKind } from '@/lib/media';
 import MediaField from '@/components/media/MediaField';
 import AdminThemeToggle from '@/components/admin/AdminThemeToggle';
 import { readThemeModeFromRoot, THEME_EVENT } from '@/lib/theme-preference';
-import { selectOtherLanguageDocs } from '@/lib/multilingual-docs';
+import {
+  countTranslationGroups,
+  selectOtherLanguageDocs,
+  translationGroupKey,
+} from '@/lib/multilingual-docs';
 import StudioSectionEditor from './StudioSectionEditor';
 import StudioPilotPanel from './StudioPilotPanel';
 
@@ -219,6 +223,14 @@ interface PageApi {
   publishedAt?: string | null;
   locale?: Locale;
   translationGroupId?: string | null;
+}
+
+interface PageTranslationJobView {
+  id: string;
+  targetLocale: Locale;
+  targetPostId?: string | null;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  errorMessage?: string | null;
 }
 
 function pageSummaryFromApi(page: PageApi, fallback?: PageSummary): PageSummary {
@@ -1009,6 +1021,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
     locale: Locale;
     mode: 'copy' | 'ai';
   } | null>(null);
+  const [attachBusyId, setAttachBusyId] = useState<string | null>(null);
   const [pageTitle, setPageTitle] = useState('');
   const [pageSlug, setPageSlug] = useState('');
   const [pageDescription, setPageDescription] = useState('');
@@ -2764,6 +2777,30 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
     null;
   const searchAvailable = searchAvailability.available === true;
 
+  const waitForPageTranslationJob = async (
+    pageId: string,
+    jobId: string,
+  ): Promise<PageTranslationJobView> => {
+    const deadline = Date.now() + 5 * 60_000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1200));
+      let result: { jobs: PageTranslationJobView[] };
+      try {
+        result = await apiJson<{ jobs: PageTranslationJobView[] }>(
+          `/api/pages/${encodeURIComponent(pageId)}/translate`,
+        );
+      } catch (caught) {
+        if (Date.now() < deadline) continue;
+        throw caught;
+      }
+      const job = (result.jobs ?? []).find((entry) => entry.id === jobId);
+      if (!job) throw new Error('翻译任务未找到，请稍后在语言版本区重试。');
+      if (job.status === 'completed') return job;
+      if (job.status === 'failed') throw new Error(job.errorMessage || 'AI 翻译失败。');
+    }
+    throw new Error('翻译仍在后台进行，请稍后返回本页查看语言版本。');
+  };
+
   const createPageTranslation = async (targetLocale: Locale, mode: 'copy' | 'ai' = 'copy') => {
     const current = activePageRef.current;
     if (!current) return;
@@ -2778,40 +2815,69 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
     try {
       await flushPendingDraft();
       const source = activePageRef.current ?? current;
-      const payload =
-        mode === 'ai' && selectedTranslateModel
-          ? {
-              locale: targetLocale,
-              providerId: selectedTranslateModel.providerId,
-              modelId: selectedTranslateModel.modelId,
-              optimize: translateOptimize,
-              useSearch: searchAvailable && translateSearch,
-              ...(translateInstructions.trim()
-                ? { instructions: translateInstructions.trim() }
-                : {}),
-            }
-          : { locale: targetLocale };
-      const result = await apiJson<{ page: PageApi; created: boolean }>(
-        `/api/pages/${encodeURIComponent(source.id)}/${mode === 'ai' ? 'translate' : 'translations'}`,
+      if (mode === 'copy') {
+        const result = await apiJson<{ page: PageApi; created: boolean }>(
+          `/api/pages/${encodeURIComponent(source.id)}/translations`,
+          {
+            method: 'POST',
+            csrfToken,
+            body: JSON.stringify({ locale: targetLocale }),
+          },
+        );
+        setPages((list) => {
+          const summary = pageSummaryFromApi(result.page);
+          const exists = list.some((item) => item.id === summary.id);
+          return exists
+            ? list.map((item) => (item.id === summary.id ? summary : item))
+            : [summary, ...list];
+        });
+        const loaded = await loadPage(result.page.id);
+        if (loaded) {
+          setNotice(
+            result.created
+              ? `已创建 ${LOCALE_META[targetLocale].label} 译文草稿（${localizePath(`/pages/${result.page.slug}`, targetLocale)}）。`
+              : `已打开现有的 ${LOCALE_META[targetLocale].label} 译文。`,
+          );
+        }
+        return;
+      }
+      if (!selectedTranslateModel) return;
+
+      // Enqueue a durable background job and poll its status. The model call
+      // never blocks this HTTP request, so the editor stays responsive even
+      // while a long page translation is running.
+      const queued = await apiJson<{ job: PageTranslationJobView }>(
+        `/api/pages/${encodeURIComponent(source.id)}/translate`,
         {
           method: 'POST',
           csrfToken,
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            locale: targetLocale,
+            providerId: selectedTranslateModel.providerId,
+            modelId: selectedTranslateModel.modelId,
+            optimize: translateOptimize,
+            useSearch: searchAvailable && translateSearch,
+            ...(translateInstructions.trim()
+              ? { instructions: translateInstructions.trim() }
+              : {}),
+          }),
         },
       );
-      setPages((list) => {
-        const summary = pageSummaryFromApi(result.page);
-        const exists = list.some((item) => item.id === summary.id);
-        return exists ? list.map((item) => (item.id === summary.id ? summary : item)) : [summary, ...list];
-      });
-      const loaded = await loadPage(result.page.id);
+      setNotice(
+        `AI 翻译已开始（${LOCALE_META[targetLocale].label}），完成后会自动打开译文。`,
+      );
+      const finished = await waitForPageTranslationJob(source.id, queued.job.id);
+      if (!finished.targetPostId) throw new Error('翻译完成但未找到译文页面。');
+      try {
+        const pagesResult = await apiJson<{ pages: PageSummary[] }>('/api/pages?limit=100');
+        setPages(pagesResult.pages);
+      } catch {
+        // Opening the finished translation is still useful without the list refresh.
+      }
+      const loaded = await loadPage(finished.targetPostId);
       if (loaded) {
         setNotice(
-          mode === 'ai'
-            ? `已生成 ${LOCALE_META[targetLocale].label} AI 译文草稿（${localizePath(`/pages/${result.page.slug}`, targetLocale)}）。`
-            : result.created
-              ? `已创建 ${LOCALE_META[targetLocale].label} 译文草稿（${localizePath(`/pages/${result.page.slug}`, targetLocale)}）。`
-              : `已打开现有的 ${LOCALE_META[targetLocale].label} 译文。`,
+          `已生成 ${LOCALE_META[targetLocale].label} AI 译文草稿。`,
         );
       }
     } catch (caught) {
@@ -2819,6 +2885,34 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
     } finally {
       setBusy(false);
       setPageTranslateBusy(null);
+    }
+  };
+
+  const attachOtherPage = async (target: PageSummary) => {
+    const current = activePageRef.current;
+    if (!current || busy || attachBusyId) return;
+    setBusy(true);
+    setAttachBusyId(target.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await flushPendingDraft();
+      await apiJson(`/api/pages/${encodeURIComponent(current.id)}/translation-attach`, {
+        method: 'POST',
+        csrfToken,
+        body: JSON.stringify({ targetId: target.id }),
+      });
+      await refreshAfterPilotChange();
+      setNotice(
+        `已将「${target.title || '未命名页面'}」关联为当前翻译组的${
+          LOCALE_META[target.locale ?? DEFAULT_LOCALE].label
+        }译文。`,
+      );
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+      setAttachBusyId(null);
     }
   };
 
@@ -3288,6 +3382,7 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
         currentGroupId: activeGroupId,
       })
     : [];
+  const pageTranslationGroupSizes = countTranslationGroups(pages);
 
   return (
     <div className="studio-app">
@@ -6332,12 +6427,20 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                       <p className="studio-label">其他语言页面</p>
                       <span className="studio-row-flag">{otherLanguagePages.length}</span>
                     </div>
-                    <p className="studio-hint">未关联当前译文组，可直接打开。</p>
+                    <p className="studio-hint">
+                      可直接打开；独立页面可关联为当前翻译组的译文，关联只调整翻译组归属，不修改内容或发布状态。
+                    </p>
                     <ul className="studio-translation-list">
                       {otherLanguagePages.map((page) => {
                         const pageLocale = page.locale ?? DEFAULT_LOCALE;
+                        const groupSize =
+                          pageTranslationGroupSizes.get(translationGroupKey(page)) ?? 1;
+                        const independent = groupSize === 1;
+                        const localeOccupied = activeTranslationMap.has(pageLocale);
+                        const attachable = independent && !localeOccupied;
+                        const attaching = attachBusyId === page.id;
                         return (
-                          <li key={page.id}>
+                          <li className="studio-other-page-row" key={page.id}>
                             <button
                               className="studio-translation-item studio-translation-item--other"
                               disabled={busy}
@@ -6364,6 +6467,23 @@ function StudioApp({ csrfToken }: { csrfToken: string }) {
                                     ? '有修改'
                                     : '已发布'}
                               </span>
+                            </button>
+                            <button
+                              className="studio-btn studio-btn-xs studio-translation-attach"
+                              disabled={!attachable || busy || autoSaving || attachBusyId !== null}
+                              onClick={() => void attachOtherPage(page)}
+                              title={
+                                localeOccupied
+                                  ? `当前翻译组已存在${LOCALE_META[pageLocale].label}版本。`
+                                  : !independent
+                                    ? '该页面已属于其他翻译组，不能直接关联。'
+                                    : autoSaving
+                                      ? '请等待自动保存完成。'
+                                      : '关联为当前翻译组的译文；不会修改内容或发布状态。'
+                              }
+                              type="button"
+                            >
+                              {attaching ? '关联中…' : '关联'}
                             </button>
                           </li>
                         );

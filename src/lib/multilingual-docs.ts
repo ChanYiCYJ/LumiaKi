@@ -9,6 +9,27 @@ export interface LocalizedDocSummary {
   translationGroupId?: string | null;
 }
 
+/** Stable group key for list summaries where an independent doc is its own group. */
+export function translationGroupKey<T extends Pick<LocalizedDocSummary, 'id' | 'translationGroupId'>>(
+  doc: T,
+): string {
+  return doc.translationGroupId ?? doc.id;
+}
+
+/**
+ * Counts members per translation group. The language panel can offer "attach"
+ * only for single-member groups, because moving a member out of a real group
+ * would silently detach its siblings.
+ */
+export function countTranslationGroups<T extends LocalizedDocSummary>(docs: T[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const doc of docs) {
+    const groupId = translationGroupKey(doc);
+    counts.set(groupId, (counts.get(groupId) ?? 0) + 1);
+  }
+  return counts;
+}
+
 /**
  * Finds documents in other languages that are not part of the current
  * translation group. They stay independent, but editors can open them from

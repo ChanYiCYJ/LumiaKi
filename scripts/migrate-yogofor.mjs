@@ -296,7 +296,7 @@ function createTargetClient(baseUrl) {
       accept: 'application/json',
       origin: baseUrl,
       'user-agent': USER_AGENT,
-      ...(init.headers || {}),
+      ...init.headers,
     };
     if (cookie && !init.withoutSession) headers.cookie = cookie;
     if (!init.withoutSession && csrfToken && (init.method || 'GET') !== 'GET') {
@@ -551,6 +551,7 @@ function runWrangler(args) {
 }
 
 function parseWranglerJson(output) {
+  // oxlint-disable-next-line eslint/no-control-regex -- strip ANSI escape colors from CLI output
   const cleaned = String(output).replace(/\u001b\[[0-9;]*m/g, '');
   const start = cleaned.indexOf('[');
   const end = cleaned.lastIndexOf(']');
